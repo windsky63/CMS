@@ -1,0 +1,24 @@
+{
+  "format_version": 1,
+  "project": "ERP初始化示例",
+  "tables": [
+    {
+      "name": "采购单",
+      "fields": [
+        {"key": "code", "label": "单号", "type": "text", "required": true, "unique": true},
+        {"key": "supplier", "label": "供应商编码", "type": "text", "reference": {"table": "供应商", "field": "code"}}
+      ],
+      "seed_key": "code",
+      "rows": [{"code": "PO-DEMO", "supplier": "SUP-DEMO"}]
+    },
+    {
+      "name": "供应商",
+      "fields": [
+        {"key": "code", "label": "编码", "type": "text", "required": true, "unique": true},
+        {"key": "name", "label": "名称", "type": "text"}
+      ],
+      "seed_key": "code",
+      "rows": [{"code": "SUP-DEMO", "name": "示例供应商"}]
+    }
+  ]
+}

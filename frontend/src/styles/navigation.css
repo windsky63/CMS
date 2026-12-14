@@ -1,0 +1,25 @@
+/* Shared geometry for workbench and management navigation. Colors come from the shell. */
+.pipecloud-navigation .v-list-item {
+  min-height: 42px;
+  margin-bottom: 3px;
+  padding-inline: 12px 10px;
+  border-radius: 8px;
+  color: var(--sidebar-text);
+  font-weight: 600;
+}
+.pipecloud-navigation .v-list-item__prepend {
+  flex: 0 0 24px;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  min-width: 24px;
+  margin-inline-end: 0;
+}
+.pipecloud-navigation .v-list-item__spacer { width: 10px !important; }
+.pipecloud-navigation .v-list-item__content { min-width: 0; }
+.pipecloud-navigation .v-list-item-title { overflow: hidden; font-size: 13px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
+.pipecloud-navigation .v-list-item__prepend > .v-icon { color: var(--sidebar-icon); opacity: 1; }
+.pipecloud-navigation .v-list-item:hover { background: var(--sidebar-hover); color: var(--sidebar-text); }
+.pipecloud-navigation .v-list-item--active { background: var(--sidebar-active); color: var(--sidebar-active-text) !important; }
+.pipecloud-navigation .v-list-item--active :is(.v-list-item-title, .v-list-item__content, .v-icon) { color: var(--sidebar-active-text) !important; }
+.pipecloud-navigation :is(.v-list-item__overlay, .v-list-item__underlay) { display: none; }

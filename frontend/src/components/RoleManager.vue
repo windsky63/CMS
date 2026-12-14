@@ -1,0 +1,16 @@
+<script setup>
+import {computed,onMounted,ref} from 'vue'
+import {requestJson,postJson} from '../api/http'
+const editorOpen=ref(false)
+
+const roles=ref([]),catalog=ref([]),editor=ref(null),busy=ref(false),error=ref('')
+const groups=computed(()=>[...new Set(catalog.value.map(p=>p.group))])
+async function load(){const d=await requestJson('/accounts/roles/');roles.value=d.roles;catalog.value=d.permissions}
+async function run(fn){busy.value=true;error.value='';try{await fn()}catch(e){error.value=e.message}finally{busy.value=false}}
+function edit(role){editor.value=role?JSON.parse(JSON.stringify(role)):{name:'',permissions:[]};editorOpen.value=true}
+async function submit(method='POST'){const {token}=await requestJson('/assistant/csrf/');await postJson('/accounts/roles/',editor.value,{method,headers:{'X-CSRFToken':token}});editorOpen.value=false;await load()}
+function clearEditor(){if(!editorOpen.value)editor.value=null}
+onMounted(()=>run(load))
+</script>
+<template><v-alert v-if="error" type="error" variant="tonal" class="mb-3">{{error}}</v-alert><v-card class="module-panel" :loading="busy"><div class="section-head"><h2>角色与行为权限</h2><v-btn color="primary" prepend-icon="mdi-plus" @click="edit()">创建角色</v-btn></div><p class="management-description">用户按项目分配角色，多个角色的权限合并。超级管理员拥有全部权限。</p><v-table class="management-table"><thead><tr><th>角色名称</th><th>行为权限数</th><th>操作</th></tr></thead><tbody><tr v-for="role in roles" :key="role.id"><td>{{role.name}}<span v-if="role.builtin" class="management-muted"> · 内置</span></td><td>{{role.permissions.length}}</td><td><v-btn variant="text" color="primary" :disabled="busy" @click="edit(role)">配置权限</v-btn></td></tr></tbody></v-table></v-card><v-dialog v-model="editorOpen" :persistent="busy" @after-leave="clearEditor" max-width="800" scrollable><v-card class="management-ui management-dialog"><div class="management-dialog-head"><h2>角色权限配置</h2></div><v-card-text v-if="editor" class="management-dialog-body"><v-alert v-if="error" type="error" variant="tonal">{{error}}</v-alert><div class="management-control mb-4"><label>角色名称</label><v-text-field v-model="editor.name" hide-details :disabled="busy"/></div><section v-for="group in groups" :key="group" class="role-group"><h3>{{group}}</h3><div class="role-options"><v-checkbox v-for="permission in catalog.filter(p=>p.group===group)" :key="permission.code" v-model="editor.permissions" :value="permission.code" :label="permission.name" hide-details density="compact" color="primary" :disabled="busy"/></div></section></v-card-text><v-card-actions class="management-dialog-actions"><v-btn v-if="editor?.id&&!editor?.builtin" color="error" variant="text" :disabled="busy" @click="run(()=>submit('DELETE'))">删除角色</v-btn><v-spacer/><v-btn :disabled="busy" @click="editorOpen=false">取消</v-btn><v-btn color="primary" :loading="busy" @click="run(()=>submit())">保存权限</v-btn></v-card-actions></v-card></v-dialog></template>
+<style scoped>.role-group{border-top:1px solid var(--line);padding:14px 0}.role-group h3{font-size:14px}.role-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:4px 16px}.role-options :deep(.v-label){font-size:13px;line-height:1.5;white-space:normal}</style>

@@ -1,0 +1,11 @@
+<script setup>
+import {ref} from 'vue'
+import {useRouter,useRoute} from 'vue-router'
+import {changeDashboardSession} from '../services/dataDashboard'
+import {refreshAuth} from '../services/authState'
+import {setSelectedProjectId} from '../services/projectState'
+const router=useRouter(),route=useRoute(),username=ref(''),password=ref(''),busy=ref(false),error=ref('')
+async function login(){if(busy.value)return;busy.value=true;error.value='';try{await changeDashboardSession(username.value,password.value);password.value='';setSelectedProjectId(null);await refreshAuth();const target=route.query.redirect;await router.replace(typeof target==='string'&&target.startsWith('/')&&!target.startsWith('//')&&!target.startsWith('/login')?target:'/home')}catch(e){error.value=e.message}finally{busy.value=false}}
+</script>
+<template><main class="login-page"><v-card class="login-card" elevation="0"><div class="login-brand"><v-icon icon="mdi-pipe" color="primary" size="32"/><strong>ERP</strong></div><h1>登录系统</h1><p>使用分配的账号进入应用工作台</p><v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{error}}</v-alert><form @submit.prevent="login"><label for="login-user">用户名</label><v-text-field id="login-user" v-model="username" placeholder="输入用户名" autocomplete="username" aria-label="用户名" hide-details :disabled="busy"/><label for="login-password">密码</label><v-text-field id="login-password" v-model="password" placeholder="输入密码" type="password" autocomplete="current-password" aria-label="密码" hide-details :disabled="busy"/><v-btn type="submit" color="primary" block :loading="busy" :disabled="!username.trim()||!password">登录</v-btn></form></v-card></main></template>
+<style scoped>.login-page{min-height:100dvh;display:grid;place-items:center;background:var(--soft);padding:24px}.login-card{width:100%;max-width:420px;padding:32px;border:1px solid var(--line);background:var(--panel);border-radius:8px}.login-brand{display:flex;align-items:center;gap:10px;font-size:23px;margin-bottom:28px}h1{font-size:21px;margin-bottom:8px}p{color:var(--muted);font-size:13px;margin-bottom:24px}form{display:grid;gap:10px}label{font-size:13px;margin-top:6px}form>.v-btn{margin-top:18px}.login-card :deep(.v-field__input){min-height:40px;padding:10px}</style>
