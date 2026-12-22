@@ -14,6 +14,7 @@ class DevelopmentReadinessTests(unittest.TestCase):
             result=dev.inspect()
         self.assertIs(result['backend'].get('Ready'),False)
 
+    @patch.object(dev.subprocess, 'CREATE_NO_WINDOW', 0, create=True)
     def test_run_does_not_reuse_backend_without_readiness(self):
         class Lock:
             already_running=False
