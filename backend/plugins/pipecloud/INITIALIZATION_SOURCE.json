@@ -1,0 +1,11 @@
+{
+  "source": "Vue3 Pipecloud/backend/pipecloud/services/prefab_database.py",
+  "sha256": "f38626f19119ebb62df96544c1ef8b4d340d5ec2f18bcbe6f6c4a5725d8d4f9e",
+  "functions": [
+    "_auto_weld_dataframe",
+    "_coerce_filter_columns",
+    "_drop_empty_segment_no",
+    "_fill_material_units",
+    "_link_division_dataframe"
+  ]
+}

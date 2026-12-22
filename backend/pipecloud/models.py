@@ -1,5 +1,6 @@
 from django.db import models
 from django.conf import settings
+from django.core.validators import RegexValidator
 
 
 class BusinessTable(models.Model):
@@ -15,10 +16,17 @@ class BusinessTable(models.Model):
         constraints = [models.UniqueConstraint(fields=['project', 'name'], name='business_table_project_name')]
 
 class BusinessTableRow(models.Model):
+    from platform_core.record_manager import LiveRecordManager
+    objects = LiveRecordManager()
+    all_objects = models.Manager()
     table = models.ForeignKey(BusinessTable, on_delete=models.CASCADE, related_name='rows')
     values = models.JSONField('字段值', default=dict)
     revision = models.PositiveIntegerField(default=1)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        base_manager_name = 'all_objects'
+        default_manager_name = 'objects'
 
 class BusinessTableKey(models.Model):
     table = models.ForeignKey(BusinessTable, on_delete=models.CASCADE)
@@ -56,6 +64,8 @@ class AssistantConversationHistory(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 class Project(models.Model):
+    icon = models.CharField(max_length=32, default='document')
+    icon_background = models.CharField(max_length=7, blank=True, default='', validators=[RegexValidator(r'^#[0-9A-Fa-f]{6}$', '请选择有效的 RGB 颜色')])
     project_name = models.CharField('项目名称', max_length=255)
     start_date = models.DateField('开始日期', null=True, blank=True)
     created_at = models.DateTimeField('创建时间', auto_now_add=True)
@@ -119,3 +129,18 @@ class OperationLog(models.Model):
         ordering = ['-created_at', '-id']
         verbose_name = '用户操作日志'
         verbose_name_plural = '用户操作日志'
+from .workflow_models import WorkflowDefinition, WorkflowInstance, WorkflowTask, WorkflowEvent
+
+
+class ApplicationMenu(models.Model):
+    project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name='application_menu')
+    nodes = models.JSONField(default=list)
+    revision = models.PositiveIntegerField(default=1)
+
+
+class FormPresentation(models.Model):
+    table = models.OneToOneField(BusinessTable, on_delete=models.CASCADE, related_name='presentation')
+    columns = models.JSONField(default=list)
+    description = models.TextField(blank=True)
+    title_field = models.CharField(max_length=64, blank=True)
+    revision = models.PositiveIntegerField(default=1)

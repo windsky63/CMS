@@ -1,0 +1,13 @@
+{
+  "version": 3,
+  "groups": [
+    {"id": "rules", "name": "项目与规则", "roles": ["ProjectConstraint", "ProjectSchedulePolicy"]},
+    {"id": "welds", "name": "初始化与焊口", "roles": ["WeldCommonData", "InitializationWeldRow", "InitializationPipelineSummary", "InitializationWeldExtraData", "WeldLibraryRow"]},
+    {"id": "inventory", "name": "到货与库存", "roles": ["ArrivalOrderRow", "ArrivalMaterialRow", "PipeMaterialRow", "FittingMaterialRow", "MaterialStockMovement"]},
+    {"id": "matching", "name": "材料匹配与预排产", "roles": ["WeldPreScheduleRow", "MaterialMatchDetailRow"]},
+    {"id": "plans", "name": "施工计划", "roles": ["PlanRecord", "MasterScheduleRow", "WeldingPlanRow", "AntiCorrosionMaterialOrderRow", "WeldSchedulingData"]},
+    {"id": "execution", "name": "施工与质量", "roles": ["WeldStatusRow", "WeldCompletionRecord", "WeldWeldingData", "WeldFitupData", "WeldRtInspection", "WeldPtInspection", "WeldMtInspection", "WeldTstInspection", "WeldHardnessInspection", "WeldNdtRequirement", "WeldHeatTreatment", "WeldDrawingData", "WeldChangeData", "WeldMaterialTrace", "WeldRecordMetadata"]},
+    {"id": "models", "name": "解析与模型", "roles": ["ParserJob", "ParserSubtask", "ParserArtifact", "IdfModelVersion", "IdfModelPart", "IdfComponent", "IdfWeldLookup", "InitializationMaterialRow"]},
+    {"id": "records", "name": "来源与运行记录", "roles": ["DataSourceFile", "ScheduledTaskRun", "WeldRolloverLog"]}
+  ]
+}

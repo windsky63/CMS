@@ -1,0 +1,54 @@
+const { chromium } = require(process.env.ERP_PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.ERP_BROWSER_EXECUTABLE?{executablePath:process.env.ERP_BROWSER_EXECUTABLE}:{})});
+ try {
+  const context=await browser.newContext({viewport:{width:1400,height:1000}}),page=await context.newPage(),errors=[],ui=process.env.ERP_BROWSER_URL;
+  page.on('pageerror',error=>errors.push(error.message));page.on('dialog',dialog=>dialog.accept());
+  await context.addCookies([{name:'sessionid',value:process.env.ERP_TEST_SESSION,domain:new URL(ui).hostname,path:'/'}]);
+  await page.addInitScript(id=>localStorage.setItem('erp.selectedProjectId',id),process.env.ERP_TEST_PROJECT);
+  await page.route('**/api/pipecloud/**',async route=>{const url=new URL(route.request().url());await route.fulfill({response:await route.fetch({url:`${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}`})})});
+  const apps=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/pipecloud/projects/');
+  await page.goto(`${ui}/tables`);assert.equal((await apps).status(),200);
+  await page.getByRole('row').filter({hasText:'MASTER-001'}).getByRole('button',{name:'明细',exact:true}).click();
+  let dialog=page.getByRole('dialog');
+  await dialog.getByRole('button',{name:'添加明细',exact:true}).click();
+  await dialog.getByRole('button',{name:/明细 1/}).click();
+  await dialog.locator('.v-expansion-panel-text input:not([disabled])').first().fill('LINE-001');
+  await dialog.getByRole('button',{name:'保存主子表',exact:true}).click();
+  await dialog.waitFor({state:'hidden'});
+  await page.getByRole('button',{name:'结构升级',exact:true}).click();
+  dialog=page.getByRole('dialog');
+  await dialog.getByRole('textbox',{name:'新增字段标识',exact:true}).fill('note');
+  await dialog.getByRole('textbox',{name:'字段名称',exact:true}).fill('备注');
+  await dialog.getByRole('textbox',{name:'空值回填（留空不回填）',exact:true}).fill('已回填');
+  await dialog.getByRole('button',{name:'生成预览',exact:true}).click();
+  await dialog.getByRole('button',{name:'执行',exact:true}).click();
+  await dialog.getByText(/计划 #\d+ · 已完成/).waitFor();
+  await dialog.getByRole('button',{name:'关闭',exact:true}).click();
+  await page.getByRole('combobox',{name:'当前业务表',exact:true}).press('ArrowDown');
+  await page.getByRole('option',{name:'订单明细',exact:true}).click();
+  await page.getByRole('button',{name:'设计字段与关联',exact:true}).click();
+  dialog=page.getByRole('dialog');
+  const customer=dialog.locator('.builder-field-card').nth(2);
+  await customer.getByRole('checkbox',{name:'从关联记录带入',exact:true}).uncheck();
+  await customer.getByRole('checkbox',{name:'从关联记录带入',exact:true}).check();
+  await customer.getByRole('combobox',{name:'来源关联字段',exact:true}).press('ArrowDown');
+  await page.getByRole('option',{name:'订单',exact:true}).click();
+  await customer.getByRole('combobox',{name:'带入字段',exact:true}).press('ArrowDown');
+  await page.getByRole('option',{name:'客户',exact:true}).click();
+  await dialog.getByRole('button',{name:'保存表结构',exact:true}).click();await dialog.waitFor({state:'hidden'});
+  await page.goto(`${ui}/ai`);
+  await page.getByRole('textbox',{name:'你的需求',exact:true}).fill('生成订单数量指标');
+  await page.getByRole('button',{name:'发送',exact:true}).click();
+  await page.getByRole('heading',{name:'待确认操作 · dashboard_plan_metrics',exact:true}).waitFor();
+  await page.getByRole('button',{name:'确认执行',exact:true}).click();
+  await page.getByText(/操作计划已执行/).waitFor();
+  await page.goto(`${ui}/dashboard`);
+  await page.getByRole('heading',{name:'AI 订单数',exact:true}).waitFor();
+  assert.deepEqual(errors,[]);
+ } finally {
+  for(const context of browser.contexts())for(const page of context.pages())await page.unrouteAll({behavior:'wait'});
+  await browser.close();
+ }
+})().catch(error=>{console.error(error);process.exit(1)});

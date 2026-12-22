@@ -1,0 +1,38 @@
+const { chromium } = require(process.env.ERP_PLAYWRIGHT_MODULE || 'playwright')
+const assert = require('node:assert/strict')
+const {expandApplicationMenu}=require('./expand-application-menu.cjs')
+;(async () => {
+  const browser = await chromium.launch({ headless: true, ...(process.env.ERP_BROWSER_EXECUTABLE ? { executablePath: process.env.ERP_BROWSER_EXECUTABLE } : {}) })
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
+    const page = await context.newPage(), errors = [], ui = process.env.ERP_BROWSER_URL, id = process.env.ERP_TEST_PROJECT
+    page.setDefaultTimeout(15000)
+    page.on('pageerror', error => errors.push(error.message))
+    await context.addCookies([{ name: 'sessionid', value: process.env.ERP_TEST_SESSION, domain: new URL(ui).hostname, path: '/' }])
+    await page.route(`${ui}/api/**`, async route => {
+      const url = new URL(route.request().url())
+      await route.fulfill({ response: await route.fetch({ url: `${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}` }) })
+    })
+    await page.goto(`${ui}/apps/${id}/design?form=${process.env.ERP_TEST_TABLE}&tab=application-features`)
+    await page.getByRole('tab', { name: '应用功能', exact: true }).waitFor()
+    await page.getByRole('button', { name: '启用 PipeCloud', exact: true }).click()
+    await page.getByText('已启用', { exact: true }).waitFor()
+    const root = page.locator('.application-sidebar details[data-node-id="pipecloud"]')
+    await root.waitFor()
+    assert.equal(await root.locator('details').count(), 8)
+    assert.equal(await root.locator('.form-item').count(), 45)
+    await expandApplicationMenu(page)
+    await page.locator('details[data-node-id="manual"]').getByText('人工验收', { exact: true }).waitFor()
+    await page.reload()
+    await root.waitFor()
+    assert.equal(await root.locator('.form-item').count(), 45)
+    assert.equal(await page.getByRole('link', { name: '打开业务工作台', exact: true }).count(),0)
+    await page.getByRole('link', { name: 'PipeCloud', exact: true }).click()
+    await page.waitForURL(`**/pipecloud/**?project_id=${id}`)
+    await page.locator('.business-layout').waitFor()
+    assert.deepEqual(errors, [])
+  } finally {
+    for (const context of browser.contexts()) for (const page of context.pages()) await page.unrouteAll({ behavior: 'wait' })
+    await browser.close()
+  }
+})().catch(error => { console.error(error); process.exitCode = 1 })

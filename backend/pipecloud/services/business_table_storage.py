@@ -14,6 +14,14 @@ def _model(table_id, encoded_fields):
         common = {'null': True, 'blank': True, 'verbose_name': field['label'], 'unique': field['unique']}
         if field['type'] == 'number':
             definition = models.DecimalField(max_digits=38, decimal_places=12, **common)
+        elif field['type'] in {'integer','member'}:
+            definition=models.BigIntegerField(**common)
+        elif field['type']=='money':
+            definition=models.DecimalField(max_digits=20,decimal_places=2,**common)
+        elif field['type']=='datetime':
+            definition=models.DateTimeField(**common)
+        elif field['type'] in {'json','attachment'}:
+            definition=models.JSONField(**common)
         elif field['type'] == 'date':
             definition = models.DateField(**common)
         elif field['type'] == 'boolean':
@@ -40,9 +48,11 @@ def sync_structure(table, old_fields=None):
             old = _model(table.pk, json.dumps(old_fields, sort_keys=True))
             before = {f.name: f for f in old._meta.local_fields}
             after = {f.name: f for f in model._meta.local_fields}
+            with connection.cursor() as cursor:
+                actual={column.name for column in connection.introspection.get_table_description(cursor,model._meta.db_table)}
             for name, field in after.items():
                 if name not in before:
-                    editor.add_field(model, field)
+                    if name not in actual:editor.add_field(model, field)
                 elif field.deconstruct()[1:] != before[name].deconstruct()[1:]:
                     editor.alter_field(model, before[name], field)
             for name, field in before.items():
@@ -58,8 +68,69 @@ def drop_table(table):
 
 
 def write_row(table, row):
-    table_model(table).objects.update_or_create(pk=row.pk, defaults=row.values)
+    from datetime import datetime
+    values={field['key']:datetime.fromisoformat(row.values[field['key']]) if field['type']=='datetime' and row.values.get(field['key']) else row.values.get(field['key']) for field in table.fields}
+    table_model(table).objects.update_or_create(pk=row.pk, defaults=values)
 
 
 def delete_row(table, row):
     table_model(table).objects.filter(pk=row.pk).delete()
+
+
+def _boolean_models(table, field_key, plan_id):
+    from copy import deepcopy
+    original = next(field for field in table.fields if field['key'] == field_key)
+    old_name, staged_name = f'__erp_old_{int(plan_id)}', f'__erp_new_{int(plan_id)}'
+    staged = {**deepcopy(original), 'key': staged_name, 'type': 'boolean', 'unique': False, 'required': False}
+    boolean = [{**field, 'type': 'boolean'} if field['key'] == field_key else field for field in table.fields]
+    before = [{**field, 'key': old_name, 'type': 'text'} if field['key'] == field_key else field for field in table.fields]
+    encode = lambda fields: _model(table.pk, json.dumps(fields, sort_keys=True))
+    return old_name, staged_name, encode([*table.fields, staged]), encode(boolean), encode(before)
+
+
+def _physical_columns(table):
+    with connection.cursor() as cursor:
+        return {column.name for column in connection.introspection.get_table_description(cursor, table_model(table)._meta.db_table)}
+
+
+def stage_boolean_column(table, field_key, plan_id, values, checkpoint=None):
+    """Keep the original text column intact while filling a typed temporary column."""
+    from django.core.exceptions import ValidationError
+    old_name, staged_name, staged, _, _ = _boolean_models(table, field_key, plan_id)
+    actual = _physical_columns(table)
+    if old_name in actual:
+        return  # The swap has started; original values are already preserved.
+    if field_key not in actual:
+        raise ValidationError('原字段物理列不存在，升级已停止')
+    if staged_name not in actual:
+        with connection.schema_editor() as editor:
+            editor.add_field(staged, staged._meta.get_field(staged_name))
+    for offset in range(0, len(values), 500):
+        if checkpoint:
+            checkpoint()
+        rows = [staged(pk=pk, **{staged_name: value}) for pk, value in values[offset:offset + 500]]
+        staged.objects.bulk_update(rows, [staged_name], batch_size=500)
+
+
+def swap_boolean_column(table, field_key, plan_id):
+    """Recoverable renames avoid MySQL's lossy implicit text-to-boolean cast."""
+    from django.core.exceptions import ValidationError
+    old_name, staged_name, staged, boolean, backup = _boolean_models(table, field_key, plan_id)
+    actual = _physical_columns(table)
+    if old_name in actual and field_key in actual and staged_name not in actual:
+        return
+    if staged_name not in actual or old_name in actual and field_key in actual:
+        raise ValidationError('字段转换的物理列状态不一致，请核对升级记录')
+    if old_name not in actual:
+        with connection.schema_editor() as editor:
+            editor.alter_field(table_model(table), table_model(table)._meta.get_field(field_key), backup._meta.get_field(old_name))
+    with connection.schema_editor() as editor:
+        editor.alter_field(staged, staged._meta.get_field(staged_name), boolean._meta.get_field(field_key))
+
+
+def finish_boolean_column(table, field_key, plan_id):
+    old_name, staged_name, _, _, backup = _boolean_models(table, field_key, plan_id)
+    actual = _physical_columns(table)
+    with connection.schema_editor() as editor:
+        if old_name in actual:
+            editor.remove_field(backup, backup._meta.get_field(old_name))

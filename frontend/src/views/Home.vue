@@ -1,22 +1,43 @@
-﻿<script setup>
+<script setup>
 import { computed, inject, ref, watch } from 'vue'
+import MenuIcon from '../components/MenuIcon.vue'
+import { applicationBackground } from '../platform/applicationColors'
+import {homeExtensions} from '../platform/plugins/registry'
 import { useRouter } from 'vue-router'
-import { setSelectedProjectId } from '../services/projectState'
+import { selectedProjectId, setSelectedProjectId } from '../services/projectState'
+import { requestJson, postJson } from '../api/http'
 
 defineProps({ management: Boolean })
-const { apps, account, loading, reload, create } = inject('erpApps')
+const { apps, account, loading, reload, create, edit } = inject('erpApps')
 const router = useRouter()
 const search = ref('')
 const entrySearch = ref('')
-const tab = ref('todo')
 const favoritesOpen = ref(false)
 const shortcutsOpen = ref(false)
+const deletionOpen = ref(false), deletion = ref(null), deletionTarget = ref(null), deletionName = ref(''), deletionBusy = ref(false), deletionError = ref(''), notice = ref('')
+const canDelete = app => account.value.admin || app.permissions?.includes('project.delete')
+async function previewDeletion(app) {
+  deletionTarget.value=app;deletion.value=null;deletionName.value='';deletionError.value='';deletionOpen.value=true;deletionBusy.value=true
+  try { deletion.value=await requestJson(`/projects/${app.id}/deletion/`) }
+  catch(error) { deletionError.value=error.message }
+  finally { deletionBusy.value=false }
+}
+async function deleteApplication() {
+  if(deletionBusy.value||!deletion.value)return
+  deletionBusy.value=true;deletionError.value=''
+  try {
+    const result=await postJson(`/projects/${deletionTarget.value.id}/`,{name:deletionName.value,confirmation:deletion.value.confirmation},{method:'DELETE'})
+    if(selectedProjectId.value===deletionTarget.value.id)setSelectedProjectId(null)
+    notice.value=result.cleanup_pending?result.message:'应用及所属数据已永久删除'
+    deletionOpen.value=false;await reload()
+  } catch(error) { deletionError.value=error.message }
+  finally { deletionBusy.value=false }
+}
 const favorites = ref([])
 const shortcutIds = ref([])
 const filtered = computed(() => apps.value.filter(app => app.project_name.toLowerCase().includes(search.value.trim().toLowerCase())))
 const favoriteApps = computed(() => apps.value.filter(app => favorites.value.includes(app.id)))
 const shortcutApps = computed(() => apps.value.filter(app => shortcutIds.value.includes(app.id) && app.project_name.includes(entrySearch.value.trim())))
-const colors = ['blue', 'green', 'orange', 'purple', 'pink']
 const greeting = computed(() => {
   const hour = Number(new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: 'numeric', hourCycle: 'h23' }).format(new Date()))
   return hour < 12 ? '上午好' : hour < 18 ? '下午好' : '晚上好'
@@ -35,14 +56,16 @@ function toggle(id, target) {
 }
 function toggleFavorite(id) { toggle(id, favorites) }
 function toggleShortcut(id) { toggle(id, shortcutIds) }
+const canEdit = app => account.value.admin || app.permissions?.includes('project.edit')
 function open(app, path = '/tables') {
   setSelectedProjectId(app.id)
-  router.push(path)
+  router.push(path === '/tables' ? (app.entry_path || `/apps/${app.id}`) : path)
 }
 </script>
 
 <template>
   <div class="home-page">
+    <v-alert v-if="notice" type="info" variant="tonal" closable class="mb-4" @click:close="notice=''">{{notice}}</v-alert>
     <section class="home-card applications">
       <div class="card-heading">
         <h1>{{ management ? '应用管理' : '全部应用' }}</h1>
@@ -54,30 +77,31 @@ function open(app, path = '/tables') {
       </div>
       <v-progress-linear v-if="loading" indeterminate color="primary" />
       <div v-if="filtered.length" class="application-grid">
-        <button v-for="(app, index) in filtered" :key="app.id" class="application-tile" @click="open(app)">
-          <span class="application-icon" :class="colors[index % colors.length]"><v-icon icon="mdi-apps" size="30" /></span>
+        <div v-for="app in filtered" :key="app.id" class="application-entry">
+        <button class="application-tile" @click="open(app)">
+          <span class="application-icon" :style="{backgroundColor:applicationBackground(app)}"><MenuIcon :name="app.icon||'document'"/></span>
           <span class="application-name">{{ app.project_name }}</span>
         </button>
+        <v-btn v-if="management && canEdit(app)" class="application-edit" size="small" variant="text" prepend-icon="mdi-pencil-outline" :aria-label="`编辑应用 ${app.project_name}`" @click="edit(app)">编辑</v-btn>
+        <v-btn v-if="management && canDelete(app)" class="application-edit" size="small" variant="text" color="error" prepend-icon="mdi-delete-outline" :aria-label="`删除应用 ${app.project_name}`" @click="previewDeletion(app)">删除</v-btn>
+        </div>
       </div>
       <div v-else-if="!loading" class="empty-state apps-empty"><v-icon icon="mdi-apps" size="40"/><p>{{ search ? '未找到匹配的应用' : '暂无可访问的应用，请联系管理员创建或授权。' }}</p></div>
-      <p v-if="management" class="management-note">点击应用进入业务表。在“应用权限”和“角色与权限”中配置用户访问范围。</p>
     </section>
 
     <div v-if="!management" class="home-grid">
       <section class="home-card workflow-card">
         <div class="welcome"><span class="welcome-avatar"><v-icon icon="mdi-account-outline" size="34" /></span><div><h2>{{ account.username }}，{{ greeting }}！<span class="wave">☀</span></h2><p>今天的工作从这里开始</p></div></div>
-        <div class="card-heading"><h2>我的流程</h2></div>
-        <div class="workflow-stats"><div><strong>—</strong><span>待办</span></div><div><strong>—</strong><span>待阅</span></div><div><strong>—</strong><span>我发起的</span></div></div>
-        <v-tabs v-model="tab" color="primary" density="compact"><v-tab value="todo">待办</v-tab><v-tab value="read">待阅</v-tab><v-tab value="started">我发起的</v-tab></v-tabs>
-        <div class="empty-state workflow-empty"><v-icon icon="mdi-folder-open-outline" size="64"/><p>暂无{{ { todo: '待办', read: '待阅', started: '发起的流程' }[tab] }}</p><small>审批流程功能尚未接入</small></div>
+        <div class="card-heading"><h2>我的流程</h2><v-btn to="/workflows" color="primary" variant="text" append-icon="mdi-arrow-right">进入流程中心</v-btn></div>
+        <component v-for="panel in homeExtensions.filter(p=>p.id==='workflow-inbox')" :key="panel.id" :is="panel.component"/>
       </section>
       <section class="home-card message-card">
         <div class="card-heading"><h2>消息中心</h2></div>
-        <div class="empty-state"><v-icon icon="mdi-email-open-outline" size="58"/><p>暂无消息</p><small>消息通知功能尚未接入</small></div>
+        <component v-for="panel in homeExtensions.filter(p=>p.id!=='workflow-inbox')" :key="panel.id" :is="panel.component"/>
       </section>
       <section class="home-card favorites-card">
         <div class="card-heading"><h2>常用应用</h2><v-btn v-if="favoriteApps.length" variant="text" color="primary" size="small" @click="favoritesOpen = true">编辑</v-btn></div>
-        <div v-if="favoriteApps.length" class="application-grid compact-grid"><button v-for="app in favoriteApps" :key="app.id" class="application-tile" @click="open(app)"><span class="application-icon blue"><v-icon icon="mdi-apps" size="26"/></span><span class="application-name">{{ app.project_name }}</span></button></div>
+        <div v-if="favoriteApps.length" class="application-grid compact-grid"><button v-for="app in favoriteApps" :key="app.id" class="application-tile" @click="open(app)"><span class="application-icon" :style="{backgroundColor:applicationBackground(app)}"><MenuIcon :name="app.icon||'document'"/></span><span class="application-name">{{ app.project_name }}</span></button></div>
         <div v-else class="empty-state"><p>将常用应用添加到此处</p><v-btn color="primary" variant="outlined" prepend-icon="mdi-plus" @click="favoritesOpen = true">添加</v-btn></div>
       </section>
       <section class="home-card quick-card">
@@ -95,6 +119,19 @@ function open(app, path = '/tables') {
     <v-dialog v-model="favoritesOpen" max-width="480"><v-card title="设置常用应用"><v-card-text><v-checkbox v-for="app in apps" :key="app.id" :label="app.project_name" :model-value="favorites.includes(app.id)" hide-details @update:model-value="toggleFavorite(app.id)"/><p v-if="!apps.length">暂无可添加的应用。</p></v-card-text><v-card-actions><v-spacer/><v-btn color="primary" @click="favoritesOpen = false">完成</v-btn></v-card-actions></v-card></v-dialog>
     <v-dialog v-model="shortcutsOpen" max-width="480"><v-card title="添加看板快捷入口"><v-card-text><v-checkbox v-for="app in apps" :key="app.id" :label="`${app.project_name} · 数据看板`" :model-value="shortcutIds.includes(app.id)" hide-details @update:model-value="toggleShortcut(app.id)"/><p v-if="!apps.length">暂无可添加的应用。</p></v-card-text><v-card-actions><v-spacer/><v-btn color="primary" @click="shortcutsOpen = false">完成</v-btn></v-card-actions></v-card></v-dialog>
   </div>
+  <v-dialog v-model="deletionOpen" max-width="640" :persistent="deletionBusy" scrollable>
+    <v-card class="management-ui management-dialog"><div class="management-dialog-head"><h2>永久删除应用</h2><v-btn icon="mdi-close" variant="text" aria-label="关闭删除确认" :disabled="deletionBusy" @click="deletionOpen=false"/></div>
+      <v-card-text><v-progress-linear v-if="deletionBusy" indeterminate color="primary"/><v-alert v-if="deletionError" type="error" variant="tonal" class="mb-4">{{deletionError}}</v-alert>
+        <template v-if="deletion"><p class="mb-4">将永久删除“{{deletion.name}}”及所属数据，删除后无法恢复。</p>
+          <v-table density="compact"><tbody><tr v-for="(label,key) in {tables:'业务表单',records:'业务记录（含回收站）',files:'文件及全部版本',jobs:'任务记录',approvals:'审批记录',schedules:'定时任务',histories:'历史记录'}" :key="key"><td>{{label}}</td><td>{{deletion.impact[key]||0}}</td></tr></tbody></v-table>
+          <p class="management-description my-4">同时清理应用菜单、插件配置、组织与应用字典、角色授权和关联配置。用户账号、公共字典及其他应用保留。</p>
+          <v-alert v-if="deletion.blockers.length" type="warning" variant="tonal" class="mb-4"><div v-for="reason in deletion.blockers" :key="reason">{{reason}}</div></v-alert>
+          <v-text-field v-model="deletionName" label="输入完整应用名称以确认" :placeholder="deletion.name" :disabled="deletionBusy||!!deletion.blockers.length" hide-details/>
+        </template>
+      </v-card-text>
+      <v-card-actions class="management-dialog-actions"><v-btn v-if="deletionError" variant="text" :disabled="deletionBusy" @click="previewDeletion(deletionTarget)">重新检查影响</v-btn><v-spacer/><v-btn :disabled="deletionBusy" @click="deletionOpen=false">取消</v-btn><v-btn color="error" :loading="deletionBusy" :disabled="!deletion||!!deletion.blockers.length||deletionName!==deletion.name" @click="deleteApplication">永久删除</v-btn></v-card-actions>
+    </v-card>
+  </v-dialog>
 </template>
 
 <style scoped>
@@ -108,6 +145,8 @@ h1,h2 { font-size:18px; font-weight:700; margin:0; }
 .application-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(116px,1fr)); gap:24px 18px; padding:30px 0 8px; max-height:290px; overflow:auto; }
 .application-tile { display:flex; flex-direction:column; align-items:center; gap:12px; padding:12px 8px; border-radius:10px; cursor:pointer; color:var(--text); min-width:0; }
 .application-tile:hover { background:var(--panel-soft); }
+.application-entry { min-width:0; display:flex; flex-direction:column; align-items:stretch; }
+.application-edit { align-self:center; }
 .application-tile:focus-visible,.quick-links button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 .application-icon { width:58px; height:58px; border-radius:16px; display:grid; place-items:center; color:white; }
 .blue { background:linear-gradient(145deg,#587cfa,#70bcff); }.green { background:linear-gradient(145deg,#68d99a,#b8e884); }.orange { background:linear-gradient(145deg,#ed805e,#f2bd91); }.purple { background:linear-gradient(145deg,#8278f7,#ada0ff); }.pink { background:linear-gradient(145deg,#e9709a,#eea4b1); }
@@ -131,3 +170,5 @@ h1,h2 { font-size:18px; font-weight:700; margin:0; }
 @media(max-width:1100px) { .home-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.workflow-card { grid-row:span 2; }.shortcut-card { grid-column:1/-1; } }
 @media(max-width:700px) { .home-grid { grid-template-columns:minmax(0,1fr); }.workflow-card { grid-row:auto; min-height:500px; }.shortcut-card { grid-column:auto; }.home-card { padding:18px; }.card-heading { flex-wrap:wrap; gap:10px; }.heading-actions { width:100%; flex-wrap:wrap; }.app-search { width:160px; flex:1; }.application-grid { grid-template-columns:repeat(auto-fill,minmax(90px,1fr)); gap:12px; }.entry-search { max-width:160px; }.welcome h2 { font-size:17px; } }
 </style>
+
+<style scoped>.application-icon{background:var(--panel-soft)}.application-icon :deep(svg){width:36px;height:36px}</style>

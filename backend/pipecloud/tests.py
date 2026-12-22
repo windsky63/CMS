@@ -10,7 +10,7 @@ from django.core.management.base import CommandError
 from django.test import TransactionTestCase, TestCase, Client
 from django.contrib.auth import get_user_model
 from pipecloud.models import Project, AccessRole, UserProjectRole, BusinessTable
-from pipecloud.services.assistant import KNOWLEDGE
+from plugins.assistant.services.assistant import KNOWLEDGE
 
 
 class AdminInitializationTests(TestCase):
@@ -142,6 +142,11 @@ class InitializationTests(TransactionTestCase):
         self.assertEqual(list(Project.objects.values_list('project_name', flat=True)), ['Override'])
 
 class FoundationTests(TransactionTestCase):
+    def tearDown(self):
+        from pipecloud.services.business_table_storage import drop_table
+        for table in BusinessTable.objects.all(): drop_table(table)
+        super().tearDown()
+
     def setUp(self):
         self.admin=get_user_model().objects.create_superuser('root','root@example.com','secure-password-123')
         self.user=get_user_model().objects.create_user('viewer',password='secure-password-123')
@@ -178,7 +183,7 @@ class FoundationTests(TransactionTestCase):
         self.client.force_login(self.admin)
         self.assertEqual(self.client.get('/api/pipecloud/plans/welding/').status_code,404)
         self.assertTrue(KNOWLEDGE.status()['configured'])
-        response=self.post('/api/pipecloud/assistant/chat/',{'messages':[{'role':'user','content':'通用ERP框架'}]})
+        response=self.post('/api/pipecloud/assistant/chat/',{'messages':[{'role':'user','content':'通用CMS框架'}]})
         self.assertEqual(response.status_code,200)
         stream=b''.join(response.streaming_content).decode()
         self.assertIn('event: done',stream)
@@ -188,5 +193,5 @@ class FoundationTests(TransactionTestCase):
         self.assertEqual(c.get('/api/pipecloud/projects/').status_code,401)
         c.force_login(self.admin)
         self.assertEqual(c.post('/api/pipecloud/projects/',json.dumps({'name':'test'}),content_type='application/json').status_code,403)
-        token=c.get('/api/pipecloud/assistant/csrf/').json()['token']
+        token=c.get('/api/pipecloud/accounts/csrf/').json()['token']
         self.assertEqual(c.post('/api/pipecloud/projects/',json.dumps({'name':'test'}),content_type='application/json',HTTP_X_CSRFTOKEN=token).status_code,201)

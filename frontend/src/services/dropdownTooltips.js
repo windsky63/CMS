@@ -1,4 +1,5 @@
 import { computed, defineComponent, h, ref } from 'vue'
+import { tooltipsEnabled } from './interfaceSettings'
 
 // Observe the actual menu state, including menus created internally by selects
 // and autocomplete controls, and menus teleported outside the app root.
@@ -30,7 +31,7 @@ export function createGuardedTooltip(component, blocked) {
     inheritAttrs: false,
     props: { disabled: Boolean },
     setup(props, { attrs, slots }) {
-      const disabled = computed(() => props.disabled || blocked.value)
+      const disabled = computed(() => props.disabled || blocked.value || !tooltipsEnabled.value)
       return () => h(component, { ...attrs, disabled: disabled.value }, slots)
     },
   })

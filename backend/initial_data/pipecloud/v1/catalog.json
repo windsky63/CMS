@@ -1,0 +1,7806 @@
+{
+  "format_version": 1,
+  "source": {
+    "path": "backend/pipecloud/models.py",
+    "sha256": "14872023a70f0d19d8ab6614978e0c41406b393135926d64f2726c24f72f2a1e"
+  },
+  "roles": [
+    {
+      "id": "WeldCompletionRecord",
+      "name": "WeldCompletionRecord",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "library_seq",
+          "label": "library_seq",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "completed_on",
+          "label": "实际完成日期",
+          "type": "date",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "observed_at",
+          "label": "完成状态登记时间",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.datetime"
+        },
+        {
+          "key": "actor",
+          "label": "actor",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "completed_on": {
+          "source_type": "DateField",
+          "default": null,
+          "max_length": null
+        },
+        "observed_at": {
+          "source_type": "DateTimeField",
+          "default": null,
+          "max_length": null
+        },
+        "actor": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 150
+        }
+      }
+    },
+    {
+      "id": "ProjectSchedulePolicy",
+      "name": "项目排产策略",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "auto_rollover_enabled",
+          "label": "启用未完成计划自动滚动",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "target_diameter",
+          "label": "普通排产目标寸径",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "rollover_max_diameter",
+          "label": "滚动排产最大寸径",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "orders_per_day",
+          "label": "每日排产单数",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        },
+        {
+          "key": "skip_holidays",
+          "label": "跳过节假日",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "holiday_dates",
+          "label": "节假日日期",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "canceled_weekend_dates",
+          "label": "调休工作日",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "cutting_lead_days",
+          "label": "下料提前天数",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        },
+        {
+          "key": "anti_corrosion_lead_days",
+          "label": "防腐提前天数",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "auto_rollover_enabled": {
+          "source_type": "BooleanField",
+          "default": true,
+          "max_length": null
+        },
+        "target_diameter": {
+          "source_type": "DecimalField",
+          "default": 260,
+          "max_length": null
+        },
+        "rollover_max_diameter": {
+          "source_type": "DecimalField",
+          "default": 300,
+          "max_length": null
+        },
+        "orders_per_day": {
+          "source_type": "PositiveIntegerField",
+          "default": 3,
+          "max_length": null
+        },
+        "skip_holidays": {
+          "source_type": "BooleanField",
+          "default": true,
+          "max_length": null
+        },
+        "holiday_dates": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        },
+        "canceled_weekend_dates": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        },
+        "cutting_lead_days": {
+          "source_type": "PositiveIntegerField",
+          "default": 1,
+          "max_length": null
+        },
+        "anti_corrosion_lead_days": {
+          "source_type": "PositiveIntegerField",
+          "default": 1,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "ProjectConstraint",
+      "name": "项目约束",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "rule_key",
+          "label": "规则标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "enabled",
+          "label": "是否启用",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "parameters",
+          "label": "规则参数",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "rule_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "enabled": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "parameters": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "ScheduledTaskRun",
+      "name": "定时任务执行记录",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "task_name",
+          "label": "任务名称",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "business_date",
+          "label": "业务日期",
+          "type": "date",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "status",
+          "label": "执行状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "stats",
+          "label": "执行统计",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "error_message",
+          "label": "错误信息",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "finished_at",
+          "label": "完成时间",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.datetime"
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "task_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "business_date": {
+          "source_type": "DateField",
+          "default": null,
+          "max_length": null
+        },
+        "status": {
+          "source_type": "CharField",
+          "default": "running",
+          "max_length": 16
+        },
+        "stats": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        },
+        "error_message": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "finished_at": {
+          "source_type": "DateTimeField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldRolloverLog",
+      "name": "焊口滚动记录",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "task_run",
+          "label": "任务执行记录",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "weld_key",
+          "label": "焊口唯一键",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "weld_key_hash",
+          "label": "焊口唯一键哈希",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "from_date",
+          "label": "原计划日期",
+          "type": "date",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "to_date",
+          "label": "滚动后计划日期",
+          "type": "date",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "diameter",
+          "label": "寸径",
+          "type": "number",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "task_run": "ScheduledTaskRun"
+      },
+      "metadata": {
+        "task_run": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "weld_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 1000
+        },
+        "weld_key_hash": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 64
+        },
+        "from_date": {
+          "source_type": "DateField",
+          "default": null,
+          "max_length": null
+        },
+        "to_date": {
+          "source_type": "DateField",
+          "default": null,
+          "max_length": null
+        },
+        "diameter": {
+          "source_type": "DecimalField",
+          "default": 0,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "PlanRecord",
+      "name": "计划记录",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "plan_key",
+          "label": "计划类型",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "plan_name",
+          "label": "计划名称",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "plan_date",
+          "label": "计划日期",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "plan_folder",
+          "label": "计划文件夹",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "relative_path",
+          "label": "相对路径",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "file_count",
+          "label": "文件数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "folder_updated_at",
+          "label": "文件夹更新时间",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "files",
+          "label": "计划文件",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "summary",
+          "label": "计划摘要",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "plan_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 32
+        },
+        "plan_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 32
+        },
+        "plan_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "plan_folder": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "relative_path": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 500
+        },
+        "file_count": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "folder_updated_at": {
+          "source_type": "FloatField",
+          "default": 0,
+          "max_length": null
+        },
+        "files": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        },
+        "summary": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "DataSourceFile",
+      "name": "数据来源文件",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_type",
+          "label": "来源类型",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "source_key",
+          "label": "来源键",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "display_name",
+          "label": "显示名称",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "relative_path",
+          "label": "相对路径",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "file_size",
+          "label": "文件大小",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "file_updated_at",
+          "label": "文件更新时间",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "sheet_names",
+          "label": "工作表名称",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "sheet_columns",
+          "label": "工作表列",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "source_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 64
+        },
+        "source_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "display_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "relative_path": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 500
+        },
+        "file_size": {
+          "source_type": "BigIntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "file_updated_at": {
+          "source_type": "FloatField",
+          "default": 0,
+          "max_length": null
+        },
+        "sheet_names": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        },
+        "sheet_columns": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "ParserJob",
+      "name": "解析任务",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "job_id",
+          "label": "任务ID",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "file_type",
+          "label": "文件类型",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "status",
+          "label": "状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "total",
+          "label": "子任务总数",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "completed",
+          "label": "完成子任务数",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "failed",
+          "label": "失败子任务数",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "percent",
+          "label": "进度百分比",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "current",
+          "label": "当前进度",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "message",
+          "label": "消息",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "batch_path",
+          "label": "任务目录",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "input_hash",
+          "label": "输入哈希",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "input_files",
+          "label": "输入文件",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "results",
+          "label": "解析结果",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "errors",
+          "label": "错误信息",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "job_id": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 64
+        },
+        "file_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 16
+        },
+        "status": {
+          "source_type": "CharField",
+          "default": "queued",
+          "max_length": 24
+        },
+        "total": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "completed": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "failed": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "percent": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "current": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "message": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "batch_path": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 500
+        },
+        "input_hash": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 64
+        },
+        "input_files": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        },
+        "results": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        },
+        "errors": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "ParserSubtask",
+      "name": "解析子任务",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "job",
+          "label": "解析任务",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "index",
+          "label": "子任务序号",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "status",
+          "label": "状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "input_files",
+          "label": "输入文件",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "file_count",
+          "label": "文件数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "work_path",
+          "label": "工作目录",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "result_path",
+          "label": "结果路径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "result_payload",
+          "label": "结果载荷",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "error",
+          "label": "错误信息",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "process_id",
+          "label": "解析进程ID",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "started_at",
+          "label": "开始时间",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.datetime"
+        },
+        {
+          "key": "finished_at",
+          "label": "完成时间",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.datetime"
+        }
+      ],
+      "relations": {
+        "job": "ParserJob"
+      },
+      "metadata": {
+        "job": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "index": {
+          "source_type": "IntegerField",
+          "default": null,
+          "max_length": null
+        },
+        "status": {
+          "source_type": "CharField",
+          "default": "queued",
+          "max_length": 24
+        },
+        "input_files": {
+          "source_type": "JSONField",
+          "default": [],
+          "max_length": null
+        },
+        "file_count": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "work_path": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 500
+        },
+        "result_path": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 500
+        },
+        "result_payload": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        },
+        "error": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "process_id": {
+          "source_type": "IntegerField",
+          "default": null,
+          "max_length": null
+        },
+        "started_at": {
+          "source_type": "DateTimeField",
+          "default": null,
+          "max_length": null
+        },
+        "finished_at": {
+          "source_type": "DateTimeField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "ParserArtifact",
+      "name": "解析结果文件",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "job",
+          "label": "解析任务",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "source",
+          "label": "来源",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "filename",
+          "label": "文件名",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "content",
+          "label": "文件内容",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "file_size",
+          "label": "文件大小",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "content_hash",
+          "label": "内容哈希",
+          "type": "text",
+          "required": true,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "job": "ParserJob"
+      },
+      "metadata": {
+        "job": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "source": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 24
+        },
+        "filename": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "content": {
+          "source_type": "BinaryField",
+          "default": null,
+          "max_length": null
+        },
+        "file_size": {
+          "source_type": "BigIntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "content_hash": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 64
+        }
+      }
+    },
+    {
+      "id": "IdfModelVersion",
+      "name": "IDF模型版本",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "job",
+          "label": "解析任务",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "status",
+          "label": "状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "part_count",
+          "label": "模型分片数",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "component_count",
+          "label": "元件数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "weld_count",
+          "label": "焊口数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        }
+      ],
+      "relations": {
+        "job": "ParserJob"
+      },
+      "metadata": {
+        "job": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "status": {
+          "source_type": "CharField",
+          "default": "importing",
+          "max_length": 24
+        },
+        "part_count": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "component_count": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "weld_count": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "IdfModelPart",
+      "name": "IDF模型分片",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "model",
+          "label": "模型版本",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "subtask_index",
+          "label": "子任务序号",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "metadata",
+          "label": "模型元数据",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        },
+        {
+          "key": "component_count",
+          "label": "元件数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        }
+      ],
+      "relations": {
+        "model": "IdfModelVersion"
+      },
+      "metadata": {
+        "model": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "subtask_index": {
+          "source_type": "IntegerField",
+          "default": null,
+          "max_length": null
+        },
+        "metadata": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        },
+        "component_count": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "IdfComponent",
+      "name": "IDF元件",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "model",
+          "label": "模型版本",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "part",
+          "label": "模型分片",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "subtask_index",
+          "label": "子任务序号",
+          "type": "number",
+          "required": true,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "component_id",
+          "label": "元件ID",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "component_type",
+          "label": "元件类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline_id",
+          "label": "管线ID",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline_name",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline_key",
+          "label": "标准化管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "payload",
+          "label": "元件数据",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        }
+      ],
+      "relations": {
+        "model": "IdfModelVersion",
+        "part": "IdfModelPart"
+      },
+      "metadata": {
+        "model": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "part": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "subtask_index": {
+          "source_type": "IntegerField",
+          "default": null,
+          "max_length": null
+        },
+        "component_id": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "component_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 40
+        },
+        "pipeline_id": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "pipeline_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "pipeline_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "payload": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "IdfWeldLookup",
+      "name": "IDF焊口索引",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "model",
+          "label": "模型版本",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "component",
+          "label": "焊口元件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "line_key",
+          "label": "标准化管线号",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "weld_key",
+          "label": "标准化焊口号",
+          "type": "text",
+          "required": true,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "model": "IdfModelVersion",
+        "component": "IdfComponent"
+      },
+      "metadata": {
+        "model": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "component": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "line_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "weld_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        }
+      }
+    },
+    {
+      "id": "WeldCommonData",
+      "name": "焊口公共数据",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness_no",
+          "label": "壁厚号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "diameter",
+          "label": "寸径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "outer_diameter",
+          "label": "外径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_name",
+          "label": "材质代号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_1",
+          "label": "材料代号1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_2",
+          "label": "材料代号2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_1",
+          "label": "材料唯一码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_2",
+          "label": "材料唯一码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_1",
+          "label": "材料代码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_2",
+          "label": "材料代码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_1",
+          "label": "材料油漆1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_2",
+          "label": "材料油漆2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_1",
+          "label": "数量1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_2",
+          "label": "数量2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_1",
+          "label": "单位1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_2",
+          "label": "单位2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_1",
+          "label": "描述1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_2",
+          "label": "描述2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "wall_thickness_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "outer_diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_unique_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_unique_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_code_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "quantity_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "quantity_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "description_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "description_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "InitializationWeldRow",
+      "name": "焊口初始化数据",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "common_data",
+          "label": "公共数据",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "segment_no",
+          "label": "管段号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "joint_type",
+          "label": "接头类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "nominal_diameter",
+          "label": "公称直径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "diameter",
+          "label": "寸径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "outer_diameter",
+          "label": "外径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_area",
+          "label": "焊接区域",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_start",
+          "label": "初始焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_final",
+          "label": "最终焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_type",
+          "label": "材质代号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_1",
+          "label": "材料代号1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_2",
+          "label": "材料代号2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_1",
+          "label": "材料代码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_2",
+          "label": "材料代码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_1",
+          "label": "材料油漆1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_2",
+          "label": "材料油漆2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_1",
+          "label": "描述1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_2",
+          "label": "描述2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_1",
+          "label": "材料唯一码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_2",
+          "label": "材料唯一码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_1",
+          "label": "数量1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_2",
+          "label": "数量2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_1",
+          "label": "单位1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_2",
+          "label": "单位2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_coordinate",
+          "label": "焊点坐标",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile",
+        "common_data": "WeldCommonData"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "common_data": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "pipeline": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "segment_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "joint_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "nominal_diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "outer_diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "weld_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_start": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_final": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "description_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "description_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_unique_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_unique_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "quantity_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "quantity_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "weld_coordinate": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        }
+      }
+    },
+    {
+      "id": "InitializationPipelineSummary",
+      "name": "初始化管线汇总",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "初始化数据源",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "idf_model",
+          "label": "IDF匹配模型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline_key",
+          "label": "标准化管线号",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "pipeline_name",
+          "label": "管线号",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "unit_no",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_count",
+          "label": "焊口数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        },
+        {
+          "key": "segment_count",
+          "label": "管段数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        },
+        {
+          "key": "material_count",
+          "label": "材料数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        },
+        {
+          "key": "inch_diameter_total",
+          "label": "寸径合计",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "idf_component_count",
+          "label": "IDF元件数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        },
+        {
+          "key": "idf_weld_count",
+          "label": "IDF焊口数量",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.positive_integer"
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile",
+        "idf_model": "IdfModelVersion"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "idf_model": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "pipeline_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "pipeline_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "unit_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_count": {
+          "source_type": "PositiveIntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "segment_count": {
+          "source_type": "PositiveIntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "material_count": {
+          "source_type": "PositiveIntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "inch_diameter_total": {
+          "source_type": "FloatField",
+          "default": 0,
+          "max_length": null
+        },
+        "idf_component_count": {
+          "source_type": "PositiveIntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "idf_weld_count": {
+          "source_type": "PositiveIntegerField",
+          "default": 0,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "InitializationWeldExtraData",
+      "name": "焊口初始化扩展数据",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "custom_fields",
+          "label": "自定义字段",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "custom_fields": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldTstInspection",
+      "name": "TST检测表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "request_no",
+          "label": "TST委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "inspection_date",
+          "label": "TST检测日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "result",
+          "label": "TST委托检测结果",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "report_no",
+          "label": "TST报告号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "request_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "inspection_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "result": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "report_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldHardnessInspection",
+      "name": "硬度检测表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "request_no",
+          "label": "硬度委托号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "report_no",
+          "label": "硬度报告号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "inspection_date",
+          "label": "硬度检测日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "request_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "report_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "inspection_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "InitializationMaterialRow",
+      "name": "IDF解析材料",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_description",
+          "label": "材料描述",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code",
+          "label": "材料代码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "specification",
+          "label": "规格",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "record_id",
+          "label": "record id",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "skey",
+          "label": "skey",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_seq",
+          "label": "序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity",
+          "label": "数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_name",
+          "label": "单位",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "no_material_flag",
+          "label": "不出料标识",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "opening_weld_no_material",
+          "label": "开口焊不计料",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "pipeline": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "material_description": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_code": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "specification": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "record_id": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "skey": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "quantity": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "no_material_flag": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "opening_weld_no_material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        }
+      }
+    },
+    {
+      "id": "WeldLibraryRow",
+      "name": "预制焊口库",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "common_data",
+          "label": "公共数据",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_name",
+          "label": "单元名称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "segment_no",
+          "label": "管段号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "joint_type",
+          "label": "接头类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness_no",
+          "label": "壁厚号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "diameter",
+          "label": "寸径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "outer_diameter",
+          "label": "外径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_area",
+          "label": "焊接区域",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_name",
+          "label": "材质代号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_start",
+          "label": "初始焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_final",
+          "label": "最终焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_1",
+          "label": "材料代号1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_2",
+          "label": "材料代号2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_1",
+          "label": "材料唯一码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_2",
+          "label": "材料唯一码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_1",
+          "label": "材料代码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_2",
+          "label": "材料代码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_1",
+          "label": "材料油漆1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_2",
+          "label": "材料油漆2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_1",
+          "label": "数量1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_2",
+          "label": "数量2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_1",
+          "label": "单位1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_2",
+          "label": "单位2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_1",
+          "label": "描述1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_2",
+          "label": "描述2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "welding_mode",
+          "label": "焊接方式",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_arrival_status",
+          "label": "材料到货状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_anti_corrosion_status",
+          "label": "材料防腐状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_cutting_status",
+          "label": "材料下料状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "completed_flag",
+          "label": "材料焊接状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "priority",
+          "label": "优先级",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile",
+        "common_data": "WeldCommonData"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "common_data": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "unit_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "pipeline": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "segment_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "joint_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "wall_thickness_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "outer_diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "weld_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_start": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_final": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_unique_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_unique_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_code_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "quantity_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "quantity_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "description_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "description_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "welding_mode": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_arrival_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_anti_corrosion_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_cutting_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "completed_flag": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "priority": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        }
+      }
+    },
+    {
+      "id": "WeldPreScheduleRow",
+      "name": "焊口预排产匹配结果",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "common_data",
+          "label": "公共数据",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_name",
+          "label": "单元名称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "segment_no",
+          "label": "管段号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "joint_type",
+          "label": "接头类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness_no",
+          "label": "壁厚号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "diameter",
+          "label": "寸径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "outer_diameter",
+          "label": "外径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_area",
+          "label": "焊接区域",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_name",
+          "label": "材质代号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_start",
+          "label": "初始焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_final",
+          "label": "最终焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_1",
+          "label": "材料代号1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_2",
+          "label": "材料代号2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_1",
+          "label": "材料唯一码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_2",
+          "label": "材料唯一码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_1",
+          "label": "材料代码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_2",
+          "label": "材料代码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_1",
+          "label": "材料油漆1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_2",
+          "label": "材料油漆2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_1",
+          "label": "数量1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_2",
+          "label": "数量2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_1",
+          "label": "单位1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unit_2",
+          "label": "单位2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_1",
+          "label": "描述1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_2",
+          "label": "描述2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "welding_mode",
+          "label": "焊接方式",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_arrival_status",
+          "label": "材料到货状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_anti_corrosion_status",
+          "label": "材料防腐状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_cutting_status",
+          "label": "材料下料状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "completed_flag",
+          "label": "材料焊接状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "priority",
+          "label": "优先级",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pre_schedule_seq",
+          "label": "预排产序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_area",
+          "label": "防腐面积",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_order_no",
+          "label": "防腐委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_date",
+          "label": "防腐日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pre_schedule_status",
+          "label": "预排产状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pre_schedule_reason",
+          "label": "不可预排产原因",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile",
+        "common_data": "WeldCommonData"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "common_data": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "unit_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "pipeline": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "segment_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "joint_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "wall_thickness_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "outer_diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "weld_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_start": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_final": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_unique_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_unique_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_code_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "quantity_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "quantity_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_unit_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "description_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "description_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "welding_mode": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_arrival_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_anti_corrosion_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_cutting_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "completed_flag": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "priority": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "pre_schedule_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "anti_corrosion_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "anti_corrosion_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "anti_corrosion_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "pre_schedule_status": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "pre_schedule_reason": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldStatusRow",
+      "name": "焊口状态",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "priority",
+          "label": "优先级",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_arrival_status",
+          "label": "材料到货状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_anti_corrosion_status",
+          "label": "材料防腐状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_cutting_status",
+          "label": "材料下料状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "completed_flag",
+          "label": "材料焊接状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {},
+      "metadata": {
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "priority": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_arrival_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_anti_corrosion_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_cutting_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "completed_flag": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "MaterialMatchDetailRow",
+      "name": "材料匹配明细",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "pre_schedule_seq",
+          "label": "预排产序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "priority",
+          "label": "优先级",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "segment_no",
+          "label": "管段号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_start",
+          "label": "初始焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_final",
+          "label": "最终焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_type",
+          "label": "材料类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code",
+          "label": "材料代码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique",
+          "label": "材料唯一码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "required_qty",
+          "label": "需求数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "matched_qty",
+          "label": "匹配数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "shortage_qty",
+          "label": "缺料数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "matched_inventory_key",
+          "label": "匹配库存标识",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "match_result",
+          "label": "匹配结果",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "match_note",
+          "label": "匹配说明",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "pre_schedule_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "priority": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "pipeline": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "segment_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_start": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_final": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_unique": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "required_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "matched_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "shortage_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "matched_inventory_key": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "match_result": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "match_note": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "PipeMaterialRow",
+      "name": "管子材料库",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "pipe_no",
+          "label": "管子序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code",
+          "label": "材料代码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_description",
+          "label": "材料描述",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "inspection_result",
+          "label": "共检结果",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_category",
+          "label": "材料分类",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "name",
+          "label": "名称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "specification",
+          "label": "规格",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_full_name",
+          "label": "材质全称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_standard",
+          "label": "材质标准号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "spec_wall",
+          "label": "规格*壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单位",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "need_anti_corrosion",
+          "label": "是否需防腐",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_status",
+          "label": "防腐状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_area",
+          "label": "单位面积",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_area",
+          "label": "防腐面积",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "source_arrival_file",
+          "label": "来源入库单文件",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "arrival_date",
+          "label": "入库日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "stock_qty",
+          "label": "库存数量（米）",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_stock_qty",
+          "label": "防腐库存数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "locked_qty",
+          "label": "锁定数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "coated_locked_qty",
+          "label": "已防腐锁定数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "uncoated_locked_qty",
+          "label": "未防腐锁定数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "used_qty",
+          "label": "已使用数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "original_length",
+          "label": "原始米数",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "remaining_length",
+          "label": "剩余米数",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "cut_lengths",
+          "label": "已切割长度列表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "loss_lengths",
+          "label": "切割损耗列表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "consumed_lengths",
+          "label": "实际占用长度列表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "heat_no",
+          "label": "炉批号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "pipe_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_description": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "inspection_result": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_category": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "specification": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_full_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "material_standard": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "spec_wall": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 40
+        },
+        "need_anti_corrosion": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "anti_corrosion_status": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "anti_corrosion_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "source_arrival_file": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "arrival_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "stock_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "anti_corrosion_stock_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "locked_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "coated_locked_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "uncoated_locked_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "used_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "original_length": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "remaining_length": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "cut_lengths": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "loss_lengths": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "consumed_lengths": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "heat_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        }
+      }
+    },
+    {
+      "id": "FittingMaterialRow",
+      "name": "管件法兰材料库",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "material_code",
+          "label": "材料代码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "stock_qty",
+          "label": "库存数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_stock_qty",
+          "label": "防腐库存数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "locked_qty",
+          "label": "锁定数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "coated_locked_qty",
+          "label": "已防腐锁定数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "uncoated_locked_qty",
+          "label": "未防腐锁定数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "used_qty",
+          "label": "已使用数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "source_arrival_file",
+          "label": "来源入库单文件",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "arrival_date",
+          "label": "入库日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_category",
+          "label": "材料分类",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "name",
+          "label": "名称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "specification",
+          "label": "规格",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单位",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_description",
+          "label": "材料描述",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_full_name",
+          "label": "材质全称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "need_anti_corrosion",
+          "label": "是否需防腐",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_area",
+          "label": "单位面积",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_area",
+          "label": "防腐面积",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "material_code": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "stock_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "anti_corrosion_stock_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "locked_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "coated_locked_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "uncoated_locked_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "used_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "source_arrival_file": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "arrival_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_category": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "specification": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 40
+        },
+        "material_description": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_full_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "need_anti_corrosion": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "anti_corrosion_area": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        }
+      }
+    },
+    {
+      "id": "ArrivalOrderRow",
+      "name": "入库单主表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "created_time_text",
+          "label": "创建时间",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "updated_time_text",
+          "label": "修改时间",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "order_no",
+          "label": "入库单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "arrival_time",
+          "label": "到场时间",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "supplier",
+          "label": "供应商",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "rfi_no",
+          "label": "共检单号（RFI单号）",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_name",
+          "label": "单元名称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "contract_no",
+          "label": "预算号/合同号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "purchase_note",
+          "label": "采购备注",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "arrival_weight",
+          "label": "到货单登记重量/吨",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "shipment_date",
+          "label": "发货日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "child_row_count",
+          "label": "子表处理数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "table_name",
+          "label": "表名",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "category",
+          "label": "分类",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "certificate_scan",
+          "label": "质保书扫描件",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "created_time_text": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "updated_time_text": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "arrival_time": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "supplier": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "rfi_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "unit_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "contract_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "purchase_note": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "arrival_weight": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "shipment_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "child_row_count": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "table_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "category": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "certificate_scan": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        }
+      }
+    },
+    {
+      "id": "ArrivalMaterialRow",
+      "name": "入库单材料明细",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "material_code_ncc",
+          "label": "材料代码（NCC文本）",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "certificate_no",
+          "label": "质保书编号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "heat_no",
+          "label": "炉批号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "shipment_qty",
+          "label": "发货数量（米/根）",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipe_count",
+          "label": "管子支数",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_description",
+          "label": "材料描述",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "actual_arrival_qty",
+          "label": "实际到货数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "actual_arrival_count",
+          "label": "实际到货支数",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "inspection_result",
+          "label": "共检结果",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "rejected_qty",
+          "label": "不合格数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "accepted_qty",
+          "label": "合格数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "rectification_qty",
+          "label": "整改数量",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "issue_category",
+          "label": "问题分类",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "issue_description",
+          "label": "问题描述",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "note",
+          "label": "备注",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_category",
+          "label": "材料分类",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "name",
+          "label": "名称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "specification",
+          "label": "规格",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_full_name",
+          "label": "材质全称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_standard",
+          "label": "材质标准号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "spec_wall",
+          "label": "规格*壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单位",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "need_anti_corrosion",
+          "label": "是否需防腐",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "material_code_ncc": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "certificate_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "heat_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "shipment_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "pipe_count": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_description": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "actual_arrival_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "actual_arrival_count": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "inspection_result": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "rejected_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "accepted_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "rectification_qty": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "issue_category": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "issue_description": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "note": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_category": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "specification": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_full_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "material_standard": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "spec_wall": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 40
+        },
+        "need_anti_corrosion": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        }
+      }
+    },
+    {
+      "id": "WeldingPlanRow",
+      "name": "管段焊口表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "common_data",
+          "label": "公共数据",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "cut_order_no",
+          "label": "下料排产单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_order_no",
+          "label": "焊接排产单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "cut_date",
+          "label": "下料日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_date",
+          "label": "焊接日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "source_sheet",
+          "label": "来源工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "production_start_stage",
+          "label": "生产开始阶段",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "production_start_date",
+          "label": "生产开始日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "priority",
+          "label": "优先级",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_arrival_status",
+          "label": "材料到货状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_anti_corrosion_status",
+          "label": "材料防腐状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_cutting_status",
+          "label": "材料下料状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_order_no",
+          "label": "防腐委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_date",
+          "label": "防腐日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_1",
+          "label": "材料唯一码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique_2",
+          "label": "材料唯一码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_1",
+          "label": "材料代码1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code_2",
+          "label": "材料代码2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_1",
+          "label": "材料代号1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_mark_2",
+          "label": "材料代号2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_1",
+          "label": "数量1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "quantity_2",
+          "label": "数量2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_name_1",
+          "label": "单位1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_name_2",
+          "label": "单位2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_1",
+          "label": "材料油漆1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_paint_2",
+          "label": "材料油漆2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_1",
+          "label": "描述1",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "description_2",
+          "label": "描述2",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "completed_flag",
+          "label": "材料焊接状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "segment_no",
+          "label": "管段号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_start",
+          "label": "初始焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_final",
+          "label": "最终焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "diameter",
+          "label": "寸径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "plan_folder",
+          "label": "计划文件夹",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "plan_date",
+          "label": "计划日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile",
+        "common_data": "WeldCommonData"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "common_data": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "cut_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "cut_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "source_sheet": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "production_start_stage": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 32
+        },
+        "production_start_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "priority": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_arrival_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_anti_corrosion_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_cutting_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "anti_corrosion_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "anti_corrosion_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_unique_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_unique_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "material_code_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_mark_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "quantity_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "quantity_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit_name_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 40
+        },
+        "unit_name_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 40
+        },
+        "material_paint_1": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_paint_2": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "description_1": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "description_2": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "completed_flag": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "pipeline": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "segment_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_start": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_final": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "plan_folder": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "plan_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        }
+      }
+    },
+    {
+      "id": "AntiCorrosionMaterialOrderRow",
+      "name": "防腐材料单",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "source_file",
+          "label": "来源文件",
+          "type": "text",
+          "required": true,
+          "unique": false
+        },
+        {
+          "key": "sheet_name",
+          "label": "工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "row_index",
+          "label": "行号",
+          "type": "number",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.integer"
+        },
+        {
+          "key": "anti_corrosion_order_no",
+          "label": "防腐委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "commission_date",
+          "label": "委托日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_type",
+          "label": "材料类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_code",
+          "label": "材料代码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_unique",
+          "label": "材料唯一码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "commission_qty",
+          "label": "委托数量",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_demand_qty",
+          "label": "焊口需求数量",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "matched_qty",
+          "label": "匹配数量",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_area",
+          "label": "单位面积",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "commission_area",
+          "label": "委托面积",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "completed_area",
+          "label": "已完成面积",
+          "type": "number",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "related_library_seqs",
+          "label": "关联库序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "related_pre_schedule_seqs",
+          "label": "关联预排产序号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "matched_resource",
+          "label": "匹配库存标识",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_library_type",
+          "label": "材料库类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_description",
+          "label": "材料描述",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单位",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "specification",
+          "label": "规格",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "source_file": "DataSourceFile"
+      },
+      "metadata": {
+        "source_file": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "sheet_name": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "row_index": {
+          "source_type": "IntegerField",
+          "default": 0,
+          "max_length": null
+        },
+        "anti_corrosion_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "commission_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_code": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_unique": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "commission_qty": {
+          "source_type": "DecimalField",
+          "default": 0,
+          "max_length": null
+        },
+        "weld_demand_qty": {
+          "source_type": "DecimalField",
+          "default": 0,
+          "max_length": null
+        },
+        "matched_qty": {
+          "source_type": "DecimalField",
+          "default": 0,
+          "max_length": null
+        },
+        "unit_area": {
+          "source_type": "DecimalField",
+          "default": 0,
+          "max_length": null
+        },
+        "commission_area": {
+          "source_type": "DecimalField",
+          "default": 0,
+          "max_length": null
+        },
+        "completed_area": {
+          "source_type": "DecimalField",
+          "default": 0,
+          "max_length": null
+        },
+        "related_library_seqs": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "related_pre_schedule_seqs": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "matched_resource": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "material_library_type": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "material_description": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 40
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "specification": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        }
+      }
+    },
+    {
+      "id": "MasterScheduleRow",
+      "name": "排产计划库",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "common_data",
+          "label": "公共数据",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "library_seq",
+          "label": "库序号",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "production_start_stage",
+          "label": "生产开始阶段",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "production_start_date",
+          "label": "生产开始日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "priority",
+          "label": "优先级",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_arrival_status",
+          "label": "材料到货状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_anti_corrosion_status",
+          "label": "材料防腐状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material_cutting_status",
+          "label": "材料下料状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_order_no",
+          "label": "防腐委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "anti_corrosion_date",
+          "label": "防腐日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "cut_order_no",
+          "label": "下料排产单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "cut_date",
+          "label": "下料日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_order_no",
+          "label": "焊接排产单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_date",
+          "label": "焊接日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "source_sheet",
+          "label": "来源工作表",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit",
+          "label": "单元号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline",
+          "label": "管线号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "segment_no",
+          "label": "管段号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_start",
+          "label": "初始焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "weld_no_final",
+          "label": "最终焊口号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "diameter",
+          "label": "寸径",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness",
+          "label": "壁厚",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "material",
+          "label": "材质",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "completed_flag",
+          "label": "材料焊接状态",
+          "type": "boolean",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "stage_payload",
+          "label": "阶段计划数据",
+          "type": "text",
+          "required": false,
+          "unique": false,
+          "control": "pipecloud.json"
+        }
+      ],
+      "relations": {
+        "common_data": "WeldCommonData"
+      },
+      "metadata": {
+        "common_data": {
+          "source_type": "ForeignKey",
+          "default": null,
+          "max_length": null
+        },
+        "library_seq": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "production_start_stage": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 32
+        },
+        "production_start_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "priority": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material_arrival_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_anti_corrosion_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "material_cutting_status": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "anti_corrosion_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "anti_corrosion_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "cut_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "cut_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "weld_order_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_date": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 8
+        },
+        "source_sheet": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "unit": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "pipeline": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 255
+        },
+        "segment_no": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_start": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "weld_no_final": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "diameter": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "wall_thickness": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 80
+        },
+        "material": {
+          "source_type": "CharField",
+          "default": null,
+          "max_length": 120
+        },
+        "completed_flag": {
+          "source_type": "BooleanField",
+          "default": false,
+          "max_length": null
+        },
+        "stage_payload": {
+          "source_type": "JSONField",
+          "default": {},
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldWeldingData",
+      "name": "焊接施工表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "wps_no",
+          "label": "WPS号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "cap_date",
+          "label": "盖面日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "method",
+          "label": "焊接方法",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "position",
+          "label": "焊接位置",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "root_welder",
+          "label": "打底",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "cap_welder",
+          "label": "盖面",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "original_root_welder",
+          "label": "原打底",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "original_cap_welder",
+          "label": "原盖面",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "consumable_grade",
+          "label": "焊材牌号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "root_date",
+          "label": "打底日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "root_photo",
+          "label": "打底照片",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "cap_photo",
+          "label": "盖面照片",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "wps_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "cap_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "method": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "position": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "root_welder": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "cap_welder": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "original_root_welder": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "original_cap_welder": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "consumable_grade": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "root_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "root_photo": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "cap_photo": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldFitupData",
+      "name": "组对表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "fitup_date",
+          "label": "组对日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "fitter",
+          "label": "组对管工",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "photo",
+          "label": "组对照片",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "fitup_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "fitter": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "photo": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldRtInspection",
+      "name": "RT检测表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "report_no",
+          "label": "RT检测报告号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "repair_flag",
+          "label": "RT返修标记",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "expanded_flag",
+          "label": "RT扩探标记",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "status",
+          "label": "RT检测状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "request_no",
+          "label": "RT委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "inspection_date",
+          "label": "RT检测日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "report_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "repair_flag": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "expanded_flag": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "status": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "request_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "inspection_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldPtInspection",
+      "name": "PT检测表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "report_no",
+          "label": "PT检测报告号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "repair_flag",
+          "label": "PT返修标记",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "expanded_flag",
+          "label": "PT扩探标记",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "status",
+          "label": "PT检测状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "request_no",
+          "label": "PT委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "inspection_date",
+          "label": "PT检测日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "report_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "repair_flag": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "expanded_flag": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "status": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "request_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "inspection_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldMtInspection",
+      "name": "MT检测表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "report_no",
+          "label": "MT检测报告号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "repair_flag",
+          "label": "MT返修标记",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "expanded_flag",
+          "label": "MT扩探标记",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "status",
+          "label": "MT检测状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "request_no",
+          "label": "MT委托单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "inspection_date",
+          "label": "MT检测日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "report_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "repair_flag": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "expanded_flag": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "status": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "request_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "inspection_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldNdtRequirement",
+      "name": "检测要求表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "sampling_code",
+          "label": "抽检代号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "method",
+          "label": "探伤方式",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "sampling_code": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "method": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldHeatTreatment",
+      "name": "热处理表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "report_no",
+          "label": "热处理报告号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "treatment_date",
+          "label": "热处理日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "required",
+          "label": "是否需热处理",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "request_no",
+          "label": "热处理委托号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "report_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "treatment_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "required": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "request_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldDrawingData",
+      "name": "图纸及试压表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "custom_page",
+          "label": "自定义页码",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "drawing_page",
+          "label": "图纸页次",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pressure_package",
+          "label": "试压包号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "zone",
+          "label": "分区信息",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "unit_name",
+          "label": "单元名称",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pressure_class",
+          "label": "压力管道等级",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "revision",
+          "label": "版次",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "flange_flag",
+          "label": "是否法兰口",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "custom_page": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "drawing_page": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "pressure_package": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "zone": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "unit_name": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "pressure_class": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "revision": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "flange_flag": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldChangeData",
+      "name": "变更表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "change_no",
+          "label": "变更单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "change_date",
+          "label": "变更日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "change_type",
+          "label": "变更类型",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "change_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "change_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "change_type": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldSchedulingData",
+      "name": "排产及自动焊表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "schedule_no",
+          "label": "排产单号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "schedule_date",
+          "label": "排产日期",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "automatic_segment",
+          "label": "自动焊管段",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "automatic_weld",
+          "label": "自动焊口",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "schedule_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "schedule_date": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "automatic_segment": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "automatic_weld": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldMaterialTrace",
+      "name": "材料追溯表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "heat_no_a",
+          "label": "炉批号A",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "heat_no_b",
+          "label": "炉批号B",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "pipeline_paint",
+          "label": "管线油漆",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "wall_thickness_no",
+          "label": "壁厚号",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "heat_no_a": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "heat_no_b": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "pipeline_paint": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "wall_thickness_no": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    },
+    {
+      "id": "WeldRecordMetadata",
+      "name": "记录管理表",
+      "fields": [
+        {
+          "key": "record_key",
+          "label": "记录标识",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "weld",
+          "label": "焊口",
+          "type": "text",
+          "required": true,
+          "unique": true
+        },
+        {
+          "key": "created_by",
+          "label": "创建人(必填)",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "created_time",
+          "label": "创建时间(必填)",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "status",
+          "label": "数据状态",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "auxiliary_trigger",
+          "label": "辅助触发",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "modified_by",
+          "label": "修改人",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "modified_time",
+          "label": "修改时间",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "manual_edit_count",
+          "label": "手动修改字符数",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "optional_edit_count",
+          "label": "选填修改字符数",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "external_id",
+          "label": "数据ID(不可修改)",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "title",
+          "label": "数据标题",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "owner",
+          "label": "拥有者(必填)",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "department",
+          "label": "所属部门(必填)",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "required_modified_time",
+          "label": "修改时间(必填)",
+          "type": "text",
+          "required": false,
+          "unique": false
+        },
+        {
+          "key": "notes",
+          "label": "初始化备注",
+          "type": "text",
+          "required": false,
+          "unique": false
+        }
+      ],
+      "relations": {
+        "weld": "InitializationWeldRow"
+      },
+      "metadata": {
+        "weld": {
+          "source_type": "OneToOneField",
+          "default": null,
+          "max_length": null
+        },
+        "created_by": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "created_time": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "status": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "auxiliary_trigger": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "modified_by": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "modified_time": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "manual_edit_count": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "optional_edit_count": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "external_id": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "title": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "owner": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "department": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "required_modified_time": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        },
+        "notes": {
+          "source_type": "TextField",
+          "default": null,
+          "max_length": null
+        }
+      }
+    }
+  ]
+}

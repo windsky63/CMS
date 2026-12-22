@@ -3,5 +3,12 @@ dist/
 .venv/
 .env
 __pycache__/
+.dev-logs/
+.superpowers/
 *.pyc
 backend/file/
+backend/private_media/
+
+backend/.plugin-state.json
+backend/.plugin-state.tmp
+frontend/public/plugin-contracts.json

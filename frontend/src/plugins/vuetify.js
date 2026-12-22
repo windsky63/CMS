@@ -6,15 +6,7 @@ import { en, zhHans } from 'vuetify/locale'
 import { i18n } from '../i18n'
 import { DropdownAwareTooltip, dropdownTooltipDirective } from './dropdownTooltips'
 
-const THEME_STORAGE_KEY = 'pipecloud.uiTheme'
-const DEFAULT_THEME = 'pipecloud'
-const AVAILABLE_THEMES = new Set(['pipecloud', 'pipecloudGray', 'pipecloudDark', 'managementGray', 'managementDark'])
-
-function readInitialTheme() {
-  if (typeof window === 'undefined') return DEFAULT_THEME
-  const storedTheme = window.localStorage.getItem(THEME_STORAGE_KEY)
-  return AVAILABLE_THEMES.has(storedTheme) ? storedTheme : DEFAULT_THEME
-}
+import { workbenchTheme } from '../services/themeSettings'
 
 /**
  * UI 框架配置集中在插件层，避免应用入口同时承担主题、组件注册和挂载职责。
@@ -28,10 +20,13 @@ export const vuetify = createVuetify({
   },
   directives: { ...directives, Tooltip: dropdownTooltipDirective },
   defaults: {
+    VTextField: { variant: 'outlined', density: 'compact', rounded: 'sm' },
+    VSelect: { variant: 'outlined', density: 'compact', rounded: 'sm' },
+    VTextarea: { variant: 'outlined', density: 'compact', rounded: 'sm' },
+    VAutocomplete: { variant: 'outlined', density: 'compact', rounded: 'sm' },
+    VCombobox: { variant: 'outlined', density: 'compact', rounded: 'sm' },
     VBtn: { rounded: 'sm' },
     VCard: { rounded: 'sm' },
-    VTextField: { rounded: 'sm' },
-    VSelect: { rounded: 'sm' },
     VDialog: { rounded: 'sm' },
     VSheet: { rounded: 'sm' },
     VChip: { rounded: 'm' },
@@ -45,7 +40,7 @@ export const vuetify = createVuetify({
     messages: { en, zhHans },
   },
   theme: {
-    defaultTheme: readInitialTheme(),
+    defaultTheme: workbenchTheme.value,
     themes: {
       managementGray: {
         dark: false,

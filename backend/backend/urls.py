@@ -17,7 +17,19 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import include, path
 
+from platform_core.views import catalog, management, configuration, form_sharing
+from platform_core.ai_views import confirm_plan
+
 urlpatterns = [
+    path('api/pipecloud/platform/ai/plans/<int:plan_id>/confirm/',confirm_plan),
+    path('api/pipecloud/platform/directory/', include('platform_core.directory_urls')),
+    path('api/pipecloud/platform/jobs/', include('platform_core.job_urls')),
+    path('api/pipecloud/platform/files/', include('platform_core.file_urls')),
+    path('api/pipecloud/platform/data/', include('platform_core.data_urls')),
+    path('api/pipecloud/platform/forms/<int:table_id>/sharing/', form_sharing),
+    path('api/pipecloud/platform/plugins/<slug:plugin_id>/configuration/', configuration),
+    path("api/pipecloud/platform/plugins/manage/", management),
+    path("api/pipecloud/platform/plugins/", catalog),
     path('admin/', admin.site.urls),
     path('api/pipecloud/', include('pipecloud.urls')),
 ]

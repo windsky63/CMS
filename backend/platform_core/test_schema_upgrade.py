@@ -1,0 +1,115 @@
+from unittest.mock import patch
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from django.test import TransactionTestCase
+from pipecloud.models import Project,BusinessTable
+from pipecloud.services import business_tables as forms,business_table_storage as storage
+from .data import DataContext,write
+from . import schema_upgrade as service
+from .models import FormBehavior
+
+
+class SchemaUpgradeTests(TransactionTestCase):
+    def setUp(self):
+        self.actor=get_user_model().objects.create_superuser('schema_admin','','Test-password-849372')
+        self.project=Project.objects.create(project_name='结构升级')
+        self.ctx=DataContext(self.actor,self.project)
+        self.table=forms.save_definition(self.project,{'name':'订单','fields':[{'key':'code','label':'编号','type':'text','required':True,'unique':True}]})
+        self.row=write(self.ctx,self.table.pk,{'schemaRevision':1,'values':{'code':'A'}})
+
+    def tearDown(self):
+        for table in BusinessTable.objects.all():storage.drop_table(table)
+        super().tearDown()
+
+    def plan(self):
+        return service.propose(self.ctx,self.table.pk,{'revision':1,'fields':[{'key':'amount','label':'金额','type':'money'}],'defaults':{'amount':'2.30'}})
+
+    def test_preview_does_not_change_schema_and_repeat_apply_is_noop(self):
+        plan=self.plan();self.table.refresh_from_db();self.assertEqual(self.table.revision,1)
+        self.assertEqual(plan.before['rows'],1)
+        completed=service.apply(self.ctx,self.table.pk,plan.pk)
+        self.assertEqual(completed.status,'completed')
+        self.table.refresh_from_db();row=self.table.rows.get()
+        self.assertEqual(row.values['amount'],'2.30')
+        self.assertEqual(storage.table_model(self.table).objects.get().amount.__str__(),'2.30')
+        service.apply(self.ctx,self.table.pk,plan.pk);row.refresh_from_db();self.assertEqual(row.revision,2)
+
+    def test_partial_ddl_can_resume_without_duplicate_columns(self):
+        plan=self.plan();original=storage.sync_structure
+        def partial(table,old):original(table,old);raise RuntimeError('模拟 DDL 后进程失败')
+        with patch('platform_core.schema_upgrade.storage.sync_structure',side_effect=partial),self.assertRaises(RuntimeError):service.apply(self.ctx,self.table.pk,plan.pk)
+        self.table.refresh_from_db();self.assertTrue(self.table.schema_busy)
+        self.assertEqual(service.apply(self.ctx,self.table.pk,plan.pk).status,'completed')
+        self.table.refresh_from_db();self.assertFalse(self.table.schema_busy)
+
+    def test_backfill_failure_keeps_schema_but_rolls_back_all_data_then_resumes(self):
+        plan=self.plan();original=write
+        with patch('platform_core.schema_upgrade.write',side_effect=ValidationError('业务规则拒绝')),self.assertRaises(ValidationError):service.apply(self.ctx,self.table.pk,plan.pk)
+        self.table.refresh_from_db();self.assertEqual(len(self.table.fields),2)
+        self.assertNotIn('amount',self.table.rows.get().values)
+        self.assertEqual(service.apply(self.ctx,self.table.pk,plan.pk).status,'completed')
+
+    def test_conflicting_structure_is_never_overwritten(self):
+        plan=self.plan()
+        forms.save_definition(self.project,{'name':'新表名','fields':self.table.fields,'revision':1},self.table.pk)
+        with self.assertRaises(ValidationError):service.apply(self.ctx,self.table.pk,plan.pk)
+        self.table.refresh_from_db();self.assertEqual(self.table.name,'新表名')
+
+    def test_required_or_destructive_plan_is_rejected(self):
+        for field in [{'key':'code','label':'覆盖','type':'text'},{'key':'other','label':'必填','type':'text','required':True}]:
+            with self.assertRaises((ValidationError,forms.TableError)):service.propose(self.ctx,self.table.pk,{'revision':1,'fields':[field]})
+
+    def test_http_preview_apply_and_permission_boundaries(self):
+        from pipecloud.models import AccessRole,UserProjectRole
+        user=get_user_model().objects.create_user('schema_viewer')
+        role=AccessRole.objects.create(name='只读结构',permissions=['form.view'])
+        UserProjectRole.objects.create(user=user,project=self.project,role=role)
+        url=f'/api/pipecloud/platform/data/tables/{self.table.pk}/upgrades/?project_id={self.project.pk}'
+        self.client.force_login(user);self.assertEqual(self.client.get(url).status_code,403)
+        self.client.force_login(self.actor)
+        response=self.client.post(url,{'revision':1,'fields':[{'key':'note','label':'备注','type':'text'}]},content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        pk=response.json()['plan']['id']
+        response=self.client.post(url.replace('/upgrades/',f'/upgrades/{pk}/apply/'),{},content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()['plan']['status'],'completed')
+
+    def test_conversion_preserves_source_and_rejects_invalid_values_before_ddl(self):
+        body={'revision':1,'fields':[{'key':'number','label':'转换整数','type':'integer'}],'copy_from':{'number':'code'}}
+        with self.assertRaises(ValidationError):service.propose(self.ctx,self.table.pk,body)
+        self.table.refresh_from_db();self.assertEqual(self.table.revision,1)
+        row=self.table.rows.get()
+        write(self.ctx,self.table.pk,{'schemaRevision':1,'revision':row.revision,'values':{'code':'42'}},row.pk)
+        plan=service.propose(self.ctx,self.table.pk,body)
+        service.apply(self.ctx,self.table.pk,plan.pk)
+        row=self.table.rows.get();self.assertEqual(row.values['code'],'42');self.assertEqual(str(row.values['number']),'42')
+        self.table.refresh_from_db();self.assertEqual(storage.table_model(self.table).objects.get().number,42)
+
+    def test_large_backfill_commits_batches_then_resumes_without_rewriting(self):
+        from . import jobs
+        from .context import Context
+        for index in range(500):
+            forms.save_row(self.project,self.table.pk,{'schemaRevision':1,'values':{'code':str(index)}})
+        plan=self.plan()
+        first=service.enqueue(self.ctx,self.table.pk,plan.pk)
+        self.assertEqual(service.enqueue(self.ctx,self.table.pk,plan.pk).pk,first.pk)
+        claimed=jobs.claim();self.assertEqual(first.pk,claimed.pk)
+        original=write;calls=0
+        def fail_second_batch(*args,**kwargs):
+            nonlocal calls
+            calls+=1
+            if calls==101:raise ValidationError('第二批失败')
+            return original(*args,**kwargs)
+        with patch('platform_core.schema_upgrade.write',side_effect=fail_second_batch):jobs.execute(claimed.pk,claimed.lease_token)
+        first.refresh_from_db();plan.refresh_from_db()
+        self.assertEqual(first.status,'failed');self.assertEqual(plan.processed,100)
+        self.assertEqual(self.table.rows.filter(values__amount='2.30').count(),100)
+        second=jobs.retry(Context(self.actor,self.project),first.pk)
+        claimed=jobs.claim();self.assertEqual(second.pk,claimed.pk)
+        jobs.execute(claimed.pk,claimed.lease_token)
+        second.refresh_from_db();plan.refresh_from_db();self.table.refresh_from_db()
+        self.assertEqual(second.status,'succeeded',second.error)
+        self.assertEqual(plan.status,'completed');self.assertEqual(plan.processed,501)
+        self.assertEqual(self.table.rows.filter(values__amount='2.30').count(),501)
+        self.assertEqual(set(self.table.rows.values_list('revision',flat=True)),{2})
+        self.assertEqual(storage.table_model(self.table).objects.filter(amount='2.30').count(),501)

@@ -1,5 +1,10 @@
-import { API_PREFIX, requestJson } from './http'
+import { API_PREFIX, csrfToken, requestJson } from './http'
 import { consumeAssistantStream } from './assistantStream'
+
+export function openAssistantWithPrompt(prompt) {
+  sessionStorage.setItem('erp.aiPrompt', prompt)
+  window.location.assign('/ai')
+}
 
 export const fetchAssistantStatus = () => requestJson('/assistant/status/')
 export const fetchAssistantBalance = () => requestJson('/assistant/balance/')
@@ -12,17 +17,16 @@ export async function fetchAssistantHistory() {
 export function saveAssistantHistory(conversations) {
   const snapshot = JSON.stringify(conversations)
   historyChain = historyChain.catch(() => {}).then(async () => {
-    const { token } = await requestJson('/assistant/csrf/', { credentials: 'include' })
     return requestJson('/assistant/conversations/', {
       method: 'PUT', credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token }, body: snapshot,
+      headers: { 'Content-Type': 'application/json' }, body: snapshot,
     })
   })
   return historyChain
 }
 
 export async function askAssistant(messages, context, signal, onEvent) {
-  const { token } = await requestJson('/assistant/csrf/', { signal, credentials: 'include' })
+  const token = await csrfToken(signal)
   const response = await fetch(`${API_PREFIX}/assistant/chat/`, {
     method: 'POST',
     credentials: 'include',

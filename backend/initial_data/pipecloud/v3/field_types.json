@@ -1,0 +1,8 @@
+{
+  "version": 3,
+  "fields": {
+    "WeldingPlanRow": {
+      "completed_flag": {"type": "boolean", "default": false}
+    }
+  }
+}

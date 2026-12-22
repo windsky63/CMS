@@ -1,0 +1,19 @@
+{
+  "format_version": 1,
+  "roles": [{
+    "id": "MaterialStockMovement",
+    "name": "材料库存流水",
+    "fields": [
+      {"key": "record_key", "label": "记录标识", "type": "text", "required": true, "unique": true},
+      {"key": "source_file", "label": "来源文件", "type": "text", "required": true, "unique": false},
+      {"key": "pipe_row", "label": "管子库存记录", "type": "text", "required": false, "unique": false},
+      {"key": "fitting_row", "label": "管件库存记录", "type": "text", "required": false, "unique": false},
+      {"key": "quantity_delta", "label": "数量变动", "type": "number", "required": true, "unique": false},
+      {"key": "movement_type", "label": "变动类型", "type": "text", "required": true, "unique": false},
+      {"key": "receipt_key", "label": "入库凭据", "type": "text", "required": true, "unique": false},
+      {"key": "created_at", "label": "登记时间", "type": "text", "required": true, "unique": false, "control": "pipecloud.datetime"}
+    ],
+    "relations": {"source_file": "DataSourceFile", "pipe_row": "PipeMaterialRow", "fitting_row": "FittingMaterialRow"},
+    "metadata": {"created_at": {"source_type": "DateTimeField", "default": null, "max_length": null}}
+  }]
+}

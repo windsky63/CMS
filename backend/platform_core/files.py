@@ -1,0 +1,291 @@
+"""Private versioned files, authorized by existing application/form permissions."""
+import hashlib
+import mimetypes
+import re
+import uuid
+from datetime import timedelta
+from pathlib import PurePosixPath
+from tempfile import SpooledTemporaryFile
+from django.conf import settings
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
+from django.core.files import File
+from django.core.files.storage import FileSystemStorage
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+from pipecloud.models import BusinessTableRow, Project
+from pipecloud.services.rbac import require_permission
+from .data_access import authorize
+from .form_access import resolve
+from .models import StoredFile, FileVersion, FileReference, FileAudit
+
+
+def storage():
+    return FileSystemStorage(location=settings.PRIVATE_MEDIA_ROOT)
+
+
+def filename(value):
+    # File names are display metadata only, never a path supplied to storage.
+    name = str(value).replace('\\', '/').split('/')[-1].strip()
+    if not name or len(name) > 240 or re.search(r'[\x00-\x1f\x7f]', name):
+        raise ValidationError('文件名无效或过长')
+    extension = PurePosixPath(name).suffix.lower()
+    if extension not in settings.ERP_FILE_EXTENSIONS:
+        raise ValidationError('不支持此文件类型')
+    return name
+
+
+def check(ctx, item, write=False):
+    if item.table_id:
+        authorize(ctx.project, ctx.user, item.table, 'update' if write else 'read')
+        return
+    if item.project_id == ctx.project.pk:
+        try:
+            require_permission(ctx.user, ctx.project, 'project.edit' if write else 'project.view')
+            return
+        except PermissionDenied:
+            pass
+    # A shared form grants access to its attachments, not the owner's other files.
+    for link in item.references.select_related('row__table'):
+        try:
+            authorize(ctx.project, ctx.user, link.row.table, 'update' if write else 'read')
+            return
+        except (PermissionDenied, ObjectDoesNotExist):
+            continue
+    raise PermissionDenied('无权访问此应用文件')
+
+
+def get(ctx, file_id, write=False, include_deleted=False):
+    item = StoredFile.objects.select_related('table').get(pk=file_id)
+    check(ctx, item, write)
+    if item.deleted_at and not include_deleted:
+        raise ValidationError('文件已在回收站中')
+    return item
+
+
+def capabilities(ctx, item):
+    writable = True
+    try: check(ctx, item, write=True)
+    except (PermissionDenied, ObjectDoesNotExist): writable = False
+    replace = writable and not item.deleted_at
+    from .record_rules import assert_mutable
+    for reference in item.references.select_related('row__table', 'row__platform_metadata'):
+        try:
+            authorize(ctx.project, ctx.user, reference.row.table, 'update')
+            assert_mutable(reference.row.table, reference.row)
+            if getattr(reference.row, 'platform_metadata', None) and reference.row.platform_metadata.deleted_at: replace = False
+        except (PermissionDenied, ObjectDoesNotExist, ValidationError): replace = False
+    from .models import BooleanFieldUpgrade
+    return {'can_replace': bool(replace), 'can_restore': bool(writable and item.deleted_at),
+        'can_delete': bool(writable and not item.deleted_at and not item.references.exists() and not BooleanFieldUpgrade.objects.filter(backup=item).exists())}
+
+
+def payload(item, ctx=None):
+    current = item.versions.order_by('-number').first()
+    return {'id': item.pk, 'name': item.name, 'revision': item.revision, 'table_id': item.table_id,
+            'size': current.size if current else 0, 'version': current.number if current else 0,
+            'created_at': item.created_at, 'deleted_at': item.deleted_at,
+            'references': item.references.count(), **({'capabilities': capabilities(ctx, item)} if ctx else {})}
+
+
+def audit(ctx, item, action, **detail):
+    FileAudit.objects.create(file_id_value=item.pk, project_id_value=item.project_id,
+                             actor=ctx.user, action=action, detail=detail)
+    from .events import publish
+    publish('file.' + action, file_id=item.pk, project_id=item.project_id, actor_id=ctx.user.pk, **detail)
+
+
+def listing(ctx, page=1, table_id=None, deleted=False):
+    if table_id:
+        table = resolve(ctx.project, table_id)
+        authorize(ctx.project, ctx.user, table)
+        items = StoredFile.objects.filter(Q(table=table) | Q(references__row__table=table)).distinct()
+    else:
+        require_permission(ctx.user, ctx.project, 'project.view')
+        # Table files may be visible through stricter form permissions.
+        items = StoredFile.objects.filter(project=ctx.project, table__isnull=True)
+    items = items.filter(deleted_at__isnull=not deleted).order_by('-id')
+    total = items.count(); page = max(1, int(page))
+    return {'files': [payload(item, ctx) for item in items[(page-1)*50:page*50]], 'total': total, 'page': page,
+            'max_size': settings.ERP_MAX_FILE_SIZE, 'extensions': sorted(settings.ERP_FILE_EXTENSIONS)}
+
+
+def validate_upload(content):
+    if content is None:
+        raise ValidationError('请选择文件')
+    if content.size > settings.ERP_MAX_FILE_SIZE:
+        raise ValidationError('文件超过大小限制')
+    return filename(content.name)
+
+
+def inspect_upload(content, *, destination=None):
+    """Check actual bytes before parsing or storing an upload. Never trust a supplied digest."""
+    name = validate_upload(content)
+    size, digest = 0, hashlib.sha256()
+    for chunk in content.chunks():
+        size += len(chunk)
+        if size > settings.ERP_MAX_FILE_SIZE:
+            raise ValidationError('文件超过大小限制')
+        digest.update(chunk)
+        if destination is not None:
+            destination.write(chunk)
+    if not size:
+        raise ValidationError('不能上传空文件')
+    if destination is None:
+        content.seek(0)
+    return name, size, digest.hexdigest()
+
+
+def upload(ctx, content, file_id=None, revision=None, table_id=None):
+    return _upload(ctx, content, file_id, revision, table_id)
+
+
+def generate(ctx, content, table_id):
+    """Store a report produced from a readable form, including for read-only users."""
+    if not table_id: raise ValidationError('生成报表需要表单范围')
+    return _upload(ctx, content, table_id=table_id, generated=True)
+
+
+def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=False):
+    key = None
+    try:
+        with SpooledTemporaryFile(max_size=1024*1024) as spool:
+            name, size, digest = inspect_upload(content, destination=spool)
+            spool.seek(0)
+            with transaction.atomic():
+                if file_id:
+                    item = get(ctx, file_id, write=True)
+                    Project.objects.select_for_update().get(pk=item.project_id)
+                    item = get(ctx, file_id, write=True)
+                    if item.revision != revision: raise ValidationError('文件版本已变化，请刷新')
+                    from .record_rules import assert_mutable
+                    # A new version affects every reference, including those outside the selected form.
+                    checked_tables = {item.table_id}
+                    for reference in item.references.select_related('row__table', 'row__platform_metadata'):
+                        if reference.row.table_id not in checked_tables:
+                            try:
+                                authorize(ctx.project, ctx.user, reference.row.table, 'update')
+                            except (PermissionDenied, ObjectDoesNotExist) as exc:
+                                raise PermissionDenied('替换文件需要有权修改所有引用该文件的表单') from exc
+                            checked_tables.add(reference.row.table_id)
+                        assert_mutable(reference.row.table, reference.row)
+                        if getattr(reference.row, 'platform_metadata', None) and reference.row.platform_metadata.deleted_at:
+                            raise ValidationError('回收站记录引用的附件不能替换')
+                    number = item.versions.order_by('-number').values_list('number', flat=True).first() + 1
+                    item.revision += 1; item.name = name; item.save(update_fields=['revision', 'name'])
+                else:
+                    table = resolve(ctx.project, table_id, write=not generated) if table_id else None
+                    if table:
+                        if generated: authorize(ctx.project, ctx.user, table, 'read')
+                        else:
+                            try: authorize(ctx.project, ctx.user, table, 'create')
+                            except PermissionDenied: authorize(ctx.project, ctx.user, table, 'update')
+                    else: require_permission(ctx.user, ctx.project, 'project.edit')
+                    owner = table.project_id if table else ctx.project.pk
+                    Project.objects.select_for_update().get(pk=owner)
+                    if table: resolve(ctx.project, table.pk, write=not generated)
+                    item = StoredFile.objects.create(project_id=owner, table=table, name=name, created_by=ctx.user)
+                    number = 1
+                key = storage().save(f'files/{item.project_id}/{uuid.uuid4().hex}', File(spool))
+                FileVersion.objects.create(file=item, number=number, storage_key=key, size=size,
+                    sha256=digest, content_type=mimetypes.guess_type(name)[0] or 'application/octet-stream',
+                    name=name, created_by=ctx.user)
+                audit(ctx, item, 'uploaded', version=number)
+                return payload(item)
+    except BaseException:
+        if key: storage().delete(key)
+        raise
+
+
+@transaction.atomic
+def change_deleted(ctx, file_id, revision, deleted=True):
+    item = get(ctx, file_id, write=True, include_deleted=True)
+    Project.objects.select_for_update().get(pk=item.project_id)
+    item = get(ctx, file_id, write=True, include_deleted=True)
+    if revision != item.revision: raise ValidationError('文件版本已变化，请刷新')
+    if deleted:
+        from .models import BooleanFieldUpgrade
+        if BooleanFieldUpgrade.objects.filter(backup=item).exists():
+            raise ValidationError('字段升级的原值备份必须保留，不能删除')
+    if deleted and item.references.exists(): raise ValidationError('文件仍被记录引用，不能删除')
+    if bool(item.deleted_at) == deleted: raise ValidationError('文件状态已变化，请刷新')
+    item.deleted_at = timezone.now() if deleted else None
+    item.revision += 1; item.save(update_fields=['deleted_at', 'revision'])
+    audit(ctx, item, 'deleted' if deleted else 'restored')
+    return payload(item)
+
+
+@transaction.atomic
+def link(ctx, file_id, row_id, field, remove=False):
+    row = BusinessTableRow.objects.select_related('table').get(pk=row_id)
+    authorize(ctx.project, ctx.user, row.table, 'update')
+    Project.objects.select_for_update().get(pk=row.table.project_id)
+    row = BusinessTableRow.objects.select_related('table').get(pk=row_id)
+    authorize(ctx.project, ctx.user, row.table, 'update')
+    from .record_rules import assert_mutable
+    assert_mutable(row.table, row)
+    item = get(ctx, file_id, write=True)
+    if item.project_id != row.table.project_id or item.table_id and item.table_id != row.table_id:
+        raise ValidationError('附件必须属于记录所在的应用与表单')
+    if not isinstance(field, str) or field not in {f['key'] for f in row.table.fields}:
+        raise ValidationError('附件字段不存在')
+    if next(f for f in row.table.fields if f['key']==field)['type']=='attachment':
+        raise ValidationError('原生附件字段请随记录保存，不能单独修改引用')
+    if remove:
+        FileReference.objects.filter(file=item, row=row, field=field).delete()
+    else:
+        FileReference.objects.get_or_create(file=item, row=row, field=field)
+    audit(ctx, item, 'unlinked' if remove else 'linked', row_id=row.pk, field=field)
+    return payload(item)
+
+
+def download(ctx, file_id, number=None):
+    item = get(ctx, file_id)
+    versions = item.versions.all()
+    version = versions.get(number=number) if number else versions.order_by('-number').first()
+    if not version: raise ObjectDoesNotExist('文件内容不存在')
+    return version, storage().open(version.storage_key, 'rb')
+
+
+def sync_record(project,table,row,previous):
+    """Keep native attachment values and protected references in one transaction."""
+    from .record_context import current
+    from .context import Context
+    actor=current().actor
+    for field in table.fields:
+        if field['type']!='attachment':continue
+        ids=row.values.get(field['key']) or []
+        for pk in ids:
+            item=StoredFile.objects.filter(pk=pk,deleted_at__isnull=True).first()
+            if not item or item.project_id!=table.project_id or item.table_id and item.table_id!=table.pk:
+                raise ValidationError('附件不存在或不属于当前应用与表单')
+            if actor and item.created_by_id!=actor.pk and pk not in (previous.get(field['key']) or []):
+                check(Context(actor,project),item)
+        row.attachments.filter(field=field['key']).exclude(file_id__in=ids).delete()
+        for pk in ids:FileReference.objects.get_or_create(row=row,field=field['key'],file_id=pk)
+
+
+def cleanup(days=30, orphan_hours=24):
+    """Delete expired, unreferenced trash and crash leftovers; never live versions."""
+    if days < 1 or orphan_hours < 1: raise ValidationError('清理保留时间至少为 1')
+    count = 0
+    ids = StoredFile.objects.filter(deleted_at__lt=timezone.now()-timedelta(days=days)).values_list('id', flat=True)
+    for pk in list(ids):
+        with transaction.atomic():
+            item = StoredFile.objects.select_for_update().filter(pk=pk).first()
+            if not item or item.references.exists() or not item.deleted_at: continue
+            keys = list(item.versions.values_list('storage_key', flat=True))
+            item.delete()
+            for key in keys: transaction.on_commit(lambda key=key: storage().delete(key))
+            count += 1
+    store = storage(); cutoff = timezone.now()-timedelta(hours=orphan_hours)
+    def walk(prefix):
+        try: directories, names = store.listdir(prefix)
+        except FileNotFoundError: return
+        for name in names:
+            key = f'{prefix}/{name}'
+            if store.get_modified_time(key) < cutoff and not FileVersion.objects.filter(storage_key=key).exists():
+                store.delete(key)
+        for directory in directories: walk(f'{prefix}/{directory}')
+    walk('files')
+    return count

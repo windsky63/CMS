@@ -1,0 +1,6 @@
+# Default platform reviewer. Override individual plugin directories as maintainers join.
+* @windsky63
+/backend/platform_core/ @windsky63
+/frontend/src/platform/ @windsky63
+/backend/pipecloud/ @windsky63
+/AGENTS.md @windsky63

@@ -1,0 +1,1 @@
+export default {id:'dashboard',version:'1.4.1',apiVersion:1,designTabs:[{id:'dashboard',pageTypes:['dashboard'],title:'看板设计',scope:'application',order:45,permissions:['dashboard.view'],load:()=>import('./MetricBoard.vue')}],routes:[{path:'/dashboard',component:()=>import('./Dashboard.vue')}]}

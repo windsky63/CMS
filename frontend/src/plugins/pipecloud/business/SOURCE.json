@@ -1,0 +1,238 @@
+{
+  "source": "Vue3 Pipecloud/frontend/src",
+  "files": [
+    {
+      "path": "components/AppSidebar.vue",
+      "sha256": "b884a5a8469d0ee28f7ea3487562c34548a255bda024e564dcdbf1ed8c3f6360"
+    },
+    {
+      "path": "views/PrefabWorkspace/index.vue",
+      "sha256": "cfe6dae23de156215cac13f54c894299c4bf62909244618cb4f62764f93cd2d9"
+    },
+    {
+      "path": "views/PrefabHome/index.vue",
+      "sha256": "fa1ee9ad51275d32b03cbd1abe52a9b67f7c86f9c31516cc2b72cc4806ff97d6"
+    },
+    {
+      "path": "views/PlanViewer/index.vue",
+      "sha256": "00992a5c6e35ab67ae93919512f67cfd1e76bdee88f00ee106a77df51ab2574f"
+    },
+    {
+      "path": "views/WeldLibraryViewer/index.vue",
+      "sha256": "16c6ec07ddf4518d82d1763ef9573abaeea0790e7ca37ab117ab44c032c46397"
+    },
+    {
+      "path": "views/FileParser/index.vue",
+      "sha256": "74bacf3177d264c964351ecf05fa1514c60838302718f0bcb4e7060b402e8c97"
+    },
+    {
+      "path": "views/FileExport/index.vue",
+      "sha256": "e7f9acd702337908dbece59cb91859c8cacc896f44bc826bac7856064fd6cc8c"
+    },
+    {
+      "path": "views/SpoolCheckRoute.vue",
+      "sha256": "4df5bb5abb22faac6da1698d4889ed216ac59e5c6e200b400555e08dd59b5992"
+    },
+    {
+      "path": "views/PrefabFactoryRoute.vue",
+      "sha256": "9486fc9df12df6f91c2bbc513b7f8c329f7623fefed02321e08401b9dcb89e8a"
+    },
+    {
+      "path": "views/SystemSettings/index.vue",
+      "sha256": "c93eb5a2edd60f9e9704695f8a8c91f3394c758c84bead410400e304cae9e32c"
+    },
+    {
+      "path": "services/permissions.js",
+      "sha256": "b2572633cb1a41e96326f9e032bc30a98e055df041bc5a24205f36f6520af053"
+    },
+    {
+      "path": "services/pipecloudState.js",
+      "sha256": "6144185e0fd5bd1bb71e7a9ab732faff4b6fcd80219619e3cab4d1aecc90ede2"
+    },
+    {
+      "path": "services/navigationLabels.js",
+      "sha256": "502938a64fbaa756d122252b9f2082e7a36b13c0e9fe73d0b3f7c7ab5553882c"
+    },
+    {
+      "path": "services/weldLibraryState.js",
+      "sha256": "0d9d8ecdba9eb007c3fe011fd1b609de1377ef1d6afc4940ffe8c8ba348a161c"
+    },
+    {
+      "path": "api/workflow.js",
+      "sha256": "68683ea32939f76b62ae24731ee251d8548c298da538ebc0b180541dac6f56a1"
+    },
+    {
+      "path": "views/PrefabWorkspace/ArrivalModule.vue",
+      "sha256": "01c66ef8d0900269d52a08ff772ccf2b18226a7e33f22bd26516b78e67dea8d1"
+    },
+    {
+      "path": "views/PrefabWorkspace/AntiCorrosionModule.vue",
+      "sha256": "cd2daf0903e83d332eeda6f842f1caf95cab96d7c841a44e59089a526436e0fe"
+    },
+    {
+      "path": "views/PrefabWorkspace/CuttingModule.vue",
+      "sha256": "66f859f3b8207a82f20fab39c23384042abb4db5019cf033503ca3189d2b540d"
+    },
+    {
+      "path": "views/PrefabWorkspace/FutureScheduleModule.vue",
+      "sha256": "85bec63dcfd7ee5e6ddd10c463d8925add9f04c2277cb8ff79fba0252b449625"
+    },
+    {
+      "path": "views/PrefabWorkspace/GenericModule.vue",
+      "sha256": "afcc0fbe51810716d8b574ace350c8eb5a3597a866221ca27fc38da69abd032b"
+    },
+    {
+      "path": "views/PrefabWorkspace/InitializationModule.vue",
+      "sha256": "110f0d47d510c2f763a9e35c17c14c58fc71f3d059b40d85d6294b6fa12af27b"
+    },
+    {
+      "path": "views/PrefabWorkspace/PrefabWorkspaceHeader.vue",
+      "sha256": "a9a30d388092bd6730c77e16368fb6693626676fc9e14f57934329999315abc8"
+    },
+    {
+      "path": "views/PrefabWorkspace/WeldingModule.vue",
+      "sha256": "2a2e298795b57027863ec664eb3d8aaa55430bf94ed2d87badc888fc7dc27fcb"
+    },
+    {
+      "path": "api/libraries.js",
+      "sha256": "929f8f72d4e0e0261011ff9dfe595accadc0917a94a243366cfc6a78b2662114"
+    },
+    {
+      "path": "services/vtableTheme.js",
+      "sha256": "be5bb983ff8b44a38f9172a226132a2a8c4369d7c91a8f2c58e6e433de158ef9"
+    },
+    {
+      "path": "services/vtableSelectionCount.js",
+      "sha256": "3c1168c822243bdde91912dcca1e642ae0aa5f8b26f1197412529f15c839e48c"
+    },
+    {
+      "path": "services/uiMessages.js",
+      "sha256": "d25fdc62d61c8611a2c950c33bcb956118eedf4f63f8718c531ee3c716230d5e"
+    },
+    {
+      "path": "composables/useMobilePullToRefresh.js",
+      "sha256": "1e7e31d2d3f43192d0c621179b598244afc72134273d7fae09de4da81cbe2653"
+    },
+    {
+      "path": "api/projects.js",
+      "sha256": "04e033081e07564bee5c09955f70e53d6e6079554b2910221b447b1cad5d9f7b"
+    },
+    {
+      "path": "components/PageHeader.vue",
+      "sha256": "7d9282db0179bf7dc1cc508de3bd02d40a5a53b61b0c17153a6a10bb3de4c36e"
+    },
+    {
+      "path": "components/ArrivalDashboardPanel.vue",
+      "sha256": "6db8d1096672f3f4fe000a418c15e02f5169ec8349d34c95264fddea01b2b951"
+    },
+    {
+      "path": "components/InitializationDashboardPanel.vue",
+      "sha256": "c484e3380e1b885d357c5bd0a2573fee408aa267f0d19b395e947ff7fc869d8d"
+    },
+    {
+      "path": "components/ScheduleDashboardPanel.vue",
+      "sha256": "514efdc28853e7d84314b3fa49dead24973844606714647d5878836de3c410f5"
+    },
+    {
+      "path": "components/UnsavedChangesDialog.vue",
+      "sha256": "08a67ddd731b917ce514d0ac403773b257086b120c9159ff68275f881212016d"
+    },
+    {
+      "path": "components/WeldingDashboardPanel.vue",
+      "sha256": "26b351523b7f3e72800f7f0154cbe0cf163a75b5c1cad7d68668676b116e982a"
+    },
+    {
+      "path": "api/plans.js",
+      "sha256": "8cef6b5e7e355e110dbad96355cd5e522c03d7a1649881bef94166b336c32dfb"
+    },
+    {
+      "path": "views/PlanViewer/PlanViewerHeader.vue",
+      "sha256": "a9a30d388092bd6730c77e16368fb6693626676fc9e14f57934329999315abc8"
+    },
+    {
+      "path": "views/WeldLibraryViewer/WeldLibraryHeader.vue",
+      "sha256": "9fd837f062a9944c5008636819f1c635565331a5b331ad8a9aaa80af0e9e5b6d"
+    },
+    {
+      "path": "services/libraryStreaming.js",
+      "sha256": "ddd12083f80449df9f9b1d46abd16e36ac4405d8d73a8b40c844e6ecdc24e441"
+    },
+    {
+      "path": "api/fileParser.js",
+      "sha256": "327757ad661220b1cdf88b78267ff357ad72153044edecf34365c50fa685cc89"
+    },
+    {
+      "path": "views/FileParser/FileParserHeader.vue",
+      "sha256": "ad252c07681cf8f585c191d3970ca3374ae1b47d6ea95a81c67a315ab187138a"
+    },
+    {
+      "path": "components/DataVTable.vue",
+      "sha256": "7fce2a561b13fc251bcfbd704921937df06e4aa95774c40f13859fedd5bdb530"
+    },
+    {
+      "path": "components/FileUploadDropzone.vue",
+      "sha256": "2c3a6c84aaca506dabf7feaeec5e307c509f622d3bd31672977c3844d0310c09"
+    },
+    {
+      "path": "api/fileExports.js",
+      "sha256": "12748eff3fcc631cb2aa5fddb232015f4dce0bed4616e552250c15eb4dc1fb7b"
+    },
+    {
+      "path": "views/SpoolCheck/index.vue",
+      "sha256": "4662db111adbb178f03e266fa1860d11e6c2f94857a6c9d590c4874fc7f95d82"
+    },
+    {
+      "path": "views/PrefabFactory/index.vue",
+      "sha256": "b6a14e8726157571100d2622474ddb8b9e64b09e73656484102d9eedd80c8670"
+    },
+    {
+      "path": "components/InfoTooltip.vue",
+      "sha256": "30c03c9e92274c3dfbad8b2310c6be5c03bedb340ba9c14f9532fcc776cba6f9"
+    },
+    {
+      "path": "views/SystemSettings/SystemSettingsHeader.vue",
+      "sha256": "a9a30d388092bd6730c77e16368fb6693626676fc9e14f57934329999315abc8"
+    },
+    {
+      "path": "i18n.js",
+      "sha256": "ea7a05f48740a9441c7709047403e55b2f557567f9ba85aab68013ef51942b0c"
+    },
+    {
+      "path": "api/uploads.js",
+      "sha256": "02f581dffee8fff369cbe1f18208d11990f0d47dd535082f32ecd565307217c6"
+    },
+    {
+      "path": "components/ScheduleCalendar.vue",
+      "sha256": "08f7d2c95c7b737bc35df22af230d533a284d2f1d825e5da0cf6b0ff9c26d22d"
+    },
+    {
+      "path": "components/StagedPlanPreview.vue",
+      "sha256": "60c620a92a40f1aa617b8e1684dc5b0ef94342746b6cf314d231319272217e36"
+    },
+    {
+      "path": "views/SpoolCheck/SpoolCheckHeader.vue",
+      "sha256": "a9a30d388092bd6730c77e16368fb6693626676fc9e14f57934329999315abc8"
+    },
+    {
+      "path": "views/SpoolCheck/SpoolStructureViewer.vue",
+      "sha256": "4da2d86ef11f1c521124efc2a849e0ef19d668a1cde32f3f838c509ad3330bca"
+    },
+    {
+      "path": "api/factory.js",
+      "sha256": "468f74e184787cd6147944db00fe11a7c2559bc0b21bba3add8e4b8912ec77c2"
+    },
+    {
+      "path": "services/pipeComponentRenderer.js",
+      "sha256": "373ee0959c407b48d7ccdde5d41dc0da69f2eed1d998ab631a22fa4ef86cf6de"
+    },
+    {
+      "path": "style.css",
+      "sha256": "796ae314c5d37716a8499a13b936bfd3fb41d7a6cdb6c3f9a55ea2d0fc557588"
+    }
+  ],
+  "bridges": [
+    "api/http.js",
+    "services/dashboardPages.js",
+    "services/projectState.js"
+  ]
+}
