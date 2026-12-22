@@ -1,0 +1,152 @@
+{
+  "source_sha256": "644d9118e0b5717f5dea0644491a5a8629dbdfda870173b20e565cd3043f95ea",
+  "modules": [
+    {
+      "key": "initialization",
+      "name": "初始化预制",
+      "description": "读取焊口初始化数据，完成自动焊划分，并生成预制焊口库。",
+      "actions": [
+        "prefab-weld-library"
+      ],
+      "files": [
+        "焊口初始化数据*.xlsx",
+        "中间结果/可预制焊口初步过滤结果.xlsx",
+        "中间结果/自动焊口初步过滤结果.xlsx",
+        "中间结果/链路划分结果.xlsx",
+        "中间结果/自动焊口数据.xlsx",
+        "库管理/预制焊口库.xlsx"
+      ]
+    },
+    {
+      "key": "arrival",
+      "name": "到货管理",
+      "description": "汇总入库单，维护管子材料库和管件法兰材料库。",
+      "actions": [],
+      "files": [
+        "入库单",
+        "库管理/管子材料库.xlsx",
+        "库管理/管件法兰材料库.xlsx"
+      ]
+    },
+    {
+      "key": "materialLocking",
+      "name": "材料匹配与锁定",
+      "description": "按项目约束匹配并锁定焊口材料，更新材料到货状态并展示管子切割占用。",
+      "actions": [
+        "material-locking"
+      ],
+      "files": [
+        "库管理/管子材料库.xlsx",
+        "库管理/管件法兰材料库.xlsx",
+        "中间结果/材料匹配锁定结果.xlsx"
+      ]
+    },
+    {
+      "key": "antiCorrosion",
+      "name": "防腐管理及排产",
+      "description": "根据材料锁定结果生成需防腐焊口的防腐预排产和防腐委托。",
+      "actions": [
+        "anti-corrosion-pre-schedule",
+        "anti-corrosion-schedule"
+      ],
+      "files": [
+        "库管理/防腐管子材料库.xlsx",
+        "库管理/防腐管件法兰材料库.xlsx",
+        "中间结果/防腐预排产匹配结果.xlsx"
+      ]
+    },
+    {
+      "key": "cutting",
+      "name": "下料管理及排产",
+      "description": "提取材料已到货、已防腐且尚未下料的焊口，生成下料预排产和下料排产单。",
+      "actions": [
+        "weld-pre-schedule",
+        "cutting-schedule"
+      ],
+      "files": [
+        "中间结果/焊口预排产匹配结果.xlsx"
+      ]
+    },
+    {
+      "key": "welding",
+      "name": "焊接管理及排产",
+      "description": "在初始化预制和下料预排产确认完成后，生成焊接预排产和焊接排产单。",
+      "actions": [
+        "welding-pre-schedule",
+        "auto-weld-schedule"
+      ],
+      "files": [
+        "中间结果/焊接预排产结果.xlsx",
+        "焊接排产单"
+      ]
+    },
+    {
+      "key": "schedule",
+      "name": "总排产计划",
+      "description": "按预排产结果滚动生成未来下料计划、焊接计划和总排产计划。",
+      "actions": [
+        "future-schedule"
+      ],
+      "files": [
+        "中间结果/焊口预排产匹配结果.xlsx",
+        "下料排产单",
+        "焊接排产单",
+        "焊接排产单/总排产计划.xlsx"
+      ]
+    }
+  ],
+  "actions": {
+    "prefab-weld-library": {
+      "name": "生成预制焊口库",
+      "module": "初始化预制",
+      "initializationFilters": [
+        {"key": "prefabWeldArea", "stage": "可预制焊口过滤", "field": "焊口区域", "operator": "等于", "value": "S", "defaultEnabled": true},
+        {"key": "prefabMaterialType", "stage": "可预制焊口过滤", "field": "材料类型", "operator": "等于", "value": "CS", "defaultEnabled": true},
+        {"key": "autoJointType", "stage": "自动焊口过滤", "field": "连接类型", "operator": "等于", "value": "BW", "defaultEnabled": true},
+        {"key": "autoWallThickness", "stage": "自动焊口过滤", "field": "壁厚", "operator": "介于（含边界）", "value": "6 ～ 25", "defaultEnabled": true},
+        {"key": "autoDiameter", "stage": "自动焊口过滤", "field": "寸径", "operator": "介于（含边界）", "value": "8 ～ 24", "defaultEnabled": true},
+        {"key": "autoSegmentNo", "stage": "自动焊口过滤", "field": "管段号", "operator": "排除", "value": "空值", "defaultEnabled": true}
+      ]
+    },
+    "arrival-library": {
+      "name": "生成材料库",
+      "module": "到货管理"
+    },
+    "update-weld-arrival-status": {
+      "name": "更新预制焊口库材料到货状态",
+      "module": "到货管理"
+    },
+    "material-locking": {
+      "name": "材料匹配与锁定",
+      "module": "材料匹配与锁定"
+    },
+    "anti-corrosion-schedule": {
+      "name": "生成防腐委托",
+      "module": "防腐管理及排产"
+    },
+    "anti-corrosion-pre-schedule": {
+      "name": "生成防腐预排产",
+      "module": "防腐管理及排产"
+    },
+    "auto-weld-schedule": {
+      "name": "生成焊接排产单",
+      "module": "焊接管理及排产"
+    },
+    "welding-pre-schedule": {
+      "name": "生成焊接预排产",
+      "module": "焊接管理及排产"
+    },
+    "weld-pre-schedule": {
+      "name": "生成下料预排产",
+      "module": "下料管理及排产"
+    },
+    "cutting-schedule": {
+      "name": "生成下料排产单",
+      "module": "下料管理及排产"
+    },
+    "future-schedule": {
+      "name": "生成所有计划",
+      "module": "总排产计划"
+    }
+  }
+}

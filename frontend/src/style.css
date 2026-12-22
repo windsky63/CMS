@@ -158,83 +158,32 @@ body:has(.v-menu.v-overlay--active) .v-tooltip {
   pointer-events: none !important;
 }
 
-.v-input {
-  --v-input-control-height: 32px;
-  font-size: 13px;
-}
 
-.v-input .v-field {
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--panel);
-  box-shadow: none;
-  color: var(--text);
-  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
-}
 
-.v-input .v-field:hover {
-  border-color: rgba(37, 99, 235, .28);
-  background: #fff;
-}
 
-.v-input .v-field--focused {
-  border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
-  background: #fff;
-}
 
-.v-input .v-field__overlay,
-.v-input .v-field__outline,
-.v-input .v-field__underlay {
-  display: none;
-}
 
-.v-input .v-field__input {
-  min-height: 30px;
-  padding: 4px 8px;
-  color: var(--text);
-  line-height: 1.35;
-}
 
-.v-input .v-field__prepend-inner,
-.v-input .v-field__append-inner,
-.v-input .v-field__clearable {
-  min-height: 30px;
-  padding-top: 3px;
-}
 
-.v-input .v-field-label {
-  color: var(--muted);
-  font-size: 12px;
-  letter-spacing: 0;
-}
 
-.v-input .v-field-label--floating {
-  top: 0;
-  transform: translateY(-50%) scale(.82);
-  background: var(--panel);
-  padding: 0 4px;
-}
 
-.v-input input::placeholder,
-.v-input textarea::placeholder {
-  color: #94a3b8;
-  opacity: 1;
-}
 
-.v-input .v-select__selection-text,
-.v-input .v-field__input input {
-  font-size: 13px;
-}
 
-.v-select .v-field__append-inner .v-icon {
-  color: #64748b;
-  opacity: 1;
-}
 
-.v-select .v-field--focused .v-field__append-inner .v-icon {
-  color: var(--primary);
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 .v-overlay-container .v-overlay__content {
   border-radius: 8px;
@@ -375,25 +324,13 @@ html[data-theme="dark"] .v-btn.v-btn--variant-text {
   border-radius: 6px;
 }
 
-html[data-theme="dark"] .v-input .v-field {
-  border-color: var(--line);
-  background: var(--panel);
-}
 
-html[data-theme="gray"] .v-input .v-field {
-  border-color: var(--line);
-  background: #f4f6f8;
-}
 
-html[data-theme="gray"] .v-input .v-field:hover,
-html[data-theme="gray"] .v-input .v-field--focused {
-  background: #f8fafb;
-}
 
-html[data-theme="dark"] .v-input .v-field:hover,
-html[data-theme="dark"] .v-input .v-field--focused {
-  background: #1f2937;
-}
+
+
+
+
 
 html[data-theme="dark"] .v-overlay-container .v-overlay__content > .v-list,
 html[data-theme="dark"] .v-overlay-container .v-overlay__content > .v-card {
@@ -2131,16 +2068,6 @@ html[data-theme="dark"] .plan-edit-empty {
   white-space: nowrap;
 }
 
-.navigation-tree-row .v-input {
-  flex: 0 0 auto;
-}
-
-.navigation-compact-switch.v-input {
-  --v-input-control-height: 24px;
-  transform: scale(.86);
-  transform-origin: right center;
-}
-
 .navigation-compact-switch .v-selection-control {
   min-height: 24px;
 }
@@ -2693,4 +2620,112 @@ html[data-theme="dark"] .plan-edit-empty {
     flex-wrap: wrap;
     padding: 8px 16px 16px;
   }
+}
+
+
+
+/* Preserve native Vuetify field styling, with bold built-in labels only. */
+.v-input .v-field-label { font-weight: 700; }
+
+
+/* Existing input appearance; floating label positioning uses Vuetify defaults. */
+.v-input {
+  --v-input-control-height: 32px;
+  font-size: 13px;
+}
+
+.v-input .v-field {
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  box-shadow: none;
+  color: var(--text);
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+
+.v-input .v-field:hover {
+  border-color: rgba(37, 99, 235, .28);
+  background: #fff;
+}
+
+.v-input .v-field--focused {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
+  background: #fff;
+}
+
+.v-input .v-field__overlay,
+.v-input .v-field__underlay {
+  display: none;
+}
+
+.v-input .v-field__input {
+  min-height: 30px;
+  padding: 4px 8px;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.v-input .v-field-label {
+  color: var(--muted);
+  font-size: 12px;
+  letter-spacing: 0;
+}
+
+.v-input input::placeholder,
+.v-input textarea::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.v-input .v-select__selection-text,
+.v-input .v-field__input input {
+  font-size: 13px;
+}
+
+.v-select .v-field__append-inner .v-icon {
+  color: #64748b;
+  opacity: 1;
+}
+
+.v-select .v-field--focused .v-field__append-inner .v-icon {
+  color: var(--primary);
+}
+
+html[data-theme="dark"] .v-input .v-field {
+  border-color: var(--line);
+  background: var(--panel);
+}
+
+html[data-theme="gray"] .v-input .v-field {
+  border-color: var(--line);
+  background: #f4f6f8;
+}
+
+html[data-theme="gray"] .v-input .v-field:hover,
+html[data-theme="gray"] .v-input .v-field--focused {
+  background: #f8fafb;
+}
+
+html[data-theme="dark"] .v-input .v-field:hover,
+html[data-theme="dark"] .v-input .v-field--focused {
+  background: #1f2937;
+}
+
+.navigation-tree-row .v-input {
+  flex: 0 0 auto;
+}
+
+.navigation-compact-switch.v-input {
+  --v-input-control-height: 24px;
+  transform: scale(.86);
+  transform-origin: right center;
+}
+.v-input .v-field-label { font-weight:700; }
+
+.v-input .v-field__prepend-inner,
+.v-input .v-field__append-inner,
+.v-input .v-field__clearable {
+  min-height: 30px;
+  padding-top: 3px;
 }

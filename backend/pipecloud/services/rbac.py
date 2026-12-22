@@ -1,26 +1,41 @@
 from django.core.exceptions import PermissionDenied
 from pipecloud.models import UserProjectRole
 
-PERMISSIONS = {
-    'project.view': ('项目', '查看项目'), 'project.edit': ('项目', '编辑项目资料'),
-    
-    'form.view': ('自建表', '查看表及记录'), 'form.design': ('自建表', '设计表结构与关联'),
-    'form.delete': ('自建表', '删除表'), 'form.record.create': ('自建表', '新增记录'),
-    'form.record.edit': ('自建表', '修改记录'), 'form.record.delete': ('自建表', '删除记录'),
-    'form.ai': ('自建表', 'AI辅助建表'),
-    'dashboard.view': ('看板', '查看看板'), 'dashboard.edit': ('看板', '编辑图表与布局'),
-    'dashboard.pages': ('看板', '管理看板页面'), 'dashboard.restore': ('看板', '恢复看板版本'),
-    'assistant.use': ('助手', '使用AI助手'),
-}
+from platform_core.permissions import BASE_PERMISSIONS
+PERMISSIONS = dict(BASE_PERMISSIONS)
+from platform_core.registry import installed
+for _plugin in installed():
+    for _code, _description in _plugin.permissions.items():
+        if _code in PERMISSIONS: raise RuntimeError(f"Duplicate core permission: {_code}")
+        PERMISSIONS[_code] = _description
+
+
+
+def permissions_by_project(user, project=None):
+    """Return application behavior codes from legacy memberships and explicit role grants."""
+    result = {}
+    if user and user.is_authenticated and user.is_active:
+        memberships = UserProjectRole.objects.filter(user=user)
+        if project is not None:
+            memberships = memberships.filter(project=project)
+        from platform_core.models import RoleScopePolicy, RoleApplicationAccess
+        restricted = set(RoleScopePolicy.objects.values_list('role_id', flat=True))
+        allowed = set(RoleApplicationAccess.objects.values_list('role_id', 'project_id'))
+        for project_id, role_id, codes in memberships.values_list('project_id', 'role_id', 'role__permissions'):
+            if role_id in restricted and (role_id, project_id) not in allowed: continue
+            result.setdefault(project_id, set()).update(code for code in codes if code in PERMISSIONS)
+        scopes = RoleApplicationAccess.objects.filter(role__account_members__user=user)
+        if project is not None: scopes = scopes.filter(project=project)
+        for scope in scopes.select_related('role'):
+            result.setdefault(scope.project_id, set()).update(code for code in scope.role.permissions if code in PERMISSIONS)
+    return result
 
 
 def permissions_for(user, project):
     if not user or not user.is_authenticated or not user.is_active: return set()
     if user.is_superuser: return set(PERMISSIONS)
-    result = set()
-    for codes in UserProjectRole.objects.filter(user=user, project=project).values_list('role__permissions', flat=True):
-        result.update(code for code in codes if code in PERMISSIONS)
-    return result
+    if project is None: return set()
+    return permissions_by_project(user, project).get(getattr(project, 'pk', project), set())
 
 
 def require_permission(user, project, code):
@@ -29,12 +44,17 @@ def require_permission(user, project, code):
 
 def form_permission(action, method):
     if method == 'GET': return 'form.view'
-    if action == 'apply_proposal': return 'form.ai'
     if action in ('tables', 'table_detail'): return 'form.delete' if method == 'DELETE' else 'form.design'
     return {'POST':'form.record.create', 'PATCH':'form.record.edit', 'DELETE':'form.record.delete'}.get(method, 'form.view')
 
 
 def endpoint_permission(suffix, action, method):
+    if action == 'deletion_preview' or action == 'space' and method == 'DELETE': return 'project.delete'
+    from platform_core.registry import endpoint_permission as plugin_permission
+    registered = plugin_permission(suffix, method)
+    if registered: return registered
+    if suffix.endswith('/application/') or suffix.endswith('/presentation/'):
+        return 'form.view' if method == 'GET' else 'form.design'
     if suffix.startswith('business-tables/'): return form_permission(action, method)
     if 'data-dashboard/' in suffix: return 'dashboard.view' if method in ('GET','HEAD','OPTIONS') else 'dashboard.edit'
     return 'project.view' if method in ('GET','HEAD','OPTIONS') else 'project.edit'

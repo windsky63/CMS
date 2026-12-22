@@ -1,0 +1,9 @@
+{
+  "source": "..\\Vue3 Pipecloud\\backend\\pipecloud\\views\\common.py",
+  "sha256": "644d9118e0b5717f5dea0644491a5a8629dbdfda870173b20e565cd3043f95ea",
+  "functions": [
+    "_cutting_pipe_payload",
+    "_parse_number_list",
+    "_text_value"
+  ]
+}

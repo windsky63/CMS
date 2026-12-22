@@ -1,5 +1,5 @@
 <script setup>
-import { t, tooltipsEnabled } from '../services/pipecloudState'
+import { tooltipsEnabled } from '../services/interfaceSettings'
 
 defineProps({
   text: {
@@ -23,7 +23,7 @@ defineProps({
         size="x-small"
         variant="text"
         density="comfortable"
-        :aria-label="t('viewDescription')"
+        aria-label="查看说明"
       />
     </template>
     <span>{{ text }}</span>

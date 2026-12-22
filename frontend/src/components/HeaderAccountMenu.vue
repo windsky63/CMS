@@ -1,9 +1,7 @@
 ﻿<script setup>
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { changeDashboardSession } from '../services/dataDashboard'
-import { authenticated } from '../services/authState'
-import { setSelectedProjectId } from '../services/projectState'
+import { signOut } from '../services/authState'
 
 const props = defineProps({ account: { type: Object, default: () => ({}) } })
 const router = useRouter()
@@ -19,6 +17,7 @@ const avatarText = computed(() => {
 })
 // Add future account actions here; the menu renders all entries consistently.
 const actions = [
+  { key: 'settings', title: '系统设置', icon: 'mdi-tune-variant', to: '/settings' },
   { key: 'management', title: '后台管理', icon: 'mdi-cog-outline', to: '/management' },
   { key: 'logout', title: '退出登录', icon: 'mdi-logout', logout: true },
 ]
@@ -28,9 +27,7 @@ async function activate(action) {
   if (!action.logout) { opened.value = false; await router.push(action.to); return }
   busy.value = true
   try {
-    await changeDashboardSession('', '', true)
-    setSelectedProjectId(null)
-    authenticated.value = false
+    await signOut()
     opened.value = false
     await router.replace('/login')
   } catch (cause) { error.value = cause.message || '退出登录失败，请重试。' }

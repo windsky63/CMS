@@ -1,6 +1,6 @@
 const retryDelays = [500, 1000, 2000, 4000, 4000]
 
-function wait(delay, signal) {
+export function wait(delay, signal) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const abort = () => {

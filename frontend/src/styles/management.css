@@ -12,8 +12,6 @@
 .management-control { display: grid; gap: 8px; min-width: 0; }
 .management-control > label, .management-permission-row > label { font-size: 13px; line-height: 20px; color: var(--text); overflow-wrap: anywhere; }
 .management-ui .v-input, .management-ui .v-field, .management-ui .v-field__field, .management-ui .v-select__selection { min-width: 0; }
-.management-ui .v-field__input { min-height: 36px; padding: 7px 10px; line-height: 20px; }
-.management-ui .v-field__append-inner, .management-ui .v-field__clearable { min-height: 36px; padding-top: 6px; }
 .management-ui .v-select__selection-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .management-form-actions { display: flex; justify-content: flex-start; padding-top: 2px; }
 .management-table { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }

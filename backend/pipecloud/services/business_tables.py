@@ -8,7 +8,7 @@ from pipecloud import models
 
 from . import business_table_storage as storage
 
-TYPES = {'text', 'number', 'date', 'boolean'}
+from platform_core.field_types import TYPES, STRUCTURED
 
 
 class TableError(ValueError):
@@ -16,7 +16,7 @@ class TableError(ValueError):
 
 
 def builtin_tables(project):
-    """Extension point for future ERP modules; no industry tables are bundled."""
+    """Extension point for future CMS modules; no industry tables are bundled."""
     return {}
 
 
@@ -26,20 +26,25 @@ def custom_key(table):
 
 def describe(table):
     return {'id': table.pk, 'key': custom_key(table), 'name': table.name, 'fields': table.fields,
+            'hasStoredRows': models.BusinessTableRow.all_objects.filter(table=table).exists(),
             'revision': table.revision, 'rowCount': table.row_count if hasattr(table, 'row_count') else table.rows.count()}
 
 
 def target_descriptor(project, key):
     if key.startswith('custom:'):
         try:
-            table = models.BusinessTable.objects.get(project=project, pk=int(key.split(':')[1]))
+            from platform_core.form_access import resolve
+            table = resolve(project, int(key.split(':')[1]))
         except (ValueError, models.BusinessTable.DoesNotExist):
             raise TableError('关联目标表不存在或不属于当前项目')
         if table.schema_busy:
             raise TableError('目标表结构正在更新，请稍后重试')
         if key != custom_key(table):
             raise TableError('关联目标表标识无效')
-        return {'key': key, 'name': table.name, 'fields': table.fields, 'table': table}
+        from platform_core.record_context import current
+        from platform_core.data_access import readable_fields
+        visible=readable_fields(project,current().actor,table)
+        return {'key': key, 'name': table.name, 'fields': [f for f in table.fields if f['key'] in visible], 'table': table}
     spec = builtin_tables(project).get(key)
     if not spec:
         raise TableError('关联目标表不存在')
@@ -54,7 +59,14 @@ def catalog(project):
     for key in builtin_tables(project):
         item = target_descriptor(project, key)
         builtins.append({key: item[key] for key in ('key', 'name', 'fields')})
-    custom = [describe(table) for table in models.BusinessTable.objects.filter(project=project).annotate(row_count=Count('rows')).order_by('id')]
+    from platform_core.form_access import accessible, describe_access
+    from platform_core.record_context import current
+    from platform_core import data
+    actor=current().actor
+    custom=[]
+    for table in accessible(project, actor).order_by('id'):
+        if actor is None:custom.append({**describe(table),**describe_access(table,project)});continue
+        custom.append(data.describe(data.DataContext(actor,project,'catalog'),table))
     return {'tables': custom, 'targets': [*builtins, *custom]}
 
 
@@ -71,6 +83,24 @@ def validate_fields(project, fields, table=None):
         if not label or len(label) > 120 or label in labels or kind not in TYPES:
             raise TableError('字段名称或类型无效，字段名称不能重复')
         field = {'key': key, 'label': label, 'type': kind, 'required': bool(raw.get('required')), 'unique': bool(raw.get('unique'))}
+        if raw.get('lookup'):field['lookup']=raw['lookup']
+        if kind in STRUCTURED and (field['unique'] or raw.get('reference')):raise TableError('JSON 和附件字段不能作为唯一键或关联键')
+        if kind=='enum':
+            options=raw.get('options')
+            if not isinstance(options,list) or not 1<=len(options)<=100 or any(not isinstance(item,str) or not item.strip() or len(item)>120 for item in options) or len(set(options))!=len(options):raise TableError('枚举需要 1 至 100 个不重复选项')
+            field['options']=options
+        if kind=='dictionary':
+            from platform_core.directory import dictionary
+            from django.db import connection
+            config=raw.get('dictionary')
+            if not isinstance(config,dict) or set(config)!={'scope','code'} or config['scope'] not in {'global','application'} or not isinstance(config['code'],str):raise TableError('请选择公共或应用字典')
+            selected_dictionary=dictionary(project,config,lock=connection.in_atomic_block)
+            field['dictionary']={'scope':config['scope'],'code':selected_dictionary.code}
+        if raw.get('control'):
+            from platform_core.registry import field_control
+            control = field_control(raw['control']) if isinstance(raw['control'], str) else None
+            if not control or control['base_type'] != kind: raise TableError('字段控件未启用或基础类型不匹配')
+            field['control'] = raw['control']
         reference = raw.get('reference')
         if reference:
             if not isinstance(reference, dict) or not isinstance(reference.get('table'), str):
@@ -85,14 +115,28 @@ def validate_fields(project, fields, table=None):
                 raise TableError(f'{label}的类型与目标键类型不一致')
             field['reference'] = {'table': reference['table'], 'field': target_field['key']}
         keys.add(key); labels.add(label); result.append(field)
+    from platform_core.field_linkage import validate as validate_linkage
+    validate_linkage(project,result)
     if not any(f['unique'] and f['required'] for f in result):
         raise TableError('每张表至少需要一个必填的唯一键')
+    if table:
+        by_key = {field['key']: field for field in result}
+        for old in table.fields:
+            if old.get('unique') and (old['key'] not in by_key or not by_key[old['key']]['unique']):
+                raise TableError(f'唯一键字段“{old["label"]}”不能删除或取消唯一性')
     return result
 
 
-def save_definition(project, payload, table_id=None):
+def save_definition(project, payload, table_id=None, *, creation_callback=None):
+    if table_id and creation_callback is not None: raise TableError('创建回调不能用于修改已有表单')
+    from platform_core.record_context import current
+    from platform_core.role_access import require
+    if current().actor is not None:
+        table = models.BusinessTable.objects.filter(pk=table_id, project=project).first() if table_id else None
+        if table_id and table is None: raise TableError('表不存在或只能由所属应用设计')
+        require(current().actor, project, 'form.design', table, whole=table is None)
     old = models.BusinessTable.objects.filter(project=project, pk=table_id).values('name', 'fields', 'revision').first() if table_id else None
-    table = _save_definition(project, payload, table_id)
+    table = _save_definition(project, payload, table_id, creation_callback=creation_callback)
     try:
         storage.sync_structure(table, old['fields'] if old else None)
     except Exception:
@@ -107,7 +151,29 @@ def save_definition(project, payload, table_id=None):
 
 
 @transaction.atomic
-def _save_definition(project, payload, table_id=None):
+def delete_definition(project, table_id, revision):
+    models.Project.objects.select_for_update().get(pk=project.pk)
+    table = models.BusinessTable.objects.get(pk=table_id)
+    from platform_core.record_context import current
+    from platform_core.role_access import require
+    if current().actor is not None: require(current().actor, project, 'form.delete', table)
+    if table.project_id != project.pk:
+        raise TableError('共享表单只能由所属应用删除')
+    if revision != table.revision:
+        raise TableError('表结构已更新，请刷新后重试')
+    if table.schema_busy:
+        raise TableError('表结构正在更新，请稍后重试')
+    from platform_core.models import StoredFile
+    if StoredFile.objects.filter(table=table).exists():
+        raise TableError('表单仍有专属文件，请先删除文件并在保留期后统一清理')
+    for other in models.BusinessTable.objects.exclude(pk=table.pk):
+        if any((field.get('reference') or {}).get('table') == custom_key(table) for field in other.fields):
+            raise TableError(f'表仍被“{other.name}”关联，请先解除关联')
+    table.delete()
+
+
+@transaction.atomic
+def _save_definition(project, payload, table_id=None, *, creation_callback=None):
     models.Project.objects.select_for_update().get(pk=project.pk)
     table = models.BusinessTable.objects.filter(project=project, pk=table_id).first() if table_id else None
     if table_id and not table:
@@ -124,15 +190,16 @@ def _save_definition(project, payload, table_id=None):
     fields = validate_fields(project, payload.get('fields'), table)
     by_key = {f['key']: f for f in fields}
     if table:
-        if table.rows.exists():
+        if models.BusinessTableRow.all_objects.filter(table=table).exists():
             for old in table.fields:
                 new = by_key.get(old['key'])
-                if not new or any(new.get(k) != old.get(k) for k in ('type', 'required', 'unique', 'reference')):
+                if not new or any(new.get(k) != old.get(k) for k in ('type', 'required', 'unique', 'reference','dictionary','lookup')):
                     raise TableError('已有数据的字段只能修改显示名称；可新增非必填字段')
+                if old['type']=='enum' and not set(old['options'])<=set(new['options']):raise TableError('已有数据时不能移除枚举选项')
             old_keys = {f['key'] for f in table.fields}
             if any(f['required'] for f in fields if f['key'] not in old_keys):
                 raise TableError('已有数据的表只能新增非必填字段')
-        for other in models.BusinessTable.objects.filter(project=project).exclude(pk=table.pk):
+        for other in models.BusinessTable.objects.exclude(pk=table.pk):
             for field in other.fields:
                 ref = field.get('reference') or {}
                 if ref.get('table') == custom_key(table):
@@ -144,15 +211,33 @@ def _save_definition(project, payload, table_id=None):
         table.save()
     else:
         table = models.BusinessTable.objects.create(project=project, name=name, fields=fields, schema_busy=True)
+        if creation_callback is not None: creation_callback(table)
     return table
 
 
 def normalize(field, value):
-    if value is None or value == '':
+    normalized = _normalize_base(field, value)
+    if field.get('control'):
+        from platform_core.registry import field_control
+        from django.utils.module_loading import import_string
+        from django.core.exceptions import ValidationError
+        control = field_control(field['control'])
+        if not control: raise TableError('该表单使用的字段控件插件未启用')
+        if control.get('validator') and normalized is not None:
+            try: normalized = import_string(control['validator'])(normalized)
+            except (ValidationError, ValueError) as exc: raise TableError(str(exc)) from exc
+    return _normalize_base(field, normalized)
+
+
+def _normalize_base(field, value):
+    if value is None or value == '' and field['type']!='json':
         if field['required']:
             raise TableError(f'{field["label"]}为必填项')
         return None
     try:
+        if field['type'] not in {'text','number','date','boolean'}:
+            from platform_core.field_types import normalize as native_normalize
+            return native_normalize(field,value)
         if field['type'] == 'boolean':
             if type(value) is not bool:
                 raise ValueError()
@@ -177,7 +262,7 @@ def normalize(field, value):
         if len(text) > 10000:
             raise ValueError()
         return text or None
-    except (ValueError, InvalidOperation, OverflowError):
+    except (ValueError, TypeError, InvalidOperation, OverflowError):
         raise TableError(f'{field["label"]}的值不符合字段类型')
 
 
@@ -188,7 +273,13 @@ def key_value(value):
 def resolve_reference(project, reference, value):
     target = target_descriptor(project, reference['table'])
     if 'table' in target:
-        record = models.BusinessTableKey.objects.filter(table=target['table'], field=reference['field'], value=key_value(value)).select_related('row').first()
+        from platform_core.record_context import current
+        from platform_core.data_access import scoped_rows
+        if reference['field'] not in {f['key'] for f in target['fields']}:
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied('关联字段不可访问')
+        rows=scoped_rows(project,current().actor,target['table'])
+        record = models.BusinessTableKey.objects.filter(table=target['table'], field=reference['field'], value=key_value(value), row__in=rows).select_related('row').first()
         if not record:
             raise TableError(f'“{target["name"]}”中找不到关联键 {value}')
         return target, record.row
@@ -201,8 +292,10 @@ def resolve_reference(project, reference, value):
 
 @transaction.atomic
 def save_row(project, table_id, payload, row_id=None):
-    models.Project.objects.select_for_update().get(pk=project.pk)
-    table = models.BusinessTable.objects.get(project=project, pk=table_id)
+    from platform_core.form_access import resolve
+    table = resolve(project, table_id, write=True)
+    models.Project.objects.select_for_update().get(pk=table.project_id)
+    table = resolve(project, table_id, write=True)
     if table.schema_busy:
         raise TableError('表结构正在更新，请稍后重试')
     if payload.get('schemaRevision') != table.revision:
@@ -215,7 +308,19 @@ def save_row(project, table_id, payload, row_id=None):
     raw = payload.get('values')
     if not isinstance(raw, dict) or set(raw) - {f['key'] for f in table.fields}:
         raise TableError('记录字段无效')
-    values = {f['key']: normalize(f, raw.get(f['key'])) for f in table.fields}
+    from platform_core import record_rules, record_lifecycle
+    previous = record_lifecycle.snapshot(row) if row else {}
+    config = record_rules.behavior(table)
+    calculated = set(config.formulas) if config else set()
+    calculated.update(field['key'] for field in table.fields if field.get('lookup'))
+    values = {f['key']: normalize(dict(f, required=False) if f['key'] in calculated else f, raw.get(f['key'])) for f in table.fields}
+    from platform_core.field_linkage import prepare as prepare_linkage
+    values = prepare_linkage(project,table,values)
+    values = record_rules.prepare(table, values)
+    values = {f['key']: normalize(f, values[f['key']]) for f in table.fields}
+    from platform_core.directory import validate_record as validate_directory_fields
+    validate_directory_fields(table,values,previous.get('values',{}))
+    record_lifecycle.check_before(project, table, values, row)
     if row:
         for link in row.incoming_links.select_related('source__table'):
             field = next(f for f in link.source.table.fields if f['key'] == link.field)
@@ -245,8 +350,12 @@ def save_row(project, table_id, payload, row_id=None):
     models.BusinessTableKey.objects.bulk_create([models.BusinessTableKey(table=table, row=row, field=f['key'], value=key_value(values[f['key']])) for f in table.fields if f['unique'] and values[f['key']] is not None])
     models.BusinessTableLink.objects.bulk_create([models.BusinessTableLink(source=row, field=key, target=target) for key, target in links])
     storage.write_row(table, row)
+    from platform_core.files import sync_record
+    sync_record(project,table,row,previous.get('values',{}))
+    record_lifecycle.after_save(project, table, row, previous)
     return row
 
 
 def record_payload(row):
-    return {'id': row.pk, 'values': row.values, 'revision': row.revision}
+    metadata = getattr(row, 'platform_metadata', None)
+    return {'id': row.pk, 'values': row.values, 'revision': row.revision, 'state': metadata.state if metadata else 'draft'}

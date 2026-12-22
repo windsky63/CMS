@@ -1,0 +1,23 @@
+{
+  "source": "..\\Vue3 Pipecloud\\backend\\pipecloud\\services\\prefab_database.py",
+  "sha256": "f38626f19119ebb62df96544c1ef8b4d340d5ec2f18bcbe6f6c4a5725d8d4f9e",
+  "functions": [
+    "_add_inventory_value",
+    "_apply_locked_quantity_deltas",
+    "_corroded_anti_material_library_seqs",
+    "_cutting_started_library_seqs",
+    "_decrease_released_locked_quantities",
+    "_ensure_weld_material_status_columns",
+    "_locked_material_library_seqs",
+    "_matched_detail_rows_for_library_seqs",
+    "_number_value",
+    "_parse_pipe_consumption_from_reason",
+    "_release_reusable_material_locks_before_matching",
+    "_remove_pipe_allocations_from_row",
+    "_restore_locked_materials_from_details",
+    "_restore_material_inventory_pools",
+    "_weld_requires_anti_corrosion",
+    "match_and_lock_materials_from_database",
+    "release_material_locks_from_database"
+  ]
+}

@@ -6,7 +6,7 @@ export const API_PREFIX = API_BASE_URL
 
 function notifyBusinessChange(path, options) {
   const method = (options.method || 'GET').toUpperCase()
-  if (typeof window === 'undefined' || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || path.startsWith('/assistant/') || (path.includes('/data-dashboard/') && !path.endsWith('/completion/'))) return
+  if (typeof window === 'undefined' || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || path.startsWith('/assistant/') || path === '/accounts/session/' || (path.includes('/data-dashboard/') && !path.endsWith('/completion/'))) return
   const url = new URL(path, 'http://localhost')
   let projectId = url.pathname.match(/\/projects\/(\d+)\//)?.[1] || url.searchParams.get('project_id') || url.searchParams.get('projectId')
   if (!projectId) {
@@ -18,12 +18,16 @@ function notifyBusinessChange(path, options) {
   window.dispatchEvent(new CustomEvent('pipecloud:business-change', { detail: { projectId: projectId ? Number(projectId) : null } }))
 }
 
+export async function csrfToken(signal) {
+  const csrf = await fetch(`${API_PREFIX}/accounts/csrf/`, { credentials: 'include', signal })
+  if (!csrf.ok) throw new Error('无法获取CSRF令牌')
+  return (await csrf.json()).token
+}
+
 export async function requestJson(path, options = {}) {
   const method=(options.method||'GET').toUpperCase()
   if(['POST','PUT','PATCH','DELETE'].includes(method) && !options.headers?.['X-CSRFToken']){
-    const csrf=await fetch(`${API_PREFIX}/assistant/csrf/`,{credentials:'include'})
-    if(!csrf.ok)throw new Error('无法获取CSRF令牌')
-    const {token}=await csrf.json()
+    const token = await csrfToken(options.signal)
     options={...options,headers:{...options.headers,'X-CSRFToken':token}}
   }
   let response
@@ -73,10 +77,13 @@ export function postForm(path, formData, options = {}) {
   })
 }
 
-export function postFormWithUploadProgress(path, formData, onUploadProgress) {
+export async function postFormWithUploadProgress(path, formData, onUploadProgress) {
+  const token = await csrfToken()
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
     request.open('POST', `${API_PREFIX}${path}`)
+    request.withCredentials = true
+    request.setRequestHeader('X-CSRFToken', token)
 
     request.upload.addEventListener('progress', (event) => {
       if (event.lengthComputable) {

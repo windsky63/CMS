@@ -1,16 +1,25 @@
 {
-  "name": "erp-foundation",
+  "name": "cms-foundation",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "prebuild": "node ../scripts/export_plugin_contracts.mjs",
+    "predev": "node ../scripts/export_plugin_contracts.mjs",
+    "test:plugins": "node --test tests/plugins.test.mjs"
   },
   "dependencies": {
     "@mdi/font": "^7.4.47",
+    "@visactor/vtable": "^1.26.9",
+    "@visactor/vtable-editors": "^1.26.9",
+    "@visactor/vtable-plugins": "^1.26.9",
+    "camera-controls": "^3.1.2",
     "echarts": "^6.1.0",
+    "exceljs": "^4.4.0",
+    "three": "^0.184.0",
     "vue": "^3.5.34",
     "vue-i18n": "^11.0.0",
     "vue-router": "^4.5.1",
@@ -19,5 +28,11 @@
   "devDependencies": {
     "@vitejs/plugin-vue": "^6.0.6",
     "vite": "^8.0.12"
+  },
+  "overrides": {
+    "dompurify": "^3.5.1",
+    "lodash": "^4.18.1",
+    "minimist": "^1.2.8",
+    "unzipper": "^0.12.5"
   }
 }

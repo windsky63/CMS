@@ -8,3 +8,6 @@ class PipecloudConfig(AppConfig):
     def ready(self):
         from . import business_table_signals  # noqa: F401
 
+
+        from platform_core.registry import setup
+        setup()

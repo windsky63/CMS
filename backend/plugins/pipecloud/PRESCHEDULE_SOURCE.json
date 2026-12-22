@@ -1,0 +1,10 @@
+{
+  "source": "..\\Vue3 Pipecloud\\backend\\pipecloud\\services\\prefab_database.py",
+  "sha256": "f38626f19119ebb62df96544c1ef8b4d340d5ec2f18bcbe6f6c4a5725d8d4f9e",
+  "functions": [
+    "_filter_dataframe_to_library_seqs",
+    "match_anti_corrosion_pre_schedule_from_database",
+    "match_weld_pre_schedule_from_database",
+    "match_welding_pre_schedule_from_database"
+  ]
+}

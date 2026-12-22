@@ -1,0 +1,62 @@
+const {chromium}=require(process.env.ERP_PLAYWRIGHT_MODULE||'playwright');
+const assert=require('node:assert/strict');
+const {expandApplicationMenu}=require('./expand-application-menu.cjs');
+(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.ERP_BROWSER_EXECUTABLE});
+ let page;
+ try{
+  const context=await browser.newContext({viewport:{width:1400,height:1000}}),ui=process.env.ERP_BROWSER_URL,app=process.env.ERP_TEST_PROJECT,errors=[];
+  page=await context.newPage();page.on('pageerror',error=>errors.push(error.message));
+  await context.addCookies([{name:'sessionid',value:process.env.ERP_TEST_SESSION,domain:new URL(ui).hostname,path:'/'}]);
+  await page.route('**/api/pipecloud/**',async route=>{const url=new URL(route.request().url());await route.fulfill({response:await route.fetch({url:`${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}`})})});
+  await page.goto(`${ui}/apps/${app}/design?form=${process.env.ERP_TEST_TABLE}`);
+  await page.locator('.preview-field').waitFor();
+  const search=page.getByRole('textbox',{name:'搜索本应用表单',exact:true});
+  await search.fill('待删除表单');
+  await page.getByRole('button',{name:'设置分组 分组',exact:true}).click();
+  const groupSaved=page.waitForResponse(item=>item.request().method()==='PATCH'&&new URL(item.url()).pathname===`/api/pipecloud/projects/${app}/application/`);
+  await page.getByRole('dialog').getByRole('button',{name:'保存',exact:true}).click();
+  const groupResult=await groupSaved;
+  assert.equal(groupResult.status(),200);
+  assert.equal((await groupResult.json()).nodes[0].children.length,3,'editing a filtered group must retain hidden children');
+  await search.fill('');
+  await expandApplicationMenu(page);
+  await page.getByRole('button',{name:'设置表单 待删除表单',exact:true}).click();
+  await page.getByRole('button',{name:'删除表单',exact:true}).click();
+  await page.getByRole('dialog').last().getByText(/含回收站记录/).waitFor();
+  await page.getByRole('dialog').last().getByRole('button',{name:'取消',exact:true}).click();
+  assert.equal(await page.locator('[data-node-id="form"]').count(),1);
+  async function confirm(status=200){
+   const response=page.waitForResponse(item=>item.request().method()==='DELETE'&&new URL(item.url()).pathname===`/api/pipecloud/projects/${app}/application/`);
+   await page.getByRole('dialog').last().getByRole('button',{name:'确认删除',exact:true}).click();
+   assert.equal((await response).status(),status);
+  }
+  await page.getByRole('button',{name:'删除表单',exact:true}).click();
+  await confirm();
+  await page.locator('[data-node-id="form"]').waitFor({state:'detached'});
+  await page.reload();
+  await page.locator('.application-sidebar summary').first().waitFor();
+  await expandApplicationMenu(page);
+  await page.getByRole('button',{name:'设置看板 待删除看板',exact:true}).click();
+  await page.getByRole('button',{name:'删除看板',exact:true}).click();
+  await page.getByRole('dialog').last().getByText(/不影响来源表单和业务记录/).waitFor();
+  await confirm();
+  await page.locator('[data-node-id="board-one"]').waitFor({state:'detached'});
+  await page.getByRole('button',{name:'设置表单 受保护表单',exact:true}).click();
+  await page.getByRole('button',{name:'删除表单',exact:true}).click();
+  await confirm(400);
+  await page.getByRole('dialog').last().getByRole('alert').filter({hasText:'关联'}).waitFor();
+  assert.equal(await page.locator('[data-node-id="protected"]').count(),1);
+  await page.getByRole('dialog').last().getByRole('button',{name:'取消',exact:true}).click();
+  await page.getByRole('dialog').last().getByRole('button',{name:'取消',exact:true}).click();
+  await page.getByRole('button',{name:'设置分组 空分组',exact:true}).click();
+  await page.getByRole('button',{name:'删除空分组',exact:true}).click();
+  await confirm();
+  await page.locator('[data-node-id="empty"]').waitFor({state:'detached'});
+  await page.getByRole('button',{name:'设置分组 分组',exact:true}).click();
+  await page.getByRole('button',{name:'删除空分组',exact:true}).click();
+  await page.getByRole('dialog').getByRole('alert').filter({hasText:'移出'}).waitFor();
+  assert.deepEqual(errors,[]);
+  console.log('Form/dashboard/group deletion, cancellation and protected dependency errors passed.');
+ }finally{if(page)await page.unrouteAll({behavior:'wait'});await browser.close();}
+})().catch(error=>{console.error(error);process.exitCode=1;});

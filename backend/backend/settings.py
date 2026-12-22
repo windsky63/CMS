@@ -58,6 +58,7 @@ CSRF_TRUSTED_ORIGINS = env_list(
 # Application definition
 
 INSTALLED_APPS = [
+    'platform_core.apps.PlatformConfig',
     'pipecloud',
     'django.contrib.admin',
     'django.contrib.auth',
@@ -67,12 +68,16 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
 ]
 
+from platform_core.registry import model_apps
+INSTALLED_APPS += model_apps()
+
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'platform_core.record_context.RequestContextMiddleware',
     'pipecloud.middleware.ProjectAccessMiddleware',
     'pipecloud.middleware.OperationLogMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
@@ -178,4 +183,18 @@ PLAN_COMPLETION_SYNC_MISFIRE_GRACE_SECONDS = env_int(
 
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
+
+# Private files are served only through authorized download endpoints.
+PRIVATE_MEDIA_ROOT = Path(env('ERP_PRIVATE_MEDIA_ROOT', str(BASE_DIR / 'private_media')))
+ERP_MAX_FILE_SIZE = env_int('ERP_MAX_FILE_SIZE', 50 * 1024 * 1024, minimum=1)
+FILE_UPLOAD_HANDLERS = [
+    'platform_core.uploads.PrivateFileLimitHandler',
+    'django.core.files.uploadhandler.MemoryFileUploadHandler',
+    'django.core.files.uploadhandler.TemporaryFileUploadHandler',
+]
+ERP_FILE_EXTENSIONS = {
+    '.txt', '.csv', '.json', '.xml', '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.xlsm',
+    '.png', '.jpg', '.jpeg', '.gif', '.webp', '.zip', '.idf', '.pcf', '.dxf', '.dwg',
+    '.step', '.stp', '.ifc', '.obj', '.glb', '.igs', '.iges',
+}
 

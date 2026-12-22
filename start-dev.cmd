@@ -3,6 +3,8 @@ setlocal
 cd /d "%~dp0"
 if /i "%~1"=="--backend" goto backend
 if /i "%~1"=="--frontend" goto frontend
+if /i "%~1"=="--events" goto events
+if /i "%~1"=="--jobs" goto jobs
 if not "%~1"=="" if /i not "%~1"=="--check" if /i not "%~1"=="--setup" (
     echo Usage: start-dev.cmd [--check ^| --setup]
     exit /b 1
@@ -53,6 +55,8 @@ if errorlevel 1 (
     echo [ERROR] Database unavailable or migrations pending. Check MySQL and run manage.py migrate.
     goto failed
 )
+"%ERP_PYTHON%" backend\manage.py pluginctl --source-only
+if errorlevel 1 goto failed
 if /i "%~1"=="--check" (
     "%ERP_PYTHON%" backend\manage.py init_admin --check
     if errorlevel 1 goto failed
@@ -61,13 +65,8 @@ if /i "%~1"=="--check" (
 )
 "%ERP_PYTHON%" backend\manage.py init_admin
 if errorlevel 1 goto failed
-start "ERP Backend" "%ComSpec%" /d /k ""%~f0" --backend"
-start "ERP Frontend" "%ComSpec%" /d /k ""%~f0" --frontend"
-echo Development terminals opened. Check each terminal for startup results.
-echo Frontend: http://localhost:5174
-echo Backend: http://127.0.0.1:8001
-echo Stop services with Ctrl+C in each terminal.
-exit /b 0
+"%ERP_PYTHON%" "%~dp0scripts\run_dev.py"
+exit /b %errorlevel%
 
 :backend
 cd /d "%~dp0backend"
@@ -77,6 +76,16 @@ exit /b %errorlevel%
 :frontend
 cd /d "%~dp0frontend"
 call npm.cmd run dev -- --port 5174 --strictPort --open
+exit /b %errorlevel%
+
+:events
+cd /d "%~dp0backend"
+"%~dp0backend\.venv\Scripts\python.exe" manage.py process_events --watch
+exit /b %errorlevel%
+
+:jobs
+cd /d "%~dp0backend"
+"%~dp0backend\.venv\Scripts\python.exe" manage.py job_worker --watch
 exit /b %errorlevel%
 
 :failed

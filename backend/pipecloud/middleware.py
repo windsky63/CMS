@@ -8,30 +8,29 @@ class ProjectAccessMiddleware:
     def __call__(self, request): return self.get_response(request)
 
     def process_view(self, request, view, args, kwargs):
-        from django.conf import settings
+        from django.core.exceptions import PermissionDenied, ValidationError
         from django.http import JsonResponse
-        from pipecloud.models import Project
-        from pipecloud.services.dashboard_access import dashboard_permissions
+        from platform_core.context import request_project
         path = request.path
         if not path.startswith('/api/pipecloud/'): return None
         suffix = path[len('/api/pipecloud/'):]
-        if suffix in ('assistant/csrf/', 'assistant/dashboard-session/', 'assistant/status/'): return None
+        if suffix in ('accounts/csrf/', 'accounts/session/', 'accounts/register/', 'assistant/status/'): return None
         if not request.user.is_authenticated or not request.user.is_active: return JsonResponse({'error': '请先登录'}, status=401)
-        if suffix.startswith(('assistant/', 'accounts/')): return None
+        try:
+            project = request_project(request, route_id=kwargs.get('project_id'), required=False)
+        except ValidationError as exc:
+            return JsonResponse({'error': '；'.join(exc.messages)}, status=400)
+        except PermissionDenied as exc:
+            return JsonResponse({'error': str(exc)}, status=403)
+        if suffix.startswith(('assistant/', 'accounts/', 'workflows/', 'platform/')): return None
         if request.user.is_superuser: return None
         if suffix == 'projects/' and request.method == 'GET': return None
-        pid = kwargs.get('project_id') or request.GET.get('project_id') or request.POST.get('project_id')
-        if not pid and request.content_type == 'application/json':
-            try: pid = json.loads(request.body).get('project_id')
-            except (ValueError, AttributeError): pass
-        if not pid: return JsonResponse({'error': '此操作需要系统管理员权限或明确的项目范围'}, status=403)
-        try: project = Project.objects.get(pk=int(pid))
-        except (ValueError, TypeError, Project.DoesNotExist): return JsonResponse({'error': '项目不存在'}, status=404)
+        if project is None:
+            return JsonResponse({'error': '此操作需要系统管理员权限或明确的项目范围'}, status=403)
         from pipecloud.services.rbac import permissions_for, endpoint_permission
         required = endpoint_permission(suffix, getattr(view,'__name__',''), request.method)
         if suffix.endswith('data-dashboard/save/') and {'dashboard.edit','dashboard.pages'} & permissions_for(request.user,project): return None
         if required not in permissions_for(request.user, project): return JsonResponse({'error': '没有执行当前行为的权限', 'permission':required}, status=403)
-        if suffix.rstrip('/') == f'projects/{pid}' and request.method == 'DELETE': return JsonResponse({'error': '删除项目需要管理员权限'}, status=403)
         return None
 
 WRITE_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
@@ -78,6 +77,8 @@ class OperationLogMiddleware:
         response = self.get_response(request)
         # Assistant tools may save dashboard presentation settings, but never
         # business records. Do not log private chat text or invalidate business caches.
+        if request.path in ('/api/pipecloud/accounts/session/', '/api/pipecloud/accounts/register/'):
+            return response  # Session credentials are never business operation metadata.
         if request.path.startswith('/api/pipecloud/assistant/'):
             return response
         # Dashboard reads use POST for structured filters. Mutations have their
@@ -86,7 +87,9 @@ class OperationLogMiddleware:
             return response
         if request.method not in WRITE_METHODS or not request.path.startswith('/api/pipecloud/'):
             return response
-        project_id = request.GET.get('project_id') or request.GET.get('projectId') or request.POST.get('project_id')
+        match = getattr(request, 'resolver_match', None)
+        project_id = (getattr(request, 'created_application_id', None) or (match and match.kwargs.get('project_id'))
+                      or request.GET.get('project_id') or request.GET.get('projectId') or request.POST.get('project_id'))
         if response.status_code < 400:
             try:
                 from pipecloud.services.dashboard_cache import invalidate_dashboard_cache

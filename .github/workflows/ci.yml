@@ -1,0 +1,50 @@
+name: CMS validation
+on: [push, pull_request]
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-only-password
+          MYSQL_DATABASE: erp_ci
+        ports: ['3306:3306']
+        options: --health-cmd="mysqladmin ping -h localhost -pci-only-password" --health-interval=10s --health-timeout=5s --health-retries=10
+    env:
+      MYSQL_DATABASE: erp_ci
+      MYSQL_USER: root
+      MYSQL_PASSWORD: ci-only-password
+      MYSQL_HOST: 127.0.0.1
+      DJANGO_DEBUG: 'true'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: sudo apt-get update && sudo apt-get install -y default-libmysqlclient-dev pkg-config
+      - run: pip install -r backend/requirements.txt
+      - run: python backend/manage.py check
+      - run: python backend/manage.py makemigrations --check --dry-run
+      - run: python backend/manage.py migrate && python backend/manage.py migrate
+      - run: python backend/manage.py init_erp && python backend/manage.py init_erp
+      - run: python backend/manage.py test pipecloud platform_core plugins --noinput
+      - run: python backend/manage.py check_plugin_boundaries
+      - run: python scripts/check_plugin_versions.py
+        env:
+          ERP_PLUGIN_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+      - run: python scripts/check_plugin_combinations.py
+      - run: npm ci && npm run test:plugins && npm run build
+        working-directory: frontend
+      - run: python backend/manage.py pluginctl
+      - run: python backend/manage.py process_events
+      - run: python backend/manage.py job_worker
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build
+          path: frontend/dist/
