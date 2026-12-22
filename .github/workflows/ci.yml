@@ -1,6 +1,27 @@
 name: CMS validation
 on: [push, pull_request]
 jobs:
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_PROJECT_NAME: cms-ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python scripts/create_docker_env.py
+      - run: docker compose --env-file .env.docker config --quiet
+      - run: docker compose --env-file .env.docker up -d --build --wait --wait-timeout 300
+      - run: docker compose --env-file .env.docker run --rm initialize
+      - run: python scripts/smoke_docker.py --calculate
+      - if: always()
+        run: docker compose --env-file .env.docker ps -a
+      - if: failure()
+        run: docker compose --env-file .env.docker logs --tail=100 initialize web tasks events frontend
+      - if: always()
+        run: docker compose --env-file .env.docker down -v
   validate:
     runs-on: ubuntu-latest
     services:
@@ -29,6 +50,7 @@ jobs:
           node-version: '22'
       - run: sudo apt-get update && sudo apt-get install -y default-libmysqlclient-dev pkg-config
       - run: pip install -r backend/requirements.txt
+      - run: python -m unittest discover -s scripts/tests
       - run: python backend/manage.py check
       - run: python backend/manage.py makemigrations --check --dry-run
       - run: python backend/manage.py migrate && python backend/manage.py migrate

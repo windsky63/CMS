@@ -1,0 +1,129 @@
+name: ${COMPOSE_PROJECT_NAME:-cms-erp}
+
+x-application: &application
+  image: cms-erp-backend:local
+  build:
+    context: .
+    target: backend
+  init: true
+  restart: unless-stopped
+  environment: &application-environment
+    DJANGO_SETTINGS_MODULE: backend.production
+    DJANGO_DEBUG: "false"
+    DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Generate .env.docker first}
+    DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+    DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+    CMS_PUBLIC_SCHEME: ${CMS_PUBLIC_SCHEME:-http}
+    DJANGO_HSTS_SECONDS: ${DJANGO_HSTS_SECONDS:-0}
+    MYSQL_HOST: mysql
+    MYSQL_PORT: "3306"
+    MYSQL_DATABASE: ${MYSQL_DATABASE:-cms}
+    MYSQL_USER: ${MYSQL_USER:-cms}
+    MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Generate .env.docker first}
+    ERP_PRIVATE_MEDIA_ROOT: /var/lib/cms/private_media
+    ERP_PLUGIN_STATE_FILE: /var/lib/cms/state/plugin-state.json
+    DJANGO_STATIC_ROOT: /var/lib/cms/static
+    CMS_WEB_WORKERS: ${CMS_WEB_WORKERS:-2}
+    CMS_WEB_TIMEOUT: ${CMS_WEB_TIMEOUT:-1200}
+    PIPECLOUD_AI_API_KEY: ${PIPECLOUD_AI_API_KEY:-}
+    PIPECLOUD_AI_API_URL: ${PIPECLOUD_AI_API_URL:-https://api.deepseek.com/chat/completions}
+    PIPECLOUD_AI_MODEL: ${PIPECLOUD_AI_MODEL:-deepseek-v4-flash}
+  volumes:
+    - private-media:/var/lib/cms/private_media
+    - plugin-state:/var/lib/cms/state
+    - static-files:/var/lib/cms/static
+  depends_on:
+    initialize:
+      condition: service_completed_successfully
+  stop_grace_period: 60s
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-cms}
+      MYSQL_USER: ${MYSQL_USER:-cms}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Generate .env.docker first}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Generate .env.docker first}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --host=127.0.0.1 --user=\"$$MYSQL_USER\" --database=\"$$MYSQL_DATABASE\" --execute='SELECT 1' --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  initialize:
+    <<: *application
+    restart: "no"
+    command: ["python", "/app/deploy/docker/initialize.py"]
+    environment:
+      <<: *application-environment
+      ERP_ADMIN_USERNAME: ${ERP_ADMIN_USERNAME:-admin}
+      ERP_ADMIN_PASSWORD: ${ERP_ADMIN_PASSWORD:?Generate .env.docker first}
+      ERP_ADMIN_EMAIL: ${ERP_ADMIN_EMAIL:-}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  web:
+    <<: *application
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/',timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  tasks:
+    <<: *application
+    command: ["python", "manage.py", "job_worker", "--watch"]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/docker/worker_health.py", "jobs"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  events:
+    <<: *application
+    command: ["python", "manage.py", "process_events", "--watch"]
+    healthcheck:
+      test: ["CMD", "python", "/app/deploy/docker/worker_health.py", "events"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  frontend:
+    image: cms-erp-frontend:local
+    build:
+      context: .
+      target: frontend
+    init: true
+    restart: unless-stopped
+    environment:
+      CMS_PUBLIC_SCHEME: ${CMS_PUBLIC_SCHEME:-http}
+      NGINX_ENVSUBST_FILTER: CMS_PUBLIC_SCHEME
+    ports:
+      - "${CMS_BIND_ADDRESS:-127.0.0.1}:${CMS_HTTP_PORT:-8080}:8080"
+    volumes:
+      - static-files:/srv/static:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  mysql-data:
+  private-media:
+  plugin-state:
+  static-files:

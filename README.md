@@ -1,5 +1,16 @@
 # CMS
 
+## Docker 快速启动
+
+```sh
+python scripts/create_docker_env.py
+docker compose --env-file .env.docker up -d --build
+```
+
+访问 http://127.0.0.1:8080，管理员凭据保存在本机 `.env.docker`。部署使用独立数据库，不自动导入开发库。服务、备份、更新与 HTTPS 配置见 [Docker 部署](docs/docker.md)。
+
+支持在后台拖拽调整应用顺序；预制深度应用可直接选择有权限的来源应用文件，无需重复导入 PCF/IDF。共享解析器与计算流程见 [预制深度](docs/prefab-depth.md)。
+
 CMS 是以业务表、表单搭建、审批和角色权限为核心的管理系统，采用 Vue 3 + Vite + Vuetify、Django 6 和 MySQL。通过插件化单体组织功能，支持在已有应用中按需启用 PipeCloud 管道施工能力。
 
 仓库：[windsky63/CMS](https://github.com/windsky63/CMS)。插件开发与接入约定见 [docs/plugins.md](docs/plugins.md)，项目协作约定见 [AGENTS.md](AGENTS.md)。
@@ -23,7 +34,11 @@ CMS 是以业务表、表单搭建、审批和角色权限为核心的管理系�
 - Node.js 20.19+（20 系列）或 22.12+。
 - MySQL 8；开发者使用各自的开发库，测试使用独立 MySQL 测试库。
 
-Windows 可双击 `start-dev.cmd`。首次准备依赖：
+Windows 可双击 `start-dev.cmd`。
+
+Windows 下需要重装前端依赖时，启动器会先核对并停止本项目正在运行的 Vite，释放原生模块占用，再执行安装；正常启动会重新启动前端。`--setup` 只准备依赖，安装后需再运行 `start-dev.cmd`。依赖已同步时复用现有前端进程，`--check` 不停止进程或安装依赖。
+
+首次准备依赖：
 
 ```powershell
 .\start-dev.cmd --setup

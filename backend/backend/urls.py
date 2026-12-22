@@ -19,8 +19,10 @@ from django.urls import include, path
 
 from platform_core.views import catalog, management, configuration, form_sharing
 from platform_core.ai_views import confirm_plan
+from platform_core.health import readiness
 
 urlpatterns = [
+    path('health/', readiness),
     path('api/pipecloud/platform/ai/plans/<int:plan_id>/confirm/',confirm_plan),
     path('api/pipecloud/platform/directory/', include('platform_core.directory_urls')),
     path('api/pipecloud/platform/jobs/', include('platform_core.job_urls')),
