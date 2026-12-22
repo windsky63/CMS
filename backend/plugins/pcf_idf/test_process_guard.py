@@ -25,6 +25,7 @@ subprocess.Popen([sys.executable,'-m','plugins.pcf_idf.test_process_guard',str(c
 time.sleep(60)
 '''
             parent = subprocess.Popen([sys.executable, '-c', code, str(root), str(ready)],
+                                      cwd=Path(__file__).resolve().parents[2],
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
             handle = None
