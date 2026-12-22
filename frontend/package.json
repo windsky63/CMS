@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "prebuild": "node ../scripts/export_plugin_contracts.mjs",
     "predev": "node ../scripts/export_plugin_contracts.mjs",
-    "test:plugins": "node --test tests/plugins.test.mjs"
+    "test:plugins": "node --test tests/plugins.test.mjs tests/file-jobs.test.mjs tests/application-order.test.mjs"
   },
   "dependencies": {
     "@mdi/font": "^7.4.47",

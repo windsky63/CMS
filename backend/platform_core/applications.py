@@ -4,7 +4,7 @@ from datetime import date
 from hashlib import sha256
 
 from django.db import IntegrityError, transaction, connection
-from django.db.models import Q
+from django.db.models import Q, Max
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils.module_loading import import_string
 from pipecloud.models import Project
@@ -27,7 +27,8 @@ def ensure_applications(plugin_ids=None):
         if not PluginApplication.objects.filter(plugin_id=plugin.id).exists():
             try:
                 with transaction.atomic():
-                    project = Project.objects.create(project_name=plugin.default_application['name'])
+                    position = (Project.objects.aggregate(value=Max('sort_order'))['value'] or 0) + 1
+                    project = Project.objects.create(project_name=plugin.default_application['name'], sort_order=position)
                     PluginApplication.objects.create(plugin_id=plugin.id, project=project)
             except IntegrityError:
                 if not PluginApplication.objects.filter(plugin_id=plugin.id).exists():
@@ -156,6 +157,33 @@ def application_catalog(actor):
     return result
 
 
+@transaction.atomic
+def reorder_applications(actor, order, previous_order):
+    if not actor.is_authenticated or not actor.is_active or not actor.is_superuser:
+        raise PermissionDenied('需要管理员权限调整应用顺序')
+    if any(not isinstance(value, list) or any(type(item) is not int or item <= 0 for item in value)
+           or len(value) != len(set(value)) for value in (order, previous_order)):
+        raise ValidationError('应用排序列表无效或包含重复编号')
+    # Lock in primary-key order so concurrent reorder requests serialize safely.
+    locked = list(Project.objects.select_for_update().order_by('pk'))
+    visible = list(visible_applications(Project.objects.all()).values_list('pk', flat=True))
+    if previous_order != visible:
+        raise ValidationError('应用列表或顺序已变化，请刷新后重新调整', code='conflict')
+    if set(order) != set(visible):
+        raise ValidationError('排序必须包含当前完整应用列表')
+    visible_ids = set(visible)
+    replacements = iter(order)
+    current = sorted(locked, key=lambda item: (item.sort_order, item.pk))
+    complete = [next(replacements) if item.pk in visible_ids else item.pk for item in current]
+    positions = {identity: position for position, identity in enumerate(complete, 1)}
+    for item in locked:
+        item.sort_order = positions[item.pk]
+    Project.objects.bulk_update(locked, ['sort_order'])
+    from .events import publish
+    publish('application.order_changed', actor_id=actor.pk, previous_order=previous_order, order=order)
+    return application_catalog(actor)
+
+
 def _name(value):
     if not isinstance(value, str) or not 1 <= len(value.strip()) <= 255:
         raise ValidationError('名称须为1至255个字符')
@@ -195,7 +223,8 @@ def create_application(actor, name, plugin_id=None, *, start_date=None, icon='do
         if not plugin:
             raise ValidationError('应用插件不存在或未启用')
     with transaction.atomic():
-        project = Project.objects.create(project_name=_name(name), start_date=_start_date(start_date), icon=_icon(icon), icon_background=_icon_background(icon_background))
+        position = (Project.objects.aggregate(value=Max('sort_order'))['value'] or 0) + 1
+        project = Project.objects.create(project_name=_name(name), start_date=_start_date(start_date), icon=_icon(icon), icon_background=_icon_background(icon_background), sort_order=position)
         if plugin and not plugin.application_extension:
             instance = ApplicationInstance.objects.create(project=project, plugin_id=plugin.id)
     # MySQL DDL must run after the project transaction commits. Failed provisioning

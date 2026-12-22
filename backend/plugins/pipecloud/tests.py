@@ -13,8 +13,8 @@ from unittest.mock import patch
 class PipeCloudNavigationTests(SimpleTestCase):
     def test_initialization_filters_reach_both_summary_action_lists(self):
         from types import SimpleNamespace
-        from .legacy import navigation
-        with patch('plugins.pipecloud.legacy.config', return_value={'values': {'bindings': {}}}):
+        from .business_views import navigation
+        with patch('plugins.pipecloud.business_views.config', return_value={'values': {'bindings': {}}}):
             payload = navigation(SimpleNamespace(pk=1), None)
         action = next(item for item in payload['actions'] if item['key'] == 'prefab-weld-library')
         filters = action.get('initializationFilters', [])
@@ -308,7 +308,7 @@ class PipeCloudFormTests(TransactionTestCase):
         source = self.save('DataSourceFile', {'record_key': 'file-1', 'source_type': 'initialization', 'source_key': 'welds', 'display_name': '焊口', 'relative_path': 'welds.xlsx'})
         self.save('InitializationWeldRow', {'source_file': 'file-1', 'library_seq': 'W-1', 'unit': 'U1', 'diameter': '8'})
         self.client.force_login(self.admin)
-        prefix = '/api/pipecloud/pipecloud/legacy/'
+        prefix = '/api/pipecloud/pipecloud/business/'
         response = self.client.get(f'{prefix}libraries/initialization-weld-library/?project_id={self.project.pk}')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()['total'], 1)
@@ -423,7 +423,7 @@ class PipeCloudInitializationTests(TransactionTestCase):
                 installed.cache_clear()
                 try:
                     self.assertIsNone(field_control('pipecloud.json'))
-                    plan = propose(['listing', 'pipecloud'], self.admin)
+                    plan = propose(['listing', 'pcf_idf', 'pipecloud'], self.admin)
                     apply(plan.pk)
                     self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 0)
                     self.assertEqual(PluginApplication.objects.get(plugin_id='pipecloud', project=self.project).initialized_version, 1)

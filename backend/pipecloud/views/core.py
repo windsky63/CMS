@@ -17,6 +17,18 @@ def serialize(project, actor):
     return applications.describe_application(project, permissions_for(actor, project))
 
 
+@require_http_methods(['POST'])
+def order_spaces(request):
+    try:
+        body = payload(request)
+        return JsonResponse({'rows': applications.reorder_applications(request.user, body.get('order'), body.get('previous_order'))})
+    except PermissionDenied as exc:
+        return JsonResponse({'error': str(exc)}, status=403)
+    except (ValidationError, ValueError, TypeError) as exc:
+        return JsonResponse({'error': '；'.join(exc.messages) if isinstance(exc, ValidationError) else str(exc)},
+                            status=409 if getattr(exc, 'code', '') == 'conflict' else 400)
+
+
 @require_http_methods(['GET', 'POST'])
 def spaces(request):
     if request.method == 'GET':

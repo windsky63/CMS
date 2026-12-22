@@ -10,7 +10,7 @@ const assert = require('node:assert/strict')
     await context.addCookies([{ name: 'sessionid', value: process.env.ERP_TEST_SESSION, domain: new URL(ui).hostname, path: '/' }])
     await page.route(`${ui}/api/**`, async route => {
       const url = new URL(route.request().url()), target = `${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}`
-      if (url.pathname.endsWith('/uploads/design/')) {
+      if (url.pathname.endsWith('/pcf_idf/uploads/')) {
         const headers = { ...route.request().headers() }; delete headers['content-type']; delete headers['content-length']
         await route.fulfill({ response: await context.request.post(target, { headers, multipart: {
           files: { name: 'LINE-100.idf', mimeType: 'text/plain', buffer: require('node:fs').readFileSync(process.env.ERP_TEST_IDF) },
@@ -45,9 +45,9 @@ const assert = require('node:assert/strict')
     await page.getByRole('button', { name: '文件解析', exact: true }).click()
     await page.locator('.design-parser input[type=file]').first().setInputFiles(process.env.ERP_TEST_IDF)
     await page.getByRole('button', { name: '上传并解析', exact: true }).click()
-    await page.getByRole('button', { name: '确认保存模型', exact: true }).waitFor()
-    const confirmation = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/file-parser/design-confirm/'))
-    await page.getByRole('button', { name: '确认保存模型', exact: true }).click()
+    await page.getByRole('button', { name: '确认发布模型', exact: true }).waitFor()
+    const confirmation = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/pipecloud/models/publish/'))
+    await page.getByRole('button', { name: '确认发布模型', exact: true }).click()
     const confirmed = await confirmation
     assert.equal(confirmed.status(), 200, await confirmed.text())
     await page.goto(`${ui}/pipecloud/spool-check?project_id=${id}`)
@@ -56,8 +56,22 @@ const assert = require('node:assert/strict')
     await page.locator('.spool-detail-panel canvas').waitFor()
     await page.goto(`${ui}/pipecloud/files/export?project_id=${id}`)
     await page.getByRole('button', { name: '全选', exact: true }).click()
-    const exported = page.waitForEvent('download', { timeout: 120000 })
+    const exportStatuses = []
+    page.on('response', async response => {
+      if (new URL(response.url()).pathname.endsWith('/files/batch-export/status/')) {
+        try { exportStatuses.push(await response.json()) } catch { /* Request ended while leaving. */ }
+      }
+    })
+    const exported = page.waitForEvent('download', { timeout: 300000 }).catch(async cause => {
+      throw new Error(`${cause.message}\nExport status: ${JSON.stringify(exportStatuses.slice(-3))}\nUI: ${await page.locator('.file-export-alert').allTextContents()}`)
+    })
+    const exportFinished = page.waitForResponse(async response => {
+      if (!new URL(response.url()).pathname.endsWith('/files/batch-export/status/')) return false
+      return ['completed', 'failed'].includes((await response.json()).status)
+    }, { timeout: 300000 })
     await page.getByRole('button', { name: '导出所选文件', exact: true }).click()
+    const exportResult = await exportFinished
+    assert.equal((await exportResult.json()).status, 'completed', await exportResult.text())
     assert.equal(await (await exported).failure(), null)
     assert.deepEqual(errors, [])
   } finally {

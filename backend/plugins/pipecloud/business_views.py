@@ -1,4 +1,4 @@
-"""Read adapters for the copied business UI. All records remain in authorized CMS forms."""
+"""PipeCloud business endpoints backed by authorized CMS forms."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -117,7 +117,7 @@ def navigation(project, actor):
 
 
 @require_http_methods(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'])
-def legacy(request, path):
+def operations(request, path):
     if not request.user.is_authenticated or not request.user.is_active:
         return JsonResponse({'error': '请先登录 CMS'}, status=401)
     try:
@@ -155,14 +155,6 @@ def legacy(request, path):
         if request.method == 'GET' and path in ('spools/', 'factory/today-pipe-materials/'):
             from . import model_queries
             return JsonResponse(model_queries.spools(ctx, request.GET) if path == 'spools/' else model_queries.factory(ctx))
-        if path in ('uploads/design/', 'file-parser/design-preview/', 'file-parser/design-confirm/'):
-            from . import parsing
-            if request.method == 'POST' and path == 'uploads/design/':
-                return JsonResponse(parsing.upload(ctx, request.FILES.getlist('files')))
-            if request.method == 'GET' and path == 'file-parser/design-preview/':
-                return JsonResponse(parsing.preview(ctx, request.GET))
-            if request.method == 'POST' and path == 'file-parser/design-confirm/':
-                return JsonResponse(parsing.confirm(ctx, json.loads(request.body or '{}')))
         change_match = re.fullmatch(r'plans/(anti-corrosion|cutting|welding)/(move|delete)/', path)
         if change_match and request.method == 'POST':
             from . import plan_changes

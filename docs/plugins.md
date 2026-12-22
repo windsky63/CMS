@@ -4,6 +4,8 @@
 
 ## 当前边界
 
+预制深度与共享解析接入见 [使用和维护说明](prefab-depth.md)：`pcf_idf` 1.1.0 提供统一解析与文件任务服务，`prefab_depth` 1.1.0 提供可选择项目应用已有文件的计算工作台，PipeCloud 3.0.0 删除旧兼容接口，解析上传与预览直接使用共享插件，模型发布由 PipeCloud 自身负责。两个业务插件均声明解析依赖。应用管理拖拽顺序通过 `pipecloud.0008_project_sort_order` 持久化；来源文件只读复用并检查来源应用及表单权限。
+
 | 模块 | 所有者目录 | 负责内容 |
 | --- | --- | --- |
 | 平台 | backend/platform_core、frontend/src/platform | 插件清单、依赖排序、权限汇总、事件、前端扩展点 |

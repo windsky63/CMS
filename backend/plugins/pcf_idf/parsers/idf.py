@@ -1,3 +1,5 @@
+
+from .paths import HOME, CODE
 import argparse
 import copy
 import csv
@@ -37,7 +39,8 @@ IDF_UNITS_PER_MM = 100
 IDF_UNITS_PER_OFFSET_METER = 100000
 GLOBAL_CONNECTION_TOLERANCE_UNITS = 20
 SPATIAL_INDEX_CELL_SIZE = 100000
-PIPE_SPLIT_RULES_PATH = Path(__file__).with_name("material_split_rules.json")
+# Parser resources belong to the installed tool, independent of --data-home.
+PIPE_SPLIT_RULES_PATH = CODE.parent/"material_split_rules.json"
 DEFAULT_PIPE_SPLIT_LENGTH_BY_RULE_M = {
     "CS": 12.0,
     "SS": 6.0,
@@ -840,6 +843,121 @@ def parse_option_switches(lines: list[str]) -> dict:
     return result
 
 
+def parse_connection_facts(lines: list[str]) -> dict:
+    """Read exact -30/-31 records and legacy directional flange/weld chains.
+
+    Offsets and coordinate precision use the same conversion as parse_idf.
+    Pattern evidence is retained independently of generated viewer welds.
+    """
+    from .connections import reference_identity,connection_summary
+    patterns={
+        (110,105),(110,115,105),(115,110,105),
+        (110,115,130,110,115,105),(115,110,130,115,110,105),
+        (115,110,130,115,110,130,115,110,105),
+        (115,110,130,115,110,96,95,110,105),
+        (110,115,130,110,115,96,95,110,105),
+        (110,115,130,110,95,96,110,115,105),
+        (110,115,130,110,115,132,133,110,115,105),
+        (110,115,90,93,110,115,105),(115,110,90,93,115,110,105),
+        (110,115,75,76,110,115,105),(110,115,130,110,115,75,76,110,115,105),
+        (110,90,93,110,115,105),(115,110,93,90,115,110,105),
+        (110,130,110,115,105),(115,110,96,95,115,110,105),
+        (115,110,96,95,110,105),(110,95,96,110,115,105)}
+    ignored={0,149,-1,-22,-39,-40,-37,-73,-17,-26,-2600,-2601,*range(-614,-599)}
+    records=[];pipeline='';offset=[0.,0.,0.];in_geometry=False;names=[]
+    bore_units=parse_option_switches(lines).get('boreUnits',{})
+    def continued(n,text):
+        cursor=n+1
+        while cursor<len(lines):
+            match=re.match(r'^\s*-1(?:\s+(.*))?$',lines[cursor])
+            if not match:break
+            text+=(match.group(1) or '').strip();cursor+=1
+        return process_idf_text_value(text)
+    for n,raw in enumerate(lines):
+        match=re.match(r'^\s*(-?\d+)(?:\s|$)',raw)
+        if not match:continue
+        code=int(match[1]);text=raw[match.end():].strip()
+        if code==-6:
+            pipeline=continued(n,text);names.append(pipeline);in_geometry=True;offset=[0.,0.,0.]
+        if not in_geometry:continue
+        record=dict(code=code,pipeline=pipeline,source_line=n+1,text=text)
+        if code in (-30,-31):
+            record['reference']=continued(n,text)
+        if code>=0 and code not in (999,):
+            try:
+                parts=parse_idf_component_line(raw.lstrip())
+                a=[safe_float(v) for v in parts[1:4]];b=[safe_float(v) for v in parts[4:7]]
+                if code==300:
+                    offset=[v*IDF_UNITS_PER_OFFSET_METER for v in (a if not is_zero_point(a) else b)]
+                else:
+                    record.update(start=[v/100 for v in apply_coordinate_offset(a,offset)],
+                        end=[v/100 for v in apply_coordinate_offset(b,offset)],
+                        spec=normalize_idf_bore_spec(safe_float(parts[7]),bore_units),
+                        excluded=len(parts)>10 and str(parts[10]).strip() in NO_MATERIAL_FLAGS)
+            except (ValueError,IndexError):record['invalid_geometry']=True
+        records.append(record)
+        if code in (-20,999):in_geometry=False
+    equipment=[];pipelines=[];installation=[];warnings=[]
+    def scan(index,direction,allow_direct):
+        sequence=[];path=[];path_ports=[];boundary=None;exit_point=None
+        for cursor in range(index+direction,len(records) if direction==1 else -1,direction):
+            r=records[cursor];code=r['code']
+            if r['pipeline']!=records[index]['pipeline'] or code in (-6,-20,-30,-31,999):break
+            if code==300 or code in ignored:continue
+            if 'start' not in r:return None,'invalid_component_geometry'
+            entry=r['start'] if direction==1 else r['end']
+            out=r['end'] if direction==1 else r['start']
+            if code!=115:
+                if boundary is None:boundary=entry
+                if exit_point is not None and math.dist(exit_point,entry)>.02:
+                    return None,'component_chain_not_connected'
+                exit_point=out
+                path_ports.append(dict(source_line=r['source_line'],code=code,entry=entry,exit=out))
+            if code==120:
+                return dict(point=entry,interface_point=boundary,target_source_line=r['source_line'],
+                    path_source_lines=path+[r['source_line']],path_ports=path_ports,basis='idf_source_weld',spec=r['spec']),''
+            if allow_direct and not sequence and code in (100,35,36,55,126):
+                return dict(point=entry,interface_point=entry,target_source_line=r['source_line'],
+                    path_source_lines=[r['source_line']],path_ports=path_ports,basis='idf_direct_connection',spec=r['spec']),''
+            if code not in (110,115,105,65,130,90,93,95,96,75,76,132,133):break
+            if not (code==115 and sequence and sequence[-1]==115):sequence.append(code)
+            path.append(r['source_line'])
+            candidate=tuple(sequence[:-1]+[105]) if code==65 else tuple(sequence)
+            if code in (105,65):
+                if candidate in patterns:
+                    return dict(point=out,interface_point=boundary,target_source_line=r['source_line'],
+                        path_source_lines=path,path_ports=path_ports,basis='idf_flange_sequence',spec=r['spec']),''
+                break
+        return None,'sequence_not_confirmed'
+    for index,r in enumerate(records):
+        if r['code'] in (-30,-31):
+            reference=r.get('reference','')
+            if not reference:
+                warnings.append(dict(source_line=r['source_line'],reason='empty_connection_reference'));continue
+            if r['code']==-30:
+                pipelines.append(dict(pipeline=r['pipeline'],connected_pipeline=reference,
+                    reference=reference,source_line=r['source_line']));continue
+            after=next((v['code'] for v in records[index+1:] if v['code'] not in ignored),None)
+            directions=(1,) if after==300 else (-1,) if after in (-20,999) else (1,-1)
+            entry=dict(pipeline=r['pipeline'],source_line=r['source_line'],**reference_identity(reference),anchors=[])
+            for direction in directions:
+                anchor,reason=scan(index,direction,direction==-1 or directions==(1,))
+                if anchor:
+                    anchor['direction']=direction;entry['anchors'].append(anchor)
+                    installation.append(dict(pipeline=r['pipeline'],reference=reference,
+                        source_line=r['source_line'],kind='equipment_flange' if anchor['basis']=='idf_flange_sequence' else 'equipment_weld',**anchor))
+                else:warnings.append(dict(source_line=r['source_line'],reference=reference,direction=direction,reason=reason))
+            equipment.append(entry)
+        if r.get('excluded') and r['code'] in (105,55) and 'start' in r:
+            if r['code']==55:points=[r['start'],r['end']]
+            else:
+                next_code=next((v['code'] for v in records[index+1:] if v['code'] not in ignored),None)
+                points=[r['start'] if next_code in (110,115) else r['end']]
+            for p in points:installation.append(dict(pipeline=r['pipeline'],source_line=r['source_line'],point=p,
+                kind='excluded_flange' if r['code']==105 else 'excluded_reducer'))
+    return connection_summary(equipment,pipelines,installation,warnings,names)
+
+
 def parse_idf(path: Path) -> dict:
     text = read_text(path)
     lines = text.splitlines()
@@ -943,6 +1061,7 @@ def parse_idf(path: Path) -> dict:
         "components": normalize_components(components, drawing_split_markers),
         "drawingOptions": drawing_options,
         "drawingSplitMarkers": drawing_split_markers,
+        "connectionFacts": parse_connection_facts(lines),
     })
 
 
@@ -3286,6 +3405,12 @@ def merge_models(models: list[dict], project_name: str) -> dict:
         "projectName": project_name,
         "sourceType": "idf-directory",
         "pipelineCount": len(pipelines),
+        "connectionFacts": {
+            "coordinate_units":"mm",
+            **{name:[dict(row,unitName=m.get('unitName','')) for m in models
+                     for row in m.get('connectionFacts',{}).get(name,[])]
+               for name in ('equipment_connections','pipeline_connections','installation_points','pipeline_types','warnings','interfaces')},
+        },
         "pipelines": pipelines,
         "drawingOptionsByPipelineId": {
             (pipeline.get("pipelineId") or pipeline.get("fileName") or pipeline.get("pipelineName") or f"pipeline-{index + 1}"): pipeline.get("drawingOptions", {})
@@ -3635,7 +3760,7 @@ def split_multi_pipeline_idf(path: Path, output_root: Path) -> dict | None:
         return None
     last_999_index = find_last_terminal_999_index(lines)
     if last_999_index is None or last_999_index < pipeline_starts[-1]:
-        raise SystemExit(f"Multi-pipeline IDF missing terminal 999 after last -6: {path}")
+        raise ValueError(f"Multi-pipeline IDF missing terminal 999 after last -6: {path}")
 
     header = lines[:pipeline_starts[0]]
     footer = lines[last_999_index + 1:]
@@ -4306,11 +4431,26 @@ def write_unit_outputs(
     global_model = prepare_project_models(all_pipeline_models, project_name)
     write_derived_tables(global_model, weld_table_output, material_table_output)
 
+    return write_parsed_unit_outputs(parsed_units, global_model, output_dir, manifest_output,
+                                     project_name, manifest_source_type="idf-unit-directory")
+
+
+def write_parsed_unit_outputs(
+    parsed_units: list[dict],
+    global_model: dict | None,
+    output_dir: Path,
+    manifest_output: Path,
+    project_name: str,
+    *,
+    manifest_source_type: str,
+    model_source_type: str | None = None,
+) -> dict:
+    """Write the shared unit/pipeline layout after format-specific preparation."""
     clear_unit_output_dir(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
     manifest = {
         "projectName": project_name,
-        "sourceType": "idf-unit-directory",
+        "sourceType": manifest_source_type,
         "unitCount": len(parsed_units),
         "pipelineCount": sum(len(unit["models"]) for unit in parsed_units),
         "units": [],
@@ -4322,6 +4462,8 @@ def write_unit_outputs(
         pipeline_dir = unit_dir / "pipelines"
         unit_model = merge_models(unit["models"], f"{project_name} {unit_name}")
         unit_model["unitName"] = unit_name
+        if model_source_type is not None:
+            unit_model["sourceType"] = model_source_type
         sync_weld_fields_from_global_model(unit_model, global_model)
         unit_model_path = unit_dir / "unit.json"
         write_json(unit_model_path, unit_model)
@@ -4336,6 +4478,8 @@ def write_unit_outputs(
         }
         for index, model in enumerate(unit["models"], start=1):
             pipeline_file = pipeline_dir / f"{index:04d}-{safe_output_name(model.get('pipelineName') or model.get('fileName'))}.json"
+            if model_source_type is not None:
+                model["sourceType"] = model_source_type
             sync_weld_fields_from_global_model(model, global_model)
             write_json(pipeline_file, model)
             unit_entry["pipelines"].append({
@@ -4403,3 +4547,111 @@ def build_parser_options(args) -> ParserOptions:
 def set_current_parse_options(options: ParserOptions) -> None:
     global CURRENT_PARSE_OPTIONS
     CURRENT_PARSE_OPTIONS = options
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Parse IDF centerline data to viewer JSON.")
+    parser.add_argument("--input", help="Input .idf file path")
+    parser.add_argument("--input-dir", help="Input directory containing .idf files")
+    parser.add_argument("--output", help="Output JSON file path")
+    parser.add_argument("--project-name", default="IDF Batch Model", help="Project name for --input-dir output")
+    parser.add_argument("--weld-table-output", help="Output weld CSV path")
+    parser.add_argument("--material-table-output", help="Output material CSV path")
+    parser.add_argument("--unit-output-dir", help="Output directory for unit and pipeline JSON files")
+    parser.add_argument("--manifest-output", help="Output manifest JSON path for unit mode")
+    parser.add_argument("--no-derived-tables", action="store_true", help="Do not write weld/material CSV tables")
+    parser.add_argument("--skip-multi-pipeline-split", action="store_true", help="Skip multi-pipeline IDF split preprocessing")
+    parser.add_argument("--cs-split-length", type=positive_float, default=DEFAULT_PIPE_SPLIT_LENGTH_BY_RULE_M["CS"], help="Carbon steel pipe split length in meters")
+    parser.add_argument("--ss-split-length", type=positive_float, default=DEFAULT_PIPE_SPLIT_LENGTH_BY_RULE_M["SS"], help="Stainless steel pipe split length in meters")
+    parser.add_argument("--pipe-split-min-remainder", type=non_negative_float, default=DEFAULT_PIPE_SPLIT_MIN_REMAINDER_M, help="Minimum pipe split remainder length in meters")
+    parser.add_argument("--weld-prefix-bw", default="", help="Weld number prefix for butt welds")
+    parser.add_argument("--weld-prefix-sw", default="", help="Weld number prefix for socket welds")
+    parser.add_argument("--weld-prefix-scw", default="", help="Weld number prefix for screwed welds")
+    parser.add_argument("--weld-prefix-olet", default="", help="Weld number prefix for branch/olet welds")
+    parser.add_argument("--weld-prefix-seton", default="", help="Weld number prefix for set-on/opening welds")
+    parser.add_argument("--shop-weld-suffix", default="S", help="Configured suffix for shop welds; applied only when weldLocation is available")
+    parser.add_argument("--field-weld-suffix", default="F", help="Configured suffix for field welds; applied only when weldLocation is available")
+    parser.add_argument("--weld-type-number-mode", choices=[WELD_TYPE_NUMBER_MODE_ALL, WELD_TYPE_NUMBER_MODE_CONFIGURED, WELD_TYPE_NUMBER_MODE_NONE], default=WELD_TYPE_NUMBER_MODE_CONFIGURED, help="Whether weld numbers use per-type counters")
+    parser.add_argument("--pipe-split-number-mode", choices=[PIPE_SPLIT_NUMBER_MODE_PIPE_END, PIPE_SPLIT_NUMBER_MODE_SEQUENCE], default=PIPE_SPLIT_NUMBER_MODE_PIPE_END, help="Pipe split weld numbering mode")
+    args = parser.parse_args()
+    set_current_parse_options(build_parser_options(args))
+
+    output_path = Path(args.output) if args.output else None
+    weld_table_output = Path(args.weld_table_output) if args.weld_table_output else (
+        output_path.with_name(f"{output_path.stem}-weld-table.csv") if output_path else None
+    )
+    material_table_output = Path(args.material_table_output) if args.material_table_output else (
+        output_path.with_name(f"{output_path.stem}-material-table.csv") if output_path else None
+    )
+
+    if args.input_dir:
+        input_dir = Path(args.input_dir)
+        if not args.skip_multi_pipeline_split:
+            split_results = preprocess_multi_pipeline_idfs(input_dir)
+            if split_results:
+                print_split_preprocess_summary(split_results)
+                return
+        idf_files = find_idf_files(input_dir)
+        if not idf_files:
+            raise SystemExit(f"No .idf files found in {input_dir}")
+
+        if args.unit_output_dir:
+            unit_output_dir = Path(args.unit_output_dir)
+            manifest_output = Path(args.manifest_output) if args.manifest_output else unit_output_dir.with_name(
+                f"{unit_output_dir.name}-manifest.json"
+            )
+            manifest = write_unit_outputs(
+                input_dir,
+                unit_output_dir,
+                manifest_output,
+                args.project_name,
+                None if args.no_derived_tables else weld_table_output,
+                None if args.no_derived_tables else material_table_output,
+            )
+            print(
+                f"Wrote {manifest_output} with {manifest['unitCount']} units, "
+                f"{manifest['pipelineCount']} pipelines"
+            )
+            if output_path is None:
+                return
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        models = [
+            apply_model_unit_context(parse_idf(path), unit_name)
+            for unit_name, unit_files in group_idf_files_by_unit(input_dir)
+            for path in unit_files
+        ]
+        apply_global_pipe_material_rules(models)
+        model = merge_models(models, args.project_name)
+        assign_material_unique_codes(model)
+        output_path.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(
+            f"Wrote {output_path} with {len(model['pipelines'])} pipelines, "
+            f"{len(model['components'])} components"
+        )
+        if not args.no_derived_tables:
+            write_derived_tables(model, weld_table_output, material_table_output)
+        return
+
+    if not args.input:
+        raise SystemExit("--input or --input-dir is required")
+    if output_path is None:
+        raise SystemExit("--output is required when parsing a single IDF file")
+
+    input_path = Path(args.input)
+    if not args.skip_multi_pipeline_split:
+        split_results = preprocess_multi_pipeline_idfs(input_path)
+        if split_results:
+            print_split_preprocess_summary(split_results)
+            return
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    model = parse_idf(input_path)
+    assign_material_unique_codes(model)
+    output_path.write_text(json.dumps(model, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"Wrote {output_path} with {len(model['components'])} components")
+    if not args.no_derived_tables:
+        write_derived_tables(model, weld_table_output, material_table_output)
+
+
+if __name__ == "__main__":
+    main()

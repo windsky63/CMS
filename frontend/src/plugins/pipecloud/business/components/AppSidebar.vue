@@ -110,7 +110,7 @@ const activeMenu = computed(() => {
   if (route.path.startsWith('/accounts')) return '/accounts'
   if (route.name === 'spool-check' || route.path.startsWith('/pipecloud/spool-check')) return '/pipecloud/spool-check'
   if (route.path.startsWith('/pipecloud/files/export')) return '/pipecloud/files/export'
-  if (route.path.startsWith('/pipecloud/files/parser') || route.path.startsWith('/pipecloud/parser')) return '/pipecloud/files/parser'
+  if (route.path.startsWith('/pipecloud/files/parser')) return '/pipecloud/files/parser'
   if (route.name === 'prefab-factory' || route.path.startsWith('/pipecloud/factory')) return '/pipecloud/factory'
   if (route.name === 'prefab-home') return '/pipecloud/home'
   if (route.name === 'data-dashboard-page') return `/dashboard/${route.params.pageId}`

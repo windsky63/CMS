@@ -6,11 +6,43 @@ import {homeExtensions} from '../platform/plugins/registry'
 import { useRouter } from 'vue-router'
 import { selectedProjectId, setSelectedProjectId } from '../services/projectState'
 import { requestJson, postJson } from '../api/http'
+import { moveApplication } from '../platform/applicationOrder'
 
 defineProps({ management: Boolean })
 const { apps, account, loading, reload, create, edit } = inject('erpApps')
 const router = useRouter()
 const search = ref('')
+const ordering = ref(false), draggedId = ref(null), sortError = ref('')
+let dragOrder = []
+function startOrder(event, app) {
+  draggedId.value = app.id
+  dragOrder = apps.value.map(item => item.id)
+  event.dataTransfer.effectAllowed = 'move'
+  event.dataTransfer.setData('text/plain', String(app.id))
+}
+async function saveOrder(sourceId, targetId, previous = apps.value.map(item => item.id)) {
+  if (ordering.value || sourceId === targetId || search.value.trim() || !account.value.admin) return
+  const snapshot = [...apps.value]
+  const next = moveApplication(apps.value, sourceId, targetId)
+  ordering.value = true; sortError.value = ''; draggedId.value = null
+  apps.value = next
+  try {
+    const data = await postJson('/projects/order/', { order: next.map(item => item.id), previous_order: previous })
+    apps.value = data.rows
+  } catch (cause) {
+    apps.value = snapshot
+    sortError.value = cause.message
+    try { await reload() } catch { /* Keep the last confirmed order when offline. */ }
+  } finally { ordering.value = false }
+}
+function dropOrder(app) {
+  if (draggedId.value != null) saveOrder(draggedId.value, app.id, dragOrder)
+}
+function stepOrder(app, offset) {
+  const index = apps.value.findIndex(item => item.id === app.id)
+  const target = apps.value[index + offset]
+  if (target) saveOrder(app.id, target.id)
+}
 const entrySearch = ref('')
 const favoritesOpen = ref(false)
 const shortcutsOpen = ref(false)
@@ -66,6 +98,7 @@ function open(app, path = '/tables') {
 <template>
   <div class="home-page">
     <v-alert v-if="notice" type="info" variant="tonal" closable class="mb-4" @click:close="notice=''">{{notice}}</v-alert>
+    <v-alert v-if="sortError" type="error" variant="tonal" closable class="mb-4" @click:close="sortError=''">{{sortError}}</v-alert>
     <section class="home-card applications">
       <div class="card-heading">
         <h1>{{ management ? '应用管理' : '全部应用' }}</h1>
@@ -76,8 +109,10 @@ function open(app, path = '/tables') {
         </div>
       </div>
       <v-progress-linear v-if="loading" indeterminate color="primary" />
+      <p v-if="management && account.admin" class="management-note">{{ ordering ? '正在保存应用顺序…' : search.trim() ? '清空搜索后可拖动调整应用顺序。' : '拖动排序手柄调整应用顺序，自动保存；也可聚焦手柄后按方向键调整。' }}</p>
       <div v-if="filtered.length" class="application-grid">
-        <div v-for="app in filtered" :key="app.id" class="application-entry">
+        <div v-for="app in filtered" :key="app.id" class="application-entry" :class="{ 'is-dragging': draggedId === app.id }" :data-application-id="app.id" @dragover.prevent @drop.prevent="dropOrder(app)">
+        <button v-if="management && account.admin" class="application-drag-handle" :draggable="!ordering && !search.trim()" :disabled="ordering || !!search.trim()" :aria-label="`拖动应用 ${app.project_name}`" @dragstart="startOrder($event, app)" @dragend="draggedId = null" @keydown.up.prevent="stepOrder(app,-1)" @keydown.left.prevent="stepOrder(app,-1)" @keydown.down.prevent="stepOrder(app,1)" @keydown.right.prevent="stepOrder(app,1)"><v-icon icon="mdi-drag" size="20" /></button>
         <button class="application-tile" @click="open(app)">
           <span class="application-icon" :style="{backgroundColor:applicationBackground(app)}"><MenuIcon :name="app.icon||'document'"/></span>
           <span class="application-name">{{ app.project_name }}</span>
@@ -145,7 +180,7 @@ h1,h2 { font-size:18px; font-weight:700; margin:0; }
 .application-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(116px,1fr)); gap:24px 18px; padding:30px 0 8px; max-height:290px; overflow:auto; }
 .application-tile { display:flex; flex-direction:column; align-items:center; gap:12px; padding:12px 8px; border-radius:10px; cursor:pointer; color:var(--text); min-width:0; }
 .application-tile:hover { background:var(--panel-soft); }
-.application-entry { min-width:0; display:flex; flex-direction:column; align-items:stretch; }
+.application-entry { min-width:0; display:flex; flex-direction:column; align-items:stretch; position:relative; }.application-entry.is-dragging{opacity:.45}.application-drag-handle{align-self:center;cursor:grab;color:var(--muted);border-radius:4px;padding:2px 8px}.application-drag-handle:active{cursor:grabbing}.application-drag-handle:disabled{opacity:.4;cursor:default}.application-drag-handle:focus-visible{outline:2px solid var(--primary)}
 .application-edit { align-self:center; }
 .application-tile:focus-visible,.quick-links button:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
 .application-icon { width:58px; height:58px; border-radius:16px; display:grid; place-items:center; color:white; }

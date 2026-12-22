@@ -76,7 +76,7 @@ class InitializationImportTests(TransactionTestCase):
 
     def test_api_rejects_second_confirmation_without_modifying_rows(self):
         self.client.force_login(self.user)
-        prefix = '/api/pipecloud/pipecloud/legacy/'
+        prefix = '/api/pipecloud/pipecloud/business/'
         response = self.client.post(f'{prefix}uploads/initialization-upload/?project_id={self.project.pk}', {'files': self.file()})
         self.assertEqual(response.status_code, 200, response.content)
         body = {'artifactId': response.json()['results'][0]['artifactId']}

@@ -11,7 +11,7 @@ from . import services
 
 class ApplicationScopeTests(TestCase):
     root = '/api/pipecloud/'
-    legacy = root + 'pipecloud/legacy/'
+    business = root + 'pipecloud/business/'
 
     def setUp(self):
         self.admin = get_user_model().objects.create_superuser('app_owner', '', 'test-password-582734')
@@ -28,7 +28,7 @@ class ApplicationScopeTests(TestCase):
         UserProjectRole.objects.create(user=self.user, project=app, role=role)
 
     def test_plain_application_is_not_a_business_workspace_even_for_admin(self):
-        for url in (self.root + 'pipecloud/', self.legacy + 'summary/'):
+        for url in (self.root + 'pipecloud/', self.business + 'summary/'):
             with self.subTest(url=url):
                 self.assertEqual(self.client.get(url, {'project_id': self.plain.pk}).status_code, 403)
         with self.assertRaises(PermissionDenied):
@@ -41,7 +41,7 @@ class ApplicationScopeTests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.default.refresh_from_db()
         self.assertEqual(self.default.project_name, '默认')
-        result = self.client.post(self.legacy + 'material-locking/release/', {}, content_type='application/json')
+        result = self.client.post(self.business + 'material-locking/release/', {}, content_type='application/json')
         self.assertEqual(result.status_code, 400)
         result = self.client.post(self.root + 'platform/jobs/?project_id=' + str(self.plain.pk),
                                   {'kind': 'pipecloud.initialize', 'payload': {}}, content_type='application/json')
@@ -51,7 +51,7 @@ class ApplicationScopeTests(TestCase):
         for path in ('projects/', 'projects/1/', 'business/jobs/1/', 'initialization/cancel/', 'run/material-locking/',
                      'file-parser/jobs/1/', 'file-parser/jobs/latest-result/', 'uploads/file-parser-parse/'):
             with self.subTest(path=path):
-                self.assertEqual(self.client.get(self.legacy + path, {'project_id': self.default.pk}).status_code, 404)
+                self.assertEqual(self.client.get(self.business + path, {'project_id': self.default.pk}).status_code, 404)
 
     def test_catalog_checks_all_permissions_on_each_application(self):
         self.grant(self.default, '查看业务', 'project.view', 'pipecloud.view', 'form.view')

@@ -1,0 +1,33 @@
+{
+  "source": "预制深度算法/循环重构运行/source_parsers",
+  "files": [
+    {
+      "path": "connections.py",
+      "sha256": "49247df5c937d9edaa0e39c841baa3e8d1b14137638b3b25ba549db5b58fdd14"
+    },
+    {
+      "path": "idf.py",
+      "sha256": "ab28182a9d2df5bdd5ddf42f7d42238329e95d627b3cb7c7b0738a722af06f6a"
+    },
+    {
+      "path": "paths.py",
+      "sha256": "abfb967b7b677d3d26fd0e8d3bae5a415a1092c4494e62913ebb1ce790439a7b"
+    },
+    {
+      "path": "pcf.py",
+      "sha256": "f206c480c93f19bf7da9adb090ea7c2fb32f479fbfe48d30f8e40aea9f5f17d5"
+    },
+    {
+      "path": "provenance.json",
+      "sha256": "25b2bf9a8e8c0e6dc4d834fe354254972273ab551238f56655066ec902960d7e"
+    },
+    {
+      "path": "__init__.py",
+      "sha256": "543cc9866a3ca655c42df3b4d236b4764cf64487e2a2fc521cf4d17a52e5b8de"
+    }
+  ],
+  "changes": [
+    "pcf.py: retain parsed MATERIALS attributes as source audit facts",
+    "idf.py: malformed multi-pipeline input raises ValueError instead of terminating the host process"
+  ]
+}

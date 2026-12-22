@@ -63,7 +63,13 @@ class ApplicationFeatureTests(TestCase):
 
     def test_application_catalog_does_not_create_default_pipecloud_application(self):
         self.assertEqual(self.client.get('/api/pipecloud/projects/').status_code, 200)
-        self.assertEqual(Project.objects.count(), 2)
+        from .models import PluginApplication
+        self.assertFalse(PluginApplication.objects.filter(plugin_id='pipecloud').exists())
+        self.assertEqual(
+            set(Project.objects.exclude(pk__in=[self.project.pk, self.other.pk])
+                .values_list('plugin_application__plugin_id', flat=True)),
+            {plugin.id for plugin in installed() if plugin.default_application},
+        )
         self.initialize.assert_not_called()
 
     def test_member_requires_all_configuration_permissions(self):
@@ -85,7 +91,7 @@ class ApplicationFeatureTests(TestCase):
                 item = next(item for item in catalog if item['id'] == self.project.pk)
                 self.assertEqual(item['enabled_plugins'], [])
                 self.assertEqual(self.client.get(f'/api/pipecloud/projects/{self.project.pk}/application/').status_code, 200)
-                self.assertIn(self.client.get('/api/pipecloud/pipecloud/legacy/summary/', {'project_id': self.project.pk}).status_code, (403, 404))
+                self.assertIn(self.client.get('/api/pipecloud/pipecloud/business/summary/', {'project_id': self.project.pk}).status_code, (403, 404))
             finally:
                 installed.cache_clear()
 

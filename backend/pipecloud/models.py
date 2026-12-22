@@ -64,6 +64,7 @@ class AssistantConversationHistory(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
 class Project(models.Model):
+    sort_order = models.PositiveIntegerField('显示顺序', default=0, db_index=True)
     icon = models.CharField(max_length=32, default='document')
     icon_background = models.CharField(max_length=7, blank=True, default='', validators=[RegexValidator(r'^#[0-9A-Fa-f]{6}$', '请选择有效的 RGB 颜色')])
     project_name = models.CharField('项目名称', max_length=255)
@@ -72,7 +73,7 @@ class Project(models.Model):
     updated_at = models.DateTimeField('更新时间', auto_now=True)
 
     class Meta:
-        ordering = ['id']
+        ordering = ['sort_order', 'id']
         verbose_name = '项目'
         verbose_name_plural = '项目'
         constraints = [

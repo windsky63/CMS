@@ -110,6 +110,26 @@ def listing(ctx, page=1, table_id=None, deleted=False):
             'max_size': settings.ERP_MAX_FILE_SIZE, 'extensions': sorted(settings.ERP_FILE_EXTENSIONS)}
 
 
+def readable_listing(ctx, *, extensions=(), search='', page=1):
+    """Owned application files, including readable form attachments, without grants."""
+    require_permission(ctx.user, ctx.project, 'project.view')
+    from .form_access import accessible
+    tables = accessible(ctx.project, ctx.user).filter(project=ctx.project)
+    rows = StoredFile.objects.filter(project=ctx.project, deleted_at__isnull=True).filter(
+        Q(table__isnull=True) | Q(table__in=tables),
+    ).select_related('table').order_by('-id')
+    if extensions:
+        formats = Q(pk__in=[])
+        for extension in extensions:
+            formats |= Q(name__iendswith='.' + extension.lstrip('.'))
+        rows = rows.filter(formats)
+    if search:
+        rows = rows.filter(name__icontains=str(search)[:120])
+    page = max(1, int(page))
+    return {'files': [{**payload(item), 'table_name': item.table.name if item.table_id else None}
+                      for item in rows[(page - 1) * 50:page * 50]], 'total': rows.count(), 'page': page}
+
+
 def validate_upload(content):
     if content is None:
         raise ValidationError('请选择文件')

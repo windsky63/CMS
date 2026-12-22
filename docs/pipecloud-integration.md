@@ -1,6 +1,6 @@
 # PipeCloud 插件接入
 
-PipeCloud 2.2.0 是普通应用可以按需启用的功能，不是应用类型。前后端代码位于各自的 plugins/pipecloud/；原模型、表名和历史迁移保持归属，业务读写通过 CMS 表单服务完成。
+PipeCloud 3.0.0 是普通应用可以按需启用的功能，不是应用类型。前后端代码位于各自的 plugins/pipecloud/；原模型、表名和历史迁移保持归属，业务读写通过 CMS 表单服务完成。
 
 ## 应用与表单
 
@@ -22,15 +22,17 @@ pipecloud.plan 复用原计算规则生成预览，凭据关联应用、操作�
 
 ## 解析、模型与导出
 
-pipecloud.parse 每批接受同格式 IDF/PCF，最多 100 个、合计 256 MiB。复用原 spool_analysis 规则，来源摘要见 parsers/SOURCE.json，移除原命令行和 ORM 写入入口。
+解析上传和预览统一使用 `pcf_idf` 1.0.0 的接口及 `pcf_idf.parse` 任务，解析实现采用预制深度算法目录版本，来源摘要见 `backend/plugins/pcf_idf/SOURCE.json`。旧解析器、旧 PCF 上端/下端材料表适配和 `pipecloud.parse` 任务已删除。参见 [接入说明](prefab-depth.md)。
 
-设计解析与一次性初始化 Excel 导入独立。IDF 生成材料、焊口和空间模型，PCF 生成上端、下端材料数据。预览后明确确认，不写初始化焊口库。解析凭据有效期 24 小时；确认检查应用、权限、结构和绑定，重复确认不重复入库。
+设计解析与一次性初始化 Excel 导入独立。IDF、PCF 均生成材料、焊口及空间模型；核对后调用 `POST pipecloud/models/publish/`，以 `job_id` 发布已完成的共享解析任务。发布检查应用、操作权限、任务所有权及输入文件版本，事务写入模型索引，重复发布幂等，不写初始化焊口库。
 
 几何内容存文件中心，表单保存模型、元件和焊口索引及文件指针。管线和元件分页查询，前端分批装载；没有模型或坐标时说明原因。工厂查询使用今日正式焊接主单。废弃暂存文件可按回收站规则清理，凭据及审计保留，正式归档由记录引用保护。
 
 pipecloud.export 仅接受当前应用已绑定角色标识，不接收本机路径。后台授权分页读取，以 Excel 打包 ZIP；文本不会作为公式执行。下载重新检查任务、表单和文件权限。原始设计文件与解析归档仍在文件中心，导出不改业务数据。
 
 ## 升级与验证
+
+3.0.0 删除 `/api/pipecloud/pipecloud/legacy/` 全部旧路径，不提供别名或重定向。仍在使用的施工、初始化、到货、计划及导出操作迁到 `/api/pipecloud/pipecloud/business/`，前端调用已同步更新。旧 `uploads/design/`、`file-parser/design-preview/`、`file-parser/design-confirm/` 不迁入新业务路径；分别使用共享解析上传/预览和新的模型发布操作。升级前完成或取消旧 `pipecloud.parse` 待执行任务，旧解析确认凭据不再接收；已发布模型和历史表数据保留。
 
 步骤见 [PipeCloud 业务升级](pipecloud-business-upgrade.md)。本轮不自动转换开发库，不自动导入旧工程数据库；新迁移及转换须在独立 MySQL 测试库验证。
 

@@ -1,14 +1,15 @@
 from django.urls import path, re_path
-from .views import workspace
-from .legacy import legacy
+from .views import workspace, publish_model
+from .business_views import operations
 from .field_upgrade import endpoint as field_upgrade
 
 urlpatterns = [
     path('pipecloud/field-upgrade/', field_upgrade),
+    path('pipecloud/models/publish/', publish_model),
     re_path(
-        r'^pipecloud/legacy/(?P<path>file-parser/(?:confirm|preview|design-preview|design-confirm)/|uploads/(?:initialization-upload|arrival-order|design)/'
+        r'^pipecloud/business/(?P<path>file-parser/(?:confirm|preview)/|uploads/(?:initialization-upload|arrival-order)/'
         r'|(?:summary|libraries|initialization/stats|cutting|anti-corrosion|welding|material-locking|arrival|files|schedule|plans|spools|factory)/.*)$',
-        legacy,
+        operations,
     ),
     path('pipecloud/', workspace),
     path('pipecloud/<str:role>/', workspace),

@@ -4,7 +4,7 @@ import { postJson, requestJson } from '../../api/http'
 const props = defineProps({ projectId: { type: Number, required: true } })
 const state = ref(null), error = ref(''), busy = ref(false)
 let generation = 0
-const endpoint = () => `/pipecloud/legacy/schedule/maintenance/?project_id=${props.projectId}`
+const endpoint = () => `/pipecloud/business/schedule/maintenance/?project_id=${props.projectId}`
 watch(() => props.projectId, async () => {
   const current = ++generation
   state.value = null; error.value = ''

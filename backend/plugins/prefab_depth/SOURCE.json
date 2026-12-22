@@ -1,0 +1,94 @@
+{
+  "source": "预制深度算法/循环重构运行",
+  "files": [
+    {
+      "path": "prefab_engine/domain.py",
+      "sha256": "d28e9042d0efc75f1164d42adb55f739a90f5927413c8585f9ab5c7dbbf8cad1"
+    },
+    {
+      "path": "prefab_engine/equipment_paths.py",
+      "sha256": "1c9b573351262ecaf082ed0d27117f2a3ddc9a50a9dd54dc9c39aa4a5c7a2f65"
+    },
+    {
+      "path": "prefab_engine/equipment_path_branches.py",
+      "sha256": "de75abd816b11fb6aaabc7c4a8cbfd0891843eccf9e4c81c7f05442e90dd1c18"
+    },
+    {
+      "path": "prefab_engine/equipment_ports.py",
+      "sha256": "6600d04cc281a6ac3348b525680254839c4c18eaa316a0551adb57b39ca1bdd0"
+    },
+    {
+      "path": "prefab_engine/external_weld_table.py",
+      "sha256": "bb1611c79a0b7c5ca4014ab18efc070def7cf4e5e7ac3b6a920fff925c1fdf11"
+    },
+    {
+      "path": "prefab_engine/io.py",
+      "sha256": "dc395af6162a6022b17301b5ac9de70b694563608b957e1adeab028e51ac552d"
+    },
+    {
+      "path": "prefab_engine/materials.py",
+      "sha256": "9246e36b55fd71f255ae579d38b235fc6192762c0c641b3438ccf7f1d26735dc"
+    },
+    {
+      "path": "prefab_engine/output_labels.py",
+      "sha256": "e0400a1a4b5b246329f4119dea58256205ced0af82ff481aec896d8d9f179fbd"
+    },
+    {
+      "path": "prefab_engine/planning.py",
+      "sha256": "fb27a64cdc4437c8f2818855b8b44ecf8f9e71b7b39768bd6cd3b1709997c135"
+    },
+    {
+      "path": "prefab_engine/policy.py",
+      "sha256": "e788070a18c138bf8e5deda2f4c6d09c0baf7a1a1deefda1c3a7afcb3eed2682"
+    },
+    {
+      "path": "prefab_engine/rules.py",
+      "sha256": "028f02141cb9c9403f4d6ecb7d4fe09419f3676ce601adfe417b8d029359c77d"
+    },
+    {
+      "path": "prefab_engine/solver.py",
+      "sha256": "5d829ec582fa4cd30d245b49569c6e4689817308025109b166338995ac8237e3"
+    },
+    {
+      "path": "prefab_engine/source_dimensions.py",
+      "sha256": "7a6f9ed73ee913e2fac1a736efe3cca8a2c26733026012a2db3401cc0a8b7da9"
+    },
+    {
+      "path": "prefab_engine/source_input.py",
+      "sha256": "54a2661bb3480ee5b96e0a3cb2c4b76003451a8f5a4398cf308dcc3fc8652a80"
+    },
+    {
+      "path": "prefab_engine/source_run.py",
+      "sha256": "c53996503b35fc12820335b085adda68a22bfc7fd6bdbd59b55753e38085c2d8"
+    },
+    {
+      "path": "prefab_engine/source_types.py",
+      "sha256": "0130e4f5868893fd8b0ec28d35581369d79fa8c38ccac263c20bd74b11f927fe"
+    },
+    {
+      "path": "prefab_engine/tee_ports.py",
+      "sha256": "4c13c856e8f18dff79e03176f47ee3fe8b375bec6477a9afa57f85c9398516af"
+    },
+    {
+      "path": "prefab_engine/topology.py",
+      "sha256": "af58ff975c3bbd5c1791a2fcf3921f34e7b4ef48e3f51a1ba426430defe11d01"
+    },
+    {
+      "path": "prefab_engine/validation.py",
+      "sha256": "4f89b87d5e7215a69d796ea865a1ca60f3feedd0dec0ef4ffb31e9b035aee56a"
+    },
+    {
+      "path": "prefab_engine/valve_direction.py",
+      "sha256": "6d936b7ea51089c010d453c1691a39ec4f4e64993365f644b064e33aceb4722d"
+    },
+    {
+      "path": "prefab_engine/__init__.py",
+      "sha256": "9d15cab3112909a8173f7f478486b110d8e424f4a0b9064592dca7818bd2c273"
+    }
+  ],
+  "changes": [
+    "namespace imports",
+    "public parser API and isolated option sessions",
+    "ERP code snapshot layout"
+  ]
+}

@@ -1,7 +1,7 @@
 from platform_core.registry import Plugin
 
 plugin = Plugin(
-    id='pipecloud', version='2.2.1', requires=('listing',),
+    id='pipecloud', version='3.0.0', requires=('listing', 'pcf_idf'),
     application_extension={'name': 'PipeCloud', 'entry': '/pipecloud', 'permission': 'pipecloud.configure'},
     application_permissions=('pipecloud.view', 'form.view'),
     application_initializer='plugins.pipecloud.bootstrap.initialize',
@@ -14,8 +14,6 @@ plugin = Plugin(
         'authorize': 'plugins.pipecloud.preschedule_jobs.authorize', 'title': 'PipeCloud 业务预排产', 'timeout': 3600, 'attempts': 1},
         'pipecloud.plan': {'handler': 'plugins.pipecloud.plan_jobs.execute',
         'authorize': 'plugins.pipecloud.plan_jobs.authorize', 'title': 'PipeCloud 生成待确认计划', 'timeout': 3600, 'attempts': 1},
-        'pipecloud.parse': {'handler': 'plugins.pipecloud.parsing.execute',
-        'authorize': 'plugins.pipecloud.parsing.authorize', 'title': 'PipeCloud 解析设计文件', 'timeout': 3600, 'attempts': 1},
         'pipecloud.rollover': {'handler': 'plugins.pipecloud.plan_rollover.execute',
         'authorize': 'plugins.pipecloud.plan_rollover.authorize', 'title': 'PipeCloud 未完成计划滚动', 'timeout': 3600, 'attempts': 1},
         'pipecloud.export': {'handler': 'plugins.pipecloud.exports.execute',
@@ -24,7 +22,7 @@ plugin = Plugin(
         'authorize': 'plugins.pipecloud.maintenance.authorize', 'title': 'PipeCloud 每日完成同步与计划滚动', 'timeout': 3600, 'attempts': 1}},
     record_hooks=('plugins.pipecloud.record_validation.validate',),
     private_forms='plugins.pipecloud.record_validation.private_forms',
-    dependency_versions={'listing': '>=1.0.0,<2.0.2'},
+    dependency_versions={'listing': '>=1.0.0,<2.0.2', 'pcf_idf': '>=1.0.0,<2.0.0'},
     description='管道施工业务：绑定或创建 CMS 业务表单，统一管理焊口、材料、到货与排产数据。',
     permissions={'pipecloud.view': ('管道施工', '查看业务工作台'),
                  'pipecloud.configure': ('管道施工', '配置业务表单绑定'),

@@ -19,6 +19,7 @@ urlpatterns = [
     path('business-tables/<int:table_id>/rows/<int:row_id>/', business_table_views.row_detail, name='pipecloud-business-table-row'),
     path('business-tables/<int:table_id>/rows/<int:row_id>/links/', business_table_views.linked_records, name='pipecloud-business-table-links'),
     path('projects/', core.spaces),
+    path('projects/order/', core.order_spaces),
     path('projects/<int:project_id>/', core.space),
     path('projects/<int:project_id>/deletion/', core.deletion_preview),
 ]

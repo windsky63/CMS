@@ -214,7 +214,7 @@ const assert=require('node:assert/strict');
   await page.goto(`${ui}/pipecloud/libraries/weld-library`);const toolbar=page.locator('.business-toolbar');await toolbar.getByRole('heading',{name:'库管理',exact:true}).waitFor();
   await toolbar.getByRole('link',{name:'表单搭建',exact:true}).waitFor();await toolbar.getByRole('button',{name:'撤回',exact:true}).waitFor();await toolbar.getByRole('button',{name:'同步数据库',exact:true}).waitFor();await toolbar.getByRole('button',{name:'刷新',exact:true}).waitFor();
   assert.equal(await toolbar.getByRole('button',{name:'撤回',exact:true}).isDisabled(),true);assert.equal(await toolbar.getByRole('button',{name:'同步数据库',exact:true}).isDisabled(),true);
-  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/legacy/libraries/')&&response.request().method()==='GET');await toolbar.getByRole('button',{name:'刷新',exact:true}).click();assert.equal((await refreshed).status(),200);
+  const refreshed=page.waitForResponse(response=>new URL(response.url()).pathname.endsWith('/business/libraries/')&&response.request().method()==='GET');await toolbar.getByRole('button',{name:'刷新',exact:true}).click();assert.equal((await refreshed).status(),200);
   assert.equal(await page.locator('.business-content .page-header').count(),0);
   await page.waitForFunction(()=>!document.querySelector('.business-page-actions .v-btn--loading'));
   await capture('library-header');
