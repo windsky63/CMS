@@ -8,6 +8,11 @@ import shutil
 import subprocess
 import sys
 
+if __package__:
+    from . import run_dev
+else:
+    import run_dev
+
 
 ROOT = Path(__file__).resolve().parent.parent
 FRONTEND = ROOT / 'frontend'
@@ -78,6 +83,8 @@ def prepare(check_only=False):
     if installed_fingerprint != fingerprint or not dependencies_ok:
         if check_only:
             raise RuntimeError('Frontend dependencies need synchronization. Run start-dev.cmd --setup.')
+        if sys.platform == 'win32':
+            run_dev.stop_frontend_for_install()
         print('[SETUP] Installing frontend dependencies from package-lock.json...', flush=True)
         run([npm, 'ci'], cwd=FRONTEND)
         run([npm, 'ls', '--depth=0'], cwd=FRONTEND, quiet=True)

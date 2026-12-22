@@ -46,12 +46,35 @@ def services():
     ]
 
 
+def is_project_frontend(item):
+    command = normalized(item.get('CommandLine'))
+    prefix = re.escape(normalized(ROOT / 'frontend/node_modules'))
+    return bool(re.search(prefix + r'/(?:[^"\r\n]*/)?vite/bin/vite\.js(?:["\s]|$)', command))
+
+
+def stop_frontend_for_install():
+    # Windows keeps loaded native Node modules locked until Vite exits.
+    targets = [item for item in process_inventory() if is_project_frontend(item)]
+    for previous in targets:
+        current = next((item for item in process_inventory()
+                        if item['ProcessId'] == previous['ProcessId']), None)
+        if current is None:
+            continue
+        if not is_project_frontend(current) or current['CommandLine'] != previous['CommandLine']:
+            raise RuntimeError('Frontend process changed during dependency setup. Retry startup.')
+        print(f'[SETUP] Stopping project Vite PID {current["ProcessId"]} to release native dependencies; '
+              'normal startup will restart it.', flush=True)
+        subprocess.run(['taskkill.exe', '/PID', str(current['ProcessId']), '/T', '/F'], check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+
 def existing(name, inventory):
     matches = []
     for item in inventory:
         command = normalized(item['CommandLine'])
         if name == 'frontend':
-            belongs = normalized(ROOT / 'frontend/node_modules') in command and '/vite/' in command and 'vite.js' in command
+            belongs = is_project_frontend(item)
             if belongs:
                 port = re.search(r'--port(?:=|\s+)(\d+)', command)
                 if port and port[1] != '5174':
