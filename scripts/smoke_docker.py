@@ -54,7 +54,10 @@ def main():
         return
     suffix = uuid.uuid4().hex[:8]
     source = request(api + 'projects/', {'name': 'Docker source ' + suffix}, expected=201)['id']
-    target = request(api + 'projects/', {'name': 'Docker calculation ' + suffix, 'plugin_id': 'prefab_depth'}, expected=201)['id']
+    targets = [item for item in request(api + 'projects/')['rows'] if item.get('plugin_id') == 'prefab_depth']
+    if len(targets) != 1:
+        raise RuntimeError('Expected the initialized singleton prefab_depth application')
+    target = targets[0]['id']
     text = 'UNITS-BORE MM\nUNITS-CO-ORDS MM\nPIPELINE-REFERENCE L\n'
     for kind, start, end, identity, skey in [('PIPE', 1000, 2000, 'P', 'PIPE'), ('FLANGE', 2000, 2100, 'F', 'FLWN'), ('WELD', 2000, 2000, 'W', 'WS')]:
         text += f'{kind}\n    COMPONENT-IDENTIFIER {identity}\n    UCI {identity}\n    END-POINT {start} 0 0 100 BW\n    END-POINT {end} 0 0 100 BW\n    SKEY {skey}\n    ITEM-CODE C-{identity}\n    ITEM-DESCRIPTION {kind}\n'
