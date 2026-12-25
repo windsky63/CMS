@@ -51,11 +51,11 @@ def validate_nodes(p,nodes,starter=None,table=None,publisher=None,_depth=0,_budg
             if assignee['type']=='department_manager':
                 code=assignee.get('department_code')
                 if not isinstance(code,str):raise ValidationError('请选择部门')
-                department=Department.objects.filter(project=p,code=code).first()
+                department=Department.objects.filter(code=code).first()
                 if not department:raise ValidationError('审批部门不存在')
                 assignee={**assignee,'department_code':department.code}
             elif starter:
-                person=ApplicationPerson.objects.select_related('department').filter(project=p,user=starter).first()
+                person=ApplicationPerson.objects.select_related('department').filter(user=starter).first()
                 department=person.department if person else None
                 if not department:raise ValidationError('发起人尚未分配部门')
             if department:

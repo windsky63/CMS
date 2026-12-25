@@ -31,15 +31,15 @@ watch(ready, active => {
 </script>
 <template>
   <div class="pipecloud-shell">
-    <v-alert v-if="error" type="error" variant="tonal" class="ma-4">{{error}}</v-alert>
-    <v-card v-else-if="smAndDown" class="ma-4 pa-6" elevation="0"><h1 class="text-h6 mb-3">请使用电脑访问 PipeCloud</h1><p class="mb-4">PipeCloud 手机端暂未开放，请在桌面浏览器中使用业务功能。</p><v-btn to="/home" color="primary" variant="tonal">返回 CMS 首页</v-btn></v-card>
+    <v-alert v-if="error" type="error" variant="tonal" class="ma-4">{{$label(error)}}</v-alert>
+    <v-card v-else-if="smAndDown" class="ma-4 pa-6" elevation="0"><h1 class="text-h6 mb-3">{{ $label("请使用电脑访问 PipeCloud") }}</h1><p class="mb-4">{{ $label("PipeCloud 手机端暂未开放，请在桌面浏览器中使用业务功能。") }}</p><v-btn to="/home" color="primary" variant="tonal">{{ $label("返回 CMS 首页") }}</v-btn></v-card>
     <v-progress-linear v-else-if="!ready || !app" indeterminate color="primary"/>
     <v-layout v-else :key="app.id" class="business-layout">
       <AppSidebar absolute :model-value="navigation" :mobile="smAndDown" :mobile-header-visible="true" @update:model-value="navigation=$event"/>
       <v-main class="business-main">
-        <header class="business-toolbar" aria-label="PipeCloud 页面工具栏"><v-btn v-if="smAndDown" icon="mdi-menu" variant="text" aria-label="打开业务导航" @click="navigation=!navigation"/><div id="pipecloud-header-title" class="business-title"><h1 v-if="!headerOwner">{{fallbackTitle}}（{{app.name}}）</h1></div><div id="pipecloud-header-actions" class="business-page-actions"/><div class="business-common-actions"><Tutorials plugin-id="pipecloud"/><v-btn :to="`/apps/${selectedProjectId}`" variant="text" size="small">CMS 表单</v-btn></div></header>
-        <div class="business-content"><v-alert v-if="!summary.configured" type="info" variant="tonal" class="mb-3">当前应用尚未完成表单初始化，请联系管理员到应用设计中检查业务表单绑定。</v-alert><v-alert v-if="errorMessage" type="error" variant="tonal" closable class="mb-3" @click:close="errorMessage=''">{{errorMessage}}</v-alert><router-view/></div>
-        <v-expansion-panels v-if="lastRun" class="business-log"><v-expansion-panel title="最近运行记录"><v-expansion-panel-text><pre>{{lastRun.stdout||lastRun.stderr}}</pre></v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
+        <header class="business-toolbar" :aria-label="$label(&quot;PipeCloud 页面工具栏&quot;)"><v-btn v-if="smAndDown" icon="mdi-menu" variant="text" :aria-label="$label(&quot;打开业务导航&quot;)" @click="navigation=!navigation"/><div id="pipecloud-header-title" class="business-title"><h1 v-if="!headerOwner">{{fallbackTitle}}（{{app.name}}）</h1></div><div id="pipecloud-header-actions" class="business-page-actions"/><div class="business-common-actions"><Tutorials plugin-id="pipecloud"/><v-btn :to="`/apps/${selectedProjectId}`" variant="text" size="small">{{ $label("CMS 表单") }}</v-btn></div></header>
+        <div class="business-content"><v-alert v-if="!summary.configured" type="info" variant="tonal" class="mb-3">{{ $label("当前应用尚未完成表单初始化，请联系管理员到应用设计中检查业务表单绑定。") }}</v-alert><v-alert v-if="errorMessage" type="error" variant="tonal" closable class="mb-3" @click:close="errorMessage=''">{{errorMessage}}</v-alert><router-view/></div>
+        <v-expansion-panels v-if="lastRun" :data-tour="lastRun.ok ? 'workflow-success' : undefined" class="business-log"><v-expansion-panel :title="$label(&quot;最近运行记录&quot;)"><v-expansion-panel-text><pre>{{lastRun.stdout||lastRun.stderr}}</pre></v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
       </v-main>
     </v-layout>
   </div>

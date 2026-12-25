@@ -19,7 +19,7 @@ def owned(ctx,table_id):
 
 
 def payload(plan):
-    return {'id':plan.pk,'status':plan.status,'error':plan.error,'before':plan.before,'fields':plan.target_fields,'defaults':plan.defaults,'copy_from':plan.copy_from,'processed':plan.processed,'created_at':plan.created_at,'completed_at':plan.completed_at}
+    return {'id':plan.pk,'status':plan.status,'error':plan.error,'before':plan.before,'name':plan.before.get('target_name',plan.before['name']),'fields':plan.target_fields,'defaults':plan.defaults,'copy_from':plan.copy_from,'processed':plan.processed,'created_at':plan.created_at,'completed_at':plan.completed_at}
 
 
 @transaction.atomic
@@ -29,16 +29,30 @@ def propose(ctx,table_id,body):
     table.refresh_from_db()
     if table.schema_busy or body.get('revision')!=table.revision:raise ValidationError('表结构变化或正在升级，请刷新')
     additions=body.get('fields');defaults=body.get('defaults',{})
-    if not isinstance(additions,list) or not additions or not isinstance(defaults,dict):raise ValidationError('请提供新增字段和默认值')
+    definition=body.get('definition')
+    if not isinstance(defaults,dict):raise ValidationError('请提供新增字段和默认值')
     existing={field['key'] for field in table.fields}
-    fields=forms.validate_fields(ctx.project,[*table.fields,*additions],table)
-    additions=fields[len(table.fields):]
-    if any(field['key'] in existing or field['required'] or field['unique'] or field.get('reference') or field.get('lookup') or field['type'] in {'attachment','member'} for field in additions):raise ValidationError('本升级流程只允许新增非必填、非唯一的普通字段；关联和人员结构请单独设计')
+    target_name=table.name
+    if definition is not None:
+        if not isinstance(definition,dict):raise ValidationError('表单设计必须是对象')
+        target_name,fields=forms.validate_definition(ctx.project,definition,table)
+        if not existing <= {field['key'] for field in fields}:raise ValidationError('历史数据处理不能删除原字段')
+        additions=[field for field in fields if field['key'] not in existing]
+        if not additions:raise ValidationError('请提供新增字段')
+    else:
+        if not isinstance(additions,list) or not additions:raise ValidationError('请提供新增字段和默认值')
+        fields=forms.validate_fields(ctx.project,[*table.fields,*additions],table)
+        additions=fields[len(table.fields):]
+        if any(field['key'] in existing or field['required'] or field['unique'] or field.get('reference') or field.get('lookup') or field['type'] in {'attachment','member'} for field in additions):raise ValidationError('本升级流程只允许新增非必填、非唯一的普通字段；关联和人员结构请单独设计')
+    from .form_design import assert_definition
+    assert_definition(table,fields)
     added={field['key']:field for field in fields if field['key'] not in existing}
     if set(defaults)-added.keys():raise ValidationError('回填只能作用于本次新增字段')
     defaults={key:forms.normalize(added[key],value) for key,value in defaults.items()}
     copies=body.get('copy_from',{})
     if not isinstance(copies,dict) or set(copies)-added.keys() or set(copies)&set(defaults) or any(not isinstance(source,str) or source not in existing for source in copies.values()):raise ValidationError('转换映射须从原字段复制到本次新增字段，不能与默认值重叠')
+    if definition is not None and any(added[key]['required'] or added[key]['unique'] or added[key].get('reference') or added[key].get('lookup') or added[key]['type'] in {'json','attachment','member'} for key in set(defaults)|set(copies)):
+        raise ValidationError('历史数据只能回填到新增的非必填、非唯一普通字段')
     source_fields={field['key']:field for field in table.fields}
     if any(source_fields[source]['type'] in {'json','attachment','member'} for source in copies.values()):raise ValidationError('转换复制仅支持普通标量来源')
     total=table.rows.count()
@@ -55,7 +69,12 @@ def propose(ctx,table_id,body):
             if len(errors)>=20:break
         if errors:raise ValidationError(errors)
     highest=table.rows.order_by('-pk').values_list('pk',flat=True).first() or 0
-    return SchemaUpgrade.objects.create(table=table,actor=ctx.actor,before={'name':table.name,'fields':table.fields,'revision':table.revision,'rows':total,'max_row_id':highest},target_fields=fields,defaults=defaults,copy_from=copies)
+    before={'name':table.name,'fields':table.fields,'revision':table.revision,'rows':total,'max_row_id':highest}
+    if definition is not None:before['target_name']=target_name
+    if definition is not None and 'layout' in definition:
+        from .form_layout import validate_layout
+        before['target_layout'] = validate_layout(definition['layout'], fields)
+    return SchemaUpgrade.objects.create(table=table,actor=ctx.actor,before=before,target_fields=fields,defaults=defaults,copy_from=copies)
 
 
 @contextmanager
@@ -82,17 +101,26 @@ def apply(ctx,table_id,plan_id,job=None):
         plan.refresh_from_db();table.refresh_from_db()
         if plan.status=='completed':return plan
         try:
+            from .form_design import assert_definition
+            assert_definition(table,plan.target_fields)
             if table.fields==plan.before['fields'] and table.revision==plan.before['revision']:
                 # Retain metadata on DDL failure so a retry can introspect partial columns.
                 with transaction.atomic():
                     Project.objects.select_for_update().get(pk=table.project_id)
                     table.refresh_from_db()
+                    assert_definition(table,plan.target_fields)
                     if table.fields!=plan.before['fields'] or table.revision!=plan.before['revision']:raise ValidationError('结构已被其他操作改变')
+                    if 'target_name' in plan.before:
+                        forms.validate_definition(ctx.project,{'name':plan.before['target_name'],'fields':plan.target_fields},table)
+                        table.name=plan.before['target_name']
                     table.fields=plan.target_fields;table.revision+=1;table.schema_busy=True;table.save()
                     plan.status='schema';plan.error='';plan.save()
             elif table.fields!=plan.target_fields or table.revision!=plan.before['revision']+1:
                 raise ValidationError('结构不匹配，禁止覆盖其他人的结构改动')
             storage.sync_structure(table,plan.before['fields'])
+            if 'target_layout' in plan.before:
+                from .form_layout import save_layout
+                save_layout(table, plan.before['target_layout'])
             BusinessTable.objects.filter(pk=table.pk).update(schema_busy=False)
             table.refresh_from_db()
             if job:

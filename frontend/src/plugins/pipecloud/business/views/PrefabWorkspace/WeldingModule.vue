@@ -6,7 +6,7 @@ import ScheduleCalendar from '../../components/ScheduleCalendar.vue'
 import StagedPlanPreview from '../../components/StagedPlanPreview.vue'
 import WeldingDashboardPanel from '../../components/WeldingDashboardPanel.vue'
 import { localizedActionName, localizedModuleDescription } from '../../services/navigationLabels'
-import { dashboardVisibility, displayDataPath, setDashboardVisibility, t } from '../../services/pipecloudState'
+import { dashboardVisibility, setDashboardVisibility, t } from '../../services/pipecloudState'
 
 const props = defineProps({
   activeModule: { type: Object, required: true },
@@ -79,12 +79,11 @@ const holidayDatesMenu = ref(false)
           <h2>{{ t('weldingPreSchedule') }}</h2>
           <InfoTooltip :text="t('weldingPreScheduleDescription')" />
         </div>
-        <span>{{ displayDataPath(weldingPreScheduleData.path, t('weldingPreScheduleDefaultPath')) }}</span>
       </div>
       <div class="module-actions">
         <v-btn
           v-for="action in activeModule.actions.filter((item) => item.key === 'welding-pre-schedule')"
-          :key="action.key"
+          :key="action.key" :data-tour="`workflow-${action.key}`"
           color="primary"
           variant="tonal"
           :loading="runningKey === action.key"
@@ -134,7 +133,7 @@ const holidayDatesMenu = ref(false)
       <div class="module-actions welding-dashboard-module-actions">
         <v-btn
           v-for="action in activeModule.actions.filter((item) => item.key !== 'welding-pre-schedule')"
-          :key="action.key"
+          :key="action.key" :data-tour="`workflow-${action.key}`"
           color="primary"
           variant="tonal"
           :loading="runningKey === action.key"

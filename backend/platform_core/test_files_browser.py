@@ -20,7 +20,7 @@ class FileCenterBrowserTests(LiveServerTestCase):
         ):
             user = get_user_model().objects.create_user('file_browser', password='Browser-test-password-1029')
             app = Project.objects.create(project_name='文件浏览器验收')
-            role = AccessRole.objects.create(name='文件维护', permissions=['project.view', 'project.edit'])
+            role = AccessRole.objects.create(name='文件维护', permissions=['project.view', 'project.edit', 'files.delete'])
             UserProjectRole.objects.create(user=user, project=app, role=role)
             self.client.force_login(user)
             env = {**os.environ, 'ERP_TEST_BACKEND': self.live_server_url,

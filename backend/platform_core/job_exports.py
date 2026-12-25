@@ -7,7 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files import File
 from django.db import connection, transaction
-from .data import DataContext, query
+from .data import DataContext, query, record_batches
 from .form_access import resolve
 from . import files
 
@@ -57,14 +57,13 @@ def export_csv(job, payload, xlsx=False):
                 writer=Writer()
             else:writer=csv.writer(text)
             writer.writerow([fields[key]['label'] if xlsx else safe_text(fields[key]['label']) for key in keys])
-            count=0;page=1
+            count=0
             if connection.in_atomic_block: raise ValidationError('导出必须在独立工作事务中运行')
             # A one-transaction MySQL read snapshot keeps later pages consistent.
             with connection.cursor() as cursor: cursor.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ')
             with transaction.atomic():
-                while True:
-                    result=query(DataContext(ctx.user,ctx.project,'export'),table.pk,{**spec,'page':page,'page_size':500})
-                    for row in result['rows']:
+                for batch in record_batches(DataContext(ctx.user,ctx.project,'export'),table.pk,spec):
+                    for row in batch:
                         values=[cell(key,row['values'].get(key)) for key in keys]
                         if xlsx:
                             # Explicit string cells preserve IDs, decimals and literal formulas.
@@ -73,8 +72,7 @@ def export_csv(job, payload, xlsx=False):
                         writer.writerow(values);count+=1
                     text.flush()
                     if raw.tell()>settings.ERP_MAX_FILE_SIZE: raise ValidationError('导出超过文件大小限制，请缩小筛选范围')
-                    if page>=result['totalPages']: break
-                    page+=1
+            text.flush()
             if xlsx:
                 workbook.save(raw)
                 if raw.tell()>settings.ERP_MAX_FILE_SIZE:raise ValidationError('导出超过文件大小限制')

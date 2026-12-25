@@ -77,7 +77,15 @@ def inspect(project, owned):
     return impact, sorted(set(blockers)), digest.hexdigest()
 
 
+def protect_default_application(project):
+    from .applications import application_plugin
+    plugin = application_plugin(project)
+    if plugin and plugin.singleton_application:
+        raise ValidationError('插件自带应用不能删除，请在插件管理中停用对应插件')
+
+
 def preview(actor, project):
+    protect_default_application(project)
     require(actor, project, 'project.delete', whole=True)
     require(actor, project, 'project.view')
     owned, _ = graph(project)
@@ -104,6 +112,7 @@ def cleanup(deletion):
 
 
 def execute(actor, project, body):
+    protect_default_application(project)
     require(actor, project, 'project.delete', whole=True)
     require(actor, project, 'project.view')
     try: confirmed = signing.loads(body.get('confirmation', ''), salt=SALT, max_age=600)

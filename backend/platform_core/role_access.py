@@ -1,21 +1,23 @@
 """Role behavior and resource scope are evaluated together before taking their union."""
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from pipecloud.models import AccessRole, ApplicationMenu, UserProjectRole
 from .models import AccountRole, RegistrationPolicy, RoleApplicationAccess, RoleScopePolicy
 
 
 def default_role():
-    policy = RegistrationPolicy.objects.select_related('default_role').filter(pk=1).first()
-    if policy:
-        return policy.default_role
-    name, number = '普通用户', 1
-    while AccessRole.objects.filter(name=name).exists():
-        number += 1
-        name = f'普通用户（注册默认 {number}）'
-    role = AccessRole.objects.create(name=name, permissions=['project.view', 'form.view'])
-    RoleScopePolicy.objects.create(role=role)
-    policy, _ = RegistrationPolicy.objects.get_or_create(pk=1, defaults={'default_role': role})
-    return policy.default_role
+    from .initial_roles import get_or_initialize
+    def create():
+        import json
+        from django.conf import settings
+        data = json.loads((settings.BASE_DIR / 'initial_data/platform/v1/roles.json').read_text(encoding='utf-8'))['new_user']
+        name, number = data['name'], 1
+        while AccessRole.objects.filter(name=name).exists():
+            number += 1;name = f'普通用户（注册默认 {number}）'
+        role = AccessRole.objects.create(name=name, permissions=data['permissions'])
+        RoleScopePolicy.objects.create(role=role)
+        return RegistrationPolicy.objects.create(pk=1,default_role=role)
+    return get_or_initialize(RegistrationPolicy,{'pk':1},create).default_role
 
 
 def grants(user, project):
@@ -26,10 +28,12 @@ def grants(user, project):
     scopes = {scope.role_id: scope for scope in RoleApplicationAccess.objects.filter(project=project, role_id__in=legacy | global_ids)}
     restricted = set(RoleScopePolicy.objects.filter(role_id__in=legacy).values_list('role_id', flat=True))
     legacy -= restricted - scopes.keys()
-    return [(role, scopes.get(role.pk)) for role in AccessRole.objects.filter(pk__in=legacy | (global_ids & scopes.keys()))]
+    all_ids = set(RoleScopePolicy.objects.filter(role_id__in=global_ids, all_applications=True).values_list('role_id',flat=True))
+    return [(role, None if role.pk in all_ids else scopes.get(role.pk)) for role in AccessRole.objects.filter(pk__in=legacy | (global_ids & scopes.keys()) | all_ids)]
 
 
 def group_tables(project, groups):
+    if not groups: return set()
     menu = ApplicationMenu.objects.filter(project=project).first()
     result = set()
     def walk(nodes, selected=False):
@@ -42,14 +46,27 @@ def group_tables(project, groups):
 
 
 def allows(user, project, code, table=None, whole=False):
-    if not user or not user.is_authenticated or not user.is_active: return False
-    if user.is_superuser: return True
-    for role, scope in grants(user, project):
-        if code not in role.permissions: continue
-        if scope is None or scope.all_forms: return True
+    return code in allowed_codes(user, project, {code}, table, whole)
+
+
+def allowed_codes(user, project, codes, table=None, whole=False, *, snapshot=None, group_cache=None):
+    """One short-lived authorization snapshot; never cache grants across requests or writes."""
+    if not user or not user.is_authenticated or not user.is_active: return set()
+    codes = set(codes)
+    if user.is_superuser: return codes
+    result, groups = set(), group_cache if group_cache is not None else {}
+    for role, scope in grants(user, project) if snapshot is None else snapshot:
+        matching = codes.intersection(role.permissions)
+        if not matching: continue
+        if scope is None or scope.all_forms:
+            result.update(matching); continue
         if whole: continue
-        if table is None or table.pk in set(scope.tables) | group_tables(project, scope.groups): return True
-    return False
+        if table is None or table.pk in scope.tables:
+            result.update(matching); continue
+        key = frozenset(scope.groups)
+        if key not in groups: groups[key] = group_tables(project, scope.groups)
+        if table.pk in groups[key]: result.update(matching)
+    return result
 
 
 def require(user, project, code, table=None, whole=False):
@@ -87,7 +104,7 @@ def filter_menu(user, project, nodes):
     return walk(nodes)
 
 
-def save_scopes(role, items):
+def save_scopes(role, items, *, all_applications=False):
     from .form_access import accessible
     from pipecloud.models import Project
     if not isinstance(items, list): raise ValueError('应用授权格式无效')
@@ -114,12 +131,31 @@ def save_scopes(role, items):
         pending.append(RoleApplicationAccess(role=role, project=project, all_forms=item['allForms'], groups=sorted(set(groups)), tables=sorted(set(tables))))
     RoleApplicationAccess.objects.filter(role=role).delete()
     RoleApplicationAccess.objects.bulk_create(pending)
-    RoleScopePolicy.objects.get_or_create(role=role)
+    RoleScopePolicy.objects.update_or_create(role=role, defaults={'all_applications':all_applications})
 
 
 def role_payload():
+    from .preset_roles import ensure
+    administrator = ensure()
     default = default_role()
-    return [{**item, 'default': item['id'] == default.pk, 'scoped': RoleScopePolicy.objects.filter(role_id=item['id']).exists(), 'applications': [
+    policies = {item.role_id:item for item in RoleScopePolicy.objects.all()}
+    scopes = {}
+    for scope in RoleApplicationAccess.objects.all(): scopes.setdefault(scope.role_id,[]).append(scope)
+    return [{**item, 'default': item['id'] == default.pk, 'preset': 'administrator' if item['id'] == administrator.pk else None,
+        'all_applications': bool(policies.get(item['id']) and policies[item['id']].all_applications), 'scoped': item['id'] in policies, 'applications': [
         {'projectId': scope.project_id, 'allForms': scope.all_forms, 'groups': scope.groups, 'tables': scope.tables}
-        for scope in RoleApplicationAccess.objects.filter(role_id=item['id'])]}
+        for scope in scopes.get(item['id'],[])]}
         for item in AccessRole.objects.values('id', 'name', 'permissions', 'builtin')]
+
+
+@transaction.atomic
+def set_default_role(role_id, previous_role_id):
+    from django.core.exceptions import ValidationError
+    default_role()
+    policy = RegistrationPolicy.objects.select_for_update().get(pk=1)
+    if type(role_id) is not int or type(previous_role_id) is not int or policy.default_role_id != previous_role_id:
+        raise ValidationError('新用户默认角色已变化，请刷新后重试')
+    role = AccessRole.objects.get(pk=role_id)
+    policy.default_role = role
+    policy.save(update_fields=['default_role'])
+    return role

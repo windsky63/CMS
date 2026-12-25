@@ -26,7 +26,7 @@ defineEmits(['execute-action'])
     <div class="module-actions">
       <v-btn
         v-for="action in activeModule.actions"
-        :key="action.key"
+        :key="action.key" :data-tour="`workflow-${action.key}`"
         color="primary"
         variant="tonal"
         :loading="runningKey === action.key"

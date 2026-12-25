@@ -61,6 +61,16 @@ class DurableJobTests(TransactionTestCase):
     def enqueue(self,**kwargs):
         return jobs.enqueue(self.ctx,'platform.export_csv',self.payload,**kwargs)
 
+    def test_import_history_filters_category_and_preserves_owner_and_application_scope(self):
+        own=Job.objects.create(project=self.project,actor=self.user,kind='platform.import_records',payload={},run_after=timezone.now(),title='我的导入')
+        Job.objects.create(project=self.project,actor=self.user,kind='platform.export_csv',payload={},run_after=timezone.now(),title='导出')
+        Job.objects.create(project=self.project,actor=self.outsider,kind='platform.import_records',payload={},run_after=timezone.now(),title='他人的导入')
+        Job.objects.create(project=self.other,actor=self.user,kind='platform.import_records',payload={},run_after=timezone.now(),title='其他应用的导入')
+        response=self.client.get(f'/api/pipecloud/platform/jobs/?project_id={self.project.pk}&category=imports')
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual([item['id'] for item in response.json()['jobs']],[own.pk])
+        self.assertEqual(response.json()['total'],1)
+
     def test_idempotency_permission_and_atomic_submission(self):
         job=self.enqueue(key='once')
         self.assertEqual(job.pk,self.enqueue(key='once').pk)
@@ -103,19 +113,18 @@ class DurableJobTests(TransactionTestCase):
         self.seed('A','1');second=self.seed('B','2')
         self.enqueue();job=jobs.claim()
         from . import job_exports
-        original=job_exports.query;errors=[];updated=[False]
+        original=job_exports.record_batches;errors=[];updated=[False]
         def change():
             try:forms.save_row(self.project,self.table.pk,{'schemaRevision':1,'revision':second.revision,'values':{'code':'B','quantity':'9'}},second.pk)
             except Exception as exc:errors.append(exc)
             finally:close_old_connections()
         def small_pages(ctx,table_id,spec):
-            exporting=spec.get('page_size')==500
-            result=original(ctx,table_id,{**spec,'page_size':1} if exporting else spec)
-            if exporting and not updated[0]:
-                updated[0]=True;thread=threading.Thread(target=change);thread.start();thread.join(timeout=10)
-                if thread.is_alive():raise RuntimeError('snapshot blocked writer')
-            return result
-        with patch('platform_core.job_exports.query',side_effect=small_pages):jobs.execute(job.pk,job.lease_token)
+            for batch in original(ctx,table_id,spec,size=1):
+                yield batch
+                if not updated[0]:
+                    updated[0]=True;thread=threading.Thread(target=change);thread.start();thread.join(timeout=10)
+                    if thread.is_alive():raise RuntimeError('snapshot blocked writer')
+        with patch('platform_core.job_exports.record_batches',side_effect=small_pages):jobs.execute(job.pk,job.lease_token)
         self.assertEqual(errors,[]);job.refresh_from_db();self.assertEqual(job.status,'succeeded',job.error)
         version,stream=files.download(self.ctx,job.result['file_id'])
         with stream:rows=list(csv.reader(io.StringIO(stream.read().decode('utf-8-sig'))))

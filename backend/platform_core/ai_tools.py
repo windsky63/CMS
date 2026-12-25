@@ -57,3 +57,12 @@ def confirm(ctx,plan_id):
     result=bounded(import_string(spec['handler'])(ctx,plan.arguments,plan.baseline))
     plan.result=result;plan.status='executed';plan.executed_at=timezone.now();plan.save()
     return {'result':result,'already_executed':False}
+
+
+@transaction.atomic
+def cancel(ctx,plan_id):
+    require_permission(ctx.user,ctx.project,'assistant.use')
+    plan=ToolPlan.objects.select_for_update().get(pk=plan_id,project=ctx.project,actor=ctx.user)
+    if plan.status=='executed':raise ValidationError('已执行的计划不能取消')
+    plan.status='cancelled';plan.save(update_fields=['status'])
+    return {'cancelled':True}

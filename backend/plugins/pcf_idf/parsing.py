@@ -24,8 +24,8 @@ def parser_session(options=None):
 
 def parse_files(paths, project_name, options=None, *, units=None):
     paths = [Path(path) for path in paths]
-    if not 1 <= len(paths) <= 100:
-        raise ValueError('每次解析接受 1 至 100 个文件')
+    if not paths:
+        raise ValueError('请选择至少一个设计文件')
     if units is not None and len(units) != len(paths):
         raise ValueError('单元与文件数量不一致')
     with parser_session(options):

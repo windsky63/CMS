@@ -27,6 +27,16 @@ class SourceBrowserTests(LiveServerTestCase):
 
     def test_application_drag_order_and_existing_source_calculation(self):
         self.client.force_login(self.admin)
+        from platform_core import file_folders, files
+        from platform_core.context import Context
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .test_workflow import SOURCE
+        source_ctx=Context(self.admin,self.source)
+        folder=file_folders.save(source_ctx,{'name':'设计图纸'})
+        child=file_folders.save(source_ctx,{'name':'装置 A','parent_id':folder['id']})
+        file_folders.move_files(source_ctx,{'folder_id':folder['id'],'files':[{'id':self.file['id'],'location_revision':self.file['location_revision']}]})
+        files.upload(source_ctx,SimpleUploadedFile('Child.pcf',SOURCE.encode()),folder_id=child['id'])
+        files.upload(source_ctx,SimpleUploadedFile('说明.txt',b'notes'),folder_id=folder['id'])
         stop, errors = Event(), []
 
         def work():
@@ -42,7 +52,7 @@ class SourceBrowserTests(LiveServerTestCase):
         worker = Thread(target=work, daemon=True)
         environment = {**os.environ, 'ERP_TEST_BACKEND': self.live_server_url,
                        'ERP_TEST_SESSION': self.client.session.session_key,
-                       'ERP_TEST_TARGET': str(self.target.pk), 'ERP_TEST_SOURCE_APPLICATION': str(self.source.pk)}
+                       'ERP_TEST_TARGET': str(self.target.pk), 'ERP_TEST_TARGET_NAME': self.target.project_name, 'ERP_TEST_SOURCE_APPLICATION': str(self.source.pk)}
         script = Path(__file__).resolve().parents[3]/'frontend/tests/application-sources.browser.cjs'
         worker.start()
         try:
@@ -54,4 +64,4 @@ class SourceBrowserTests(LiveServerTestCase):
             stop.set()
             worker.join(timeout=15)
         self.assertFalse(errors, errors)
-        self.assertEqual(StoredFile.objects.filter(project=self.source).count(), 1)
+        self.assertEqual(StoredFile.objects.filter(project=self.source).count(), 3)

@@ -59,6 +59,57 @@ class SchemaUpgradeTests(TransactionTestCase):
         for field in [{'key':'code','label':'覆盖','type':'text'},{'key':'other','label':'必填','type':'text','required':True}]:
             with self.assertRaises((ValidationError,forms.TableError)):service.propose(self.ctx,self.table.pk,{'revision':1,'fields':[field]})
 
+    def test_combined_design_is_previewed_without_writes_then_applied_together(self):
+        row=self.table.rows.get()
+        write(self.ctx,self.table.pk,{'schemaRevision':1,'revision':row.revision,'values':{'code':'42'}},row.pk)
+        code={**self.table.fields[0],'label':'原编号','layout':{'span':12}}
+        fields=[{'key':'number','label':'整数编号','type':'integer'},code,{'key':'flag','label':'已检查','type':'boolean'}]
+        plan=service.propose(self.ctx,self.table.pk,{'revision':1,'definition':{'name':'订单新版','fields':fields},'copy_from':{'number':'code'},'defaults':{'flag':False}})
+        self.table.refresh_from_db()
+        self.assertEqual(self.table.name,'订单')
+        self.assertEqual(self.table.revision,1)
+        self.assertEqual(len(self.table.fields),1)
+        self.assertEqual(service.payload(plan)['name'],'订单新版')
+        service.apply(self.ctx,self.table.pk,plan.pk)
+        self.table.refresh_from_db();row.refresh_from_db()
+        self.assertEqual(self.table.name,'订单新版')
+        self.assertEqual([field['key'] for field in self.table.fields],['number','code','flag'])
+        self.assertEqual(self.table.fields[1]['layout'],{'span':12})
+        self.assertEqual(row.values['code'],'42')
+        self.assertEqual(str(row.values['number']),'42')
+        self.assertIs(row.values['flag'],False)
+        self.assertEqual(storage.table_model(self.table).objects.get().number,42)
+        service.apply(self.ctx,self.table.pk,plan.pk);row.refresh_from_db()
+        self.assertEqual(row.revision,3)
+
+    def test_combined_design_rejects_changes_to_stored_field_type(self):
+        fields=[{**self.table.fields[0],'type':'integer'},{'key':'note','label':'备注','type':'text'}]
+        with self.assertRaises(forms.TableError):
+            service.propose(self.ctx,self.table.pk,{'revision':1,'definition':{'name':'新版','fields':fields},'defaults':{'note':'备注'}})
+        self.table.refresh_from_db()
+        self.assertEqual(self.table.revision,1)
+        self.assertFalse(service.SchemaUpgrade.objects.exists())
+
+    def test_combined_design_rechecks_name_conflict_before_execution(self):
+        fields=[*self.table.fields,{'key':'note','label':'备注','type':'text'}]
+        plan=service.propose(self.ctx,self.table.pk,{'revision':1,'definition':{'name':'重复名称','fields':fields},'defaults':{'note':'新'}})
+        forms.save_definition(self.project,{'name':'重复名称','fields':self.table.fields})
+        with self.assertRaises(forms.TableError):service.apply(self.ctx,self.table.pk,plan.pk)
+        self.table.refresh_from_db()
+        self.assertEqual(self.table.name,'订单')
+        self.assertEqual(self.table.revision,1)
+
+    def test_design_permission_alone_cannot_backfill(self):
+        from pipecloud.models import AccessRole,UserProjectRole
+        user=get_user_model().objects.create_user('design_only')
+        role=AccessRole.objects.create(name='仅设计',permissions=['project.view','form.design'])
+        UserProjectRole.objects.create(user=user,project=self.project,role=role)
+        self.client.force_login(user)
+        url=f'/api/pipecloud/platform/data/tables/{self.table.pk}/upgrades/?project_id={self.project.pk}'
+        response=self.client.post(url,{'revision':1,'definition':{'name':'订单','fields':[*self.table.fields,{'key':'note','label':'备注','type':'text'}]},'defaults':{'note':'新'}},content_type='application/json')
+        self.assertEqual(response.status_code,403,response.content)
+        self.assertFalse(service.SchemaUpgrade.objects.exists())
+
     def test_http_preview_apply_and_permission_boundaries(self):
         from pipecloud.models import AccessRole,UserProjectRole
         user=get_user_model().objects.create_user('schema_viewer')
@@ -90,7 +141,7 @@ class SchemaUpgradeTests(TransactionTestCase):
         from .context import Context
         for index in range(500):
             forms.save_row(self.project,self.table.pk,{'schemaRevision':1,'values':{'code':str(index)}})
-        plan=self.plan()
+        plan=service.propose(self.ctx,self.table.pk,{'revision':1,'definition':{'name':'大表新版','fields':[*self.table.fields,{'key':'amount','label':'金额','type':'money'}]},'defaults':{'amount':'2.30'}})
         first=service.enqueue(self.ctx,self.table.pk,plan.pk)
         self.assertEqual(service.enqueue(self.ctx,self.table.pk,plan.pk).pk,first.pk)
         claimed=jobs.claim();self.assertEqual(first.pk,claimed.pk)
@@ -109,6 +160,7 @@ class SchemaUpgradeTests(TransactionTestCase):
         jobs.execute(claimed.pk,claimed.lease_token)
         second.refresh_from_db();plan.refresh_from_db();self.table.refresh_from_db()
         self.assertEqual(second.status,'succeeded',second.error)
+        self.assertEqual(self.table.name,'大表新版')
         self.assertEqual(plan.status,'completed');self.assertEqual(plan.processed,501)
         self.assertEqual(self.table.rows.filter(values__amount='2.30').count(),501)
         self.assertEqual(set(self.table.rows.values_list('revision',flat=True)),{2})

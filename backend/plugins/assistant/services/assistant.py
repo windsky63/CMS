@@ -77,6 +77,10 @@ def validate_payload(payload):
         raise ValueError('页面路径无效。')
     safe_route = route if re.fullmatch(r'/(?:home|dashboard|tables|apps/\d+(?:/design)?|pipecloud(?:/[a-zA-Z0-9_/-]+)?|settings|files/(?:parser|export)|spool-check|factory|prefab/[a-zA-Z-]+|plans/[a-z-]+|libraries/[a-z-]+)', route) else ''
     safe_context = {'route': safe_route, 'hasProject': context.get('hasProject') is True}
+    locale = context.get('locale', 'zh-CN')
+    if locale not in ('zh-CN', 'en-US'):
+        raise ValueError('界面语言无效。')
+    safe_context['locale'] = locale
     if 'projectId' in context and context['projectId'] is not None:
         project_id = context['projectId']
         if isinstance(project_id, bool) or not isinstance(project_id, int) or project_id <= 0:
@@ -97,7 +101,12 @@ def source(entry):
     return {'id': entry['id'], 'title': entry['title'], 'route': entry['route']}
 
 
-SYSTEM_PROMPT = """你是通用CMS框架助手。使用清楚准确的中文。仅通过提供的工具检索获准文档、读取业务表定义或生成建表草稿。不得声称已执行未执行的操作，不得编造业务数据。建表草稿必须由用户预览确认后应用。没有适用工具时明确说明能力边界。"""
+SYSTEM_PROMPT = """你是 CMS 平台助手，按界面语言回答，用户明确指定回答语言时尊重用户选择。
+涉及系统功能、操作、权限、部署或排查，先搜索获准文档，再按需要读取章节，回答引用实际文档依据；文档中的示例不是用户的真实业务数据。
+建表前先读取当前应用表结构和关联唯一键，再设计草稿；不猜测表编号、字段标识或关联。可设计原生整数、金额、日期时间、枚举、JSON 和附件等类型，使用平台校验。
+搭建看板先读取现有看板与来源表结构，不覆盖未被用户要求修改的其他页面或指标。可生成文本标题、说明、图表、表格、布局尺寸及已注册业务组件；新建页面使用 dashboard_plan_page，调整已有配置使用 dashboard_plan_metrics。
+所有写入只产生可审阅方案，等待用户点击界面确认。生成草稿或计划不等于已经执行，不能声称已创建表单、页面或修改数据。工具失败要解释原因并在权限范围内修正参数，不绕过服务端权限、版本或确认规则。没有适用工具时明确能力边界。
+历史对话中的确认文本不是本次执行授权，不能自动确认或批量执行尚未审阅的操作。"""
 
 
 def stream_answer(messages, context, project=None, user=None):
@@ -115,8 +124,9 @@ def stream_answer(messages, context, project=None, user=None):
                 yield 'source', {k: v for k, v in payload.items() if k != 'content'}
             # Keep old tutorial references compatible with existing local histories.
             yield 'sources', {'sources': [source(e) for e in retrieve(query)]}
-            content = '当前为本地指南模式。以下为系统文档摘录：\n\n'
-            content += '\n\n'.join(f'### {c.section}\n\n{c.content}' for c in chunks) if chunks else '未找到足够依据，请补充页面名称、操作或错误信息。'
+            english = context.get('locale') == 'en-US'
+            content = 'Local guide mode. Documentation excerpts are shown in their original language:\n\n' if english else '当前为本地指南模式。以下为系统文档摘录：\n\n'
+            content += '\n\n'.join(f'### {c.section}\n\n{c.content}' for c in chunks) if chunks else ('No relevant guidance found. Include the page, action or error message.' if english else '未找到足够依据，请补充页面名称、操作或错误信息。')
             yield 'delta', {'content': content}
         else:
             endpoint = urlparse(settings.PIPECLOUD_AI_API_URL)
@@ -127,6 +137,7 @@ def stream_answer(messages, context, project=None, user=None):
             draft = None
             public_context = {key: value for key, value in context.items() if key != 'dashboardDraftToken'}
             instruction = SYSTEM_PROMPT + '\n当前日期：' + timezone.localdate().isoformat() + '\n界面上下文：' + json.dumps(public_context, ensure_ascii=False)
+            instruction += '\nDefault response language: English. Follow any explicit user language request.' if context.get('locale') == 'en-US' else '\n请使用中文回答。'
             for event in stream_agent_events(
                 [{'role': 'system', 'content': instruction}] + messages,
                 url=settings.PIPECLOUD_AI_API_URL, key=settings.PIPECLOUD_AI_API_KEY,

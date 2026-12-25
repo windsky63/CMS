@@ -127,7 +127,7 @@ onBeforeUnmount(() => {
           icon="mdi-refresh"
           variant="text"
           :loading="loading"
-          :title="t('refresh')"
+          v-tooltip:bottom="t('refresh')"
           @click="loadTree"
         />
       </template>
@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
       {{ errorMessage }}
     </v-alert>
 
-    <section class="file-export-toolbar">
+    <section class="file-export-toolbar" :data-tour="exportProgress === 100 && !exporting && !errorMessage ? 'export-success' : undefined">
       <div>
         <strong>{{ projectName || t('currentProject') }}</strong>
         <span>{{ t('selectedFilesCount', { selected: selectedFileIds.length, total: allFileIds.length }) }}</span>
@@ -155,7 +155,7 @@ onBeforeUnmount(() => {
           :prepend-icon="allSelected ? 'mdi-checkbox-blank-outline' : 'mdi-checkbox-multiple-marked-outline'"
           variant="text"
           :disabled="!allFileIds.length"
-          @click="toggleAll"
+          data-tour="select-exports" @click="toggleAll"
         >
           {{ allSelected ? t('clearSelection') : t('selectAll') }}
         </v-btn>
@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
           prepend-icon="mdi-folder-zip-outline"
           :loading="exporting"
           :disabled="!selectedFileIds.length"
-          @click="exportSelected"
+          data-tour="download-exports" @click="exportSelected"
         >
           {{ t('exportSelectedFiles') }}
         </v-btn>

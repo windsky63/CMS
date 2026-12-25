@@ -1,0 +1,6 @@
+{
+  "rows": [
+    {"code": "EXAMPLE-001", "name": "示例管子", "note": "教程示例数据"},
+    {"code": "EXAMPLE-002", "name": "示例弯头", "note": "修改仅在本次练习有效"}
+  ]
+}

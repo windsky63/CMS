@@ -56,6 +56,8 @@ def collection(request,ctx,body):
     # Task ownership is operational: users see their own jobs in the selected app.
     jobs.require_membership(ctx)
     rows=Job.objects.filter(project=ctx.project,actor=ctx.user).order_by('-id')
+    if request.GET.get('category') == 'imports':
+        rows=rows.filter(kind__in=['platform.import_records','platform.preflight_import','platform.bulk_import'])
     page=max(1,int(request.GET.get('page',1)));total=rows.count()
     live=WorkerHeartbeat.objects.filter(worker_id__startswith='jobs:',last_seen__gt=timezone.now()-timedelta(seconds=60)).exists()
     return {'jobs':[payload(job) for job in rows[(page-1)*50:page*50]],'total':total,'page':page,'worker_online':live}

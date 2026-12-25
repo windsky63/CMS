@@ -3,9 +3,10 @@ from pathlib import Path
 from unittest import skipUnless
 from django.contrib.auth import get_user_model
 from django.test import LiveServerTestCase,override_settings
-from pipecloud.models import Project,BusinessTable
+from pipecloud.models import Project,BusinessTable,ApplicationMenu
 from pipecloud.services import business_tables as forms,business_table_storage as storage
 from platform_core.models import PluginConfiguration
+from .services import boards
 
 
 @skipUnless(os.environ.get('ERP_BROWSER_URL'),'设置 ERP_BROWSER_URL 后执行真实浏览器验收')
@@ -27,6 +28,14 @@ class MetricBoardBrowserTests(LiveServerTestCase):
                 extra=[{'key':'customer','label':'客户','type':'text','reference':{'table':f'custom:{customers.pk}','field':'code'}}]
             table=forms.save_definition(app,{'name':'订单金额','fields':[{'key':'code','label':'编号','type':'text','required':True,'unique':True},{'key':'amount','label':'金额','type':'money'},*extra]})
             forms.save_row(app,table.pk,{'schemaRevision':1,'values':{'code':'BOARD-001','amount':'12.30',**({'customer':'C1'} if related else {})}})
+            ApplicationMenu.objects.create(project=app,nodes=[
+                {'id':'board-main','name':'订单看板','kind':'dashboard'},
+                {'id':'board-other','name':'其他看板','kind':'dashboard'},
+                {'id':'orders','name':table.name,'kind':'form','table_id':table.pk},
+            ])
+            PluginConfiguration.objects.create(project=app,plugin_id='dashboard',values={'widgets':[
+                {'id':'pboard_other__text','kind':'text','title':'其他页面标题','content':'保留其他页面','style':'title','width':12,'height':100},
+            ]})
             self.client.force_login(user)
             env={**os.environ,'ERP_TEST_BACKEND':self.live_server_url,'ERP_TEST_SESSION':self.client.session.session_key,'ERP_TEST_PROJECT':str(app.pk)}
             if related:env['ERP_TEST_RELATED']='1'
@@ -35,7 +44,9 @@ class MetricBoardBrowserTests(LiveServerTestCase):
                 result=subprocess.run(['node',str(script)],env=env,capture_output=True,text=True,encoding='utf-8',timeout=100)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 config=PluginConfiguration.objects.get(project=app,plugin_id='dashboard')
-                self.assertEqual(config.revision,3);self.assertEqual(len(config.values['widgets']),1)
-                if related:self.assertEqual(config.values['widgets'][0]['query']['related_group']['field'],'region')
+                self.assertGreaterEqual(config.revision,4)
+                self.assertTrue(any(widget['id']=='pboard_other__text' for widget in config.values['widgets']))
+                metric=next(widget for widget in boards.iter_widgets(config.values['widgets']) if widget.get('kind')=='metric')
+                if related:self.assertEqual(metric['query']['related_group']['field'],'region')
             finally:
                 for item in BusinessTable.objects.all():storage.drop_table(item)

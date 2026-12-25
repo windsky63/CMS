@@ -142,6 +142,7 @@ class ApplicationMenu(models.Model):
 class FormPresentation(models.Model):
     table = models.OneToOneField(BusinessTable, on_delete=models.CASCADE, related_name='presentation')
     columns = models.JSONField(default=list)
+    layout = models.JSONField(default=list)
     description = models.TextField(blank=True)
     title_field = models.CharField(max_length=64, blank=True)
     revision = models.PositiveIntegerField(default=1)

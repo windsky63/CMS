@@ -30,6 +30,7 @@ const {expandApplicationMenu}=require('./expand-application-menu.cjs');
     for (const [action, name] of [['新建层级','新建子分组'],['新增看板','新建子看板'],['新建表单','新建子表单']]) {
       await page.getByRole('button', { name: '新增分组或表单', exact: true }).click();
       await page.getByRole('listitem').filter({ hasText: action }).click();
+      if (action === '新建表单') await page.locator('.form-choice').filter({ has: page.locator('strong', { hasText: /^新建$/ }) }).click();
       const dialog = page.getByRole('dialog');
       await dialog.getByRole('textbox', { name: '名称', exact: true }).fill(name);
       await dialog.getByRole('combobox', { name: '上级层级', exact: true }).locator('xpath=ancestor::*[contains(@class,"v-field")][1]').click();

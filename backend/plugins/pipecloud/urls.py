@@ -8,7 +8,7 @@ urlpatterns = [
     path('pipecloud/models/publish/', publish_model),
     re_path(
         r'^pipecloud/business/(?P<path>file-parser/(?:confirm|preview)/|uploads/(?:initialization-upload|arrival-order)/'
-        r'|(?:summary|libraries|initialization/stats|cutting|anti-corrosion|welding|material-locking|arrival|files|schedule|plans|spools|factory)/.*)$',
+        r'|(?:dashboard|summary|libraries|initialization/stats|cutting|anti-corrosion|welding|material-locking|arrival|files|schedule|plans|spools|factory)/.*)$',
         operations,
     ),
     path('pipecloud/', workspace),

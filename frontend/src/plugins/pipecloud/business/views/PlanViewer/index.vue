@@ -1,4 +1,7 @@
 <script setup>
+import DateInput from '../../../../../platform/forms/DateInput.vue'
+import DateCalendar from '../../../../../platform/forms/DateCalendar.vue'
+import FileUpload from '../../../../../platform/files/FileUpload.vue'
 import * as VTable from '@visactor/vtable'
 import { InputEditor } from '@visactor/vtable-editors'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
@@ -59,7 +62,7 @@ const mobilePlanDrawerOpen = ref(false)
 const selectedPlan = ref(null)
 const selectedFile = ref(null)
 const selectedSheet = ref('')
-const planImportInput = ref(null)
+const planImportOpen = ref(false), planImportFile = ref(null)
 const planTableContainer = ref(null)
 const mobilePlanPicker = ref(null)
 const mobilePlanDrawer = ref(null)
@@ -1297,13 +1300,14 @@ async function exportCurrentPlanFile() {
 }
 
 function triggerPlanImport() {
-  planImportInput.value?.click()
+  planImportFile.value = null
+  planImportOpen.value = true
 }
 
-async function importPlanPatch(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
+async function importPlanPatch() {
+  const file = planImportFile.value
   if (!file) return
+  planImportOpen.value = false
   fileError.value = ''
   saveMessage.value = ''
   try {
@@ -1735,7 +1739,11 @@ onBeforeUnmount(() => {
         </div>
 
         <div v-if="fileData.name" class="plan-edit-toolbar">
-          <input ref="planImportInput" type="file" accept=".xlsx,.xlsm" hidden @change="importPlanPatch" />
+          <v-dialog v-model="planImportOpen" max-width="640">
+            <v-card :title="t('import')"><v-card-text>
+              <FileUpload v-model="planImportFile" :label="t('import')" accept=".xlsx,.xlsm" :disabled="saving"/>
+            </v-card-text><v-card-actions><v-spacer/><v-btn @click="planImportOpen = false">{{ $label('取消') }}</v-btn><v-btn color="primary" :disabled="!planImportFile || saving || !canEditSelectedFile || !editableRows.length" @click="importPlanPatch">{{ t('import') }}</v-btn></v-card-actions></v-card>
+          </v-dialog>
           <v-btn
             prepend-icon="mdi-upload"
             :disabled="!canEditSelectedFile || !editableRows.length || saving"
@@ -1797,9 +1805,8 @@ onBeforeUnmount(() => {
               <template #activator="{ props }">
                 <strong v-bind="props" class="plan-period-picker">{{ planTablePeriodTitle }}</strong>
               </template>
-              <v-date-picker
+              <DateCalendar
                 :model-value="planTableViewTab === 'gantt' ? ganttModelValue : calendarModelValue"
-                :width="isMobile ? 280 : undefined"
                 @update:model-value="selectPlanTableDate"
               />
             </v-menu>
@@ -1951,9 +1958,8 @@ onBeforeUnmount(() => {
     <v-card class="plan-date-dialog" variant="flat">
       <v-card-title>{{ t('changePlanDate') }}</v-card-title>
       <v-card-text>
-        <v-text-field
+        <DateInput
           v-model="planDateDialog.date"
-          type="date"
           :label="t('planDate')"
           density="comfortable"
           variant="outlined"

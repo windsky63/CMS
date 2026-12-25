@@ -125,7 +125,6 @@ export function attachVTableColumnSelectionCount(table, layout) {
           count: stats.count,
         })
     layout.footer.textContent = text
-    layout.footer.title = text
   }
 
   table.on(table.constructor.EVENT_TYPE.SELECTED_CELL, show)

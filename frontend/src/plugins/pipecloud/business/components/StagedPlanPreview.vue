@@ -96,7 +96,7 @@ const previewKey = computed(() => [
         prepend-icon="mdi-content-save-outline"
         :loading="saving"
         :disabled="!stage.token || saving || loading"
-        @click="emit('save')"
+        data-tour="commit-plan" @click="emit('save')"
       >
         {{ saveLabel }}
       </v-btn>
@@ -316,7 +316,7 @@ const previewKey = computed(() => [
 }
 
 .date-panels :deep(.v-expansion-panel-title--active) {
-  color: #1d4ed8;
+  color: rgb(var(--v-theme-primary));
   background: color-mix(in srgb, #2563eb 7%, var(--panel));
 }
 
@@ -351,7 +351,7 @@ const previewKey = computed(() => [
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr) auto;
   align-items: center;
-  color: #475569;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 800;
 }
@@ -363,7 +363,7 @@ const previewKey = computed(() => [
   place-items: center;
   border-radius: 999px;
   background: color-mix(in srgb, #2563eb 10%, var(--panel));
-  color: #2563eb;
+  color: rgb(var(--v-theme-primary));
   font-size: 10px;
 }
 
@@ -390,8 +390,8 @@ const previewKey = computed(() => [
 .file-button.is-active {
   border-color: #7da4ff;
   background: color-mix(in srgb, #2563eb 9%, var(--panel));
-  color: #1d4ed8;
-  box-shadow: 0 5px 15px rgba(37, 99, 235, .12);
+  color: rgb(var(--v-theme-primary));
+  box-shadow: 0 5px 15px rgba(var(--v-theme-primary), .12);
   transform: translateX(2px);
 }
 
@@ -431,13 +431,13 @@ const previewKey = computed(() => [
 }
 
 .file-arrow {
-  color: #94a3b8;
+  color: var(--muted);
   transition: transform .16s ease;
 }
 
 .file-button:hover .file-arrow,
 .file-button.is-active .file-arrow {
-  color: #2563eb;
+  color: rgb(var(--v-theme-primary));
   transform: translateX(2px);
 }
 

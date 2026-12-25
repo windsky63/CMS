@@ -1,7 +1,5 @@
 import { createVuetify } from 'vuetify'
-import * as components from 'vuetify/components'
-import * as labsComponents from 'vuetify/labs/components'
-import * as directives from 'vuetify/directives'
+import { watch } from 'vue'
 import { en, zhHans } from 'vuetify/locale'
 import { i18n } from '../i18n'
 import { DropdownAwareTooltip, dropdownTooltipDirective } from './dropdownTooltips'
@@ -14,11 +12,9 @@ import { workbenchTheme } from '../services/themeSettings'
  */
 export const vuetify = createVuetify({
   components: {
-    ...components,
-    ...labsComponents,
     VTooltip: DropdownAwareTooltip,
   },
-  directives: { ...directives, Tooltip: dropdownTooltipDirective },
+  directives: { Tooltip: dropdownTooltipDirective },
   defaults: {
     VTextField: { variant: 'outlined', density: 'compact', rounded: 'sm' },
     VSelect: { variant: 'outlined', density: 'compact', rounded: 'sm' },
@@ -27,7 +23,7 @@ export const vuetify = createVuetify({
     VCombobox: { variant: 'outlined', density: 'compact', rounded: 'sm' },
     VBtn: { rounded: 'sm' },
     VCard: { rounded: 'sm' },
-    VDialog: { rounded: 'sm' },
+    VDialog: { rounded: 'lg', VCard: { rounded: 'lg' } },
     VSheet: { rounded: 'sm' },
     VChip: { rounded: 'm' },
   },
@@ -42,14 +38,6 @@ export const vuetify = createVuetify({
   theme: {
     defaultTheme: workbenchTheme.value,
     themes: {
-      managementGray: {
-        dark: false,
-        colors: {primary:'#536b85',secondary:'#66778c',surface:'#fafbfc',background:'#edf0f4','on-surface':'#344052',success:'#40816f',warning:'#ad803c',error:'#bd5e65','tool-tutorial':'#64778c','tool-assistant':'#71829a','tool-logs':'#637f86','tool-settings':'#66778c'},
-      },
-      managementDark: {
-        dark: true,
-        colors: {primary:'#a7bbcf',secondary:'#9aaec2',surface:'#202a37',background:'#151d27','on-surface':'#d4dce6',success:'#77baa3',warning:'#d1ae78',error:'#d78e96','tool-tutorial':'#9aafc5','tool-assistant':'#a8b4ca','tool-logs':'#8ab2ba','tool-settings':'#9aaec2'},
-      },
       pipecloud: {
         dark: false,
         colors: {
@@ -59,9 +47,16 @@ export const vuetify = createVuetify({
           'tool-logs': '#0f766e',
           'tool-settings': '#475569',
           secondary: '#475569',
-          success: '#0f9f6e',
-          error: '#dc2626',
-          warning: '#d97706',
+          success: '#07734f',
+          error: '#c52222',
+          warning: '#965300',
+          info: '#0369a1',
+          'on-primary': '#ffffff',
+          'on-secondary': '#ffffff',
+          'on-success': '#ffffff',
+          'on-error': '#ffffff',
+          'on-warning': '#ffffff',
+          'on-info': '#ffffff',
           surface: '#ffffff',
           background: '#f4f7fb',
         },
@@ -74,10 +69,17 @@ export const vuetify = createVuetify({
           'tool-assistant': '#705a98',
           'tool-logs': '#39766f',
           'tool-settings': '#5f6f7d',
-          secondary: '#5f6f7d',
-          success: '#3c7a63',
-          error: '#b65b5b',
-          warning: '#9a7440',
+          secondary: '#526471',
+          success: '#326850',
+          error: '#a04444',
+          warning: '#805a27',
+          info: '#3b627e',
+          'on-primary': '#ffffff',
+          'on-secondary': '#ffffff',
+          'on-success': '#ffffff',
+          'on-error': '#ffffff',
+          'on-warning': '#ffffff',
+          'on-info': '#ffffff',
           surface: '#eef1f4',
           background: '#dfe5ea',
         },
@@ -94,6 +96,13 @@ export const vuetify = createVuetify({
           success: '#34d399',
           error: '#f87171',
           warning: '#fbbf24',
+          info: '#7dd3fc',
+          'on-primary': '#0b1c33',
+          'on-secondary': '#142033',
+          'on-success': '#052019',
+          'on-error': '#3f0a0a',
+          'on-warning': '#321d04',
+          'on-info': '#082f49',
           surface: '#1f2937',
           background: '#111827',
         },
@@ -101,3 +110,4 @@ export const vuetify = createVuetify({
     },
   },
 })
+watch(i18n.global.locale, locale => { vuetify.locale.current.value = locale === 'zh-CN' ? 'zhHans' : 'en' }, { immediate: true })

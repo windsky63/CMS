@@ -1,7 +1,7 @@
 import { computed } from 'vue'
 import { workbenchTheme as uiTheme } from '../../../../services/themeSettings'
 
-export const isDarkVTableTheme = computed(() => ['pipecloudDark','managementDark'].includes(uiTheme.value))
+export const isDarkVTableTheme = computed(() => uiTheme.value === 'pipecloudDark')
 export const vTableThemeKey = computed(() => uiTheme.value)
 
 const lightPalette = {
@@ -78,7 +78,7 @@ const grayPalette = {
 
 export function getVTablePalette() {
   if (isDarkVTableTheme.value) return darkPalette
-  if (['pipecloudGray','managementGray'].includes(uiTheme.value)) return grayPalette
+  if (uiTheme.value === 'pipecloudGray') return grayPalette
   return lightPalette
 }
 

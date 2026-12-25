@@ -359,7 +359,7 @@ onBeforeUnmount(() => {
       <div ref="host" class="spool-structure-canvas" />
       <div v-if="!hasModel" class="spool-structure-empty">
         <v-icon icon="mdi-cube-off-outline" size="42" />
-        <strong>暂无可渲染结构</strong>
+        <strong>{{ $label("暂无可渲染结构") }}</strong>
         <span>{{ t('spoolStructureDataHint') }}</span>
       </div>
     </div>
@@ -367,15 +367,15 @@ onBeforeUnmount(() => {
     <div class="component-detail-panel">
       <div v-if="selectedComponent" class="component-detail-content">
         <div class="selected-component-summary">
-          <span>模型元件</span>
+          <span>{{ $label("模型元件") }}</span>
           <strong>{{ displayValue(selectedComponent.materialDescription || selectedComponent.description || selectedComponent.name || selectedComponent.type) }}</strong>
           <small>{{ displayValue(selectedComponent.materialCode || selectedComponent.id) }}</small>
         </div>
         <div class="selected-component-details">
-          <span>管线：{{ displayValue(selectedComponent.pipelineName || selectedComponent.lineNo) }}</span>
-          <span>类型：{{ displayValue(selectedComponent.type) }}</span>
-          <span>规格：{{ displayValue(selectedComponent.spec || selectedComponent.nominalSize) }}</span>
-          <span>元件 ID：{{ displayValue(selectedComponent.id) }}</span>
+          <span>{{ $label("管线：") }}{{ displayValue(selectedComponent.pipelineName || selectedComponent.lineNo) }}</span>
+          <span>{{ $label("类型：") }}{{ displayValue(selectedComponent.type) }}</span>
+          <span>{{ $label("规格：") }}{{ displayValue(selectedComponent.spec || selectedComponent.nominalSize) }}</span>
+          <span>{{ $label("元件 ID：") }}{{ displayValue(selectedComponent.id) }}</span>
         </div>
       </div>
       <div v-else class="component-detail-placeholder">
@@ -383,7 +383,7 @@ onBeforeUnmount(() => {
           icon="mdi-cursor-default-click-outline"
           size="22"
           role="img"
-          aria-label="选择元件以查看模型信息"
+          :aria-label="$label(&quot;选择元件以查看模型信息&quot;)"
         />
       </div>
     </div>

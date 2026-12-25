@@ -23,7 +23,7 @@ defineProps({
         size="x-small"
         variant="text"
         density="comfortable"
-        aria-label="查看说明"
+        :aria-label="$label(&quot;查看说明&quot;)"
       />
     </template>
     <span>{{ text }}</span>

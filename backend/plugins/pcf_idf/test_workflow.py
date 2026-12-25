@@ -56,6 +56,31 @@ class WorkflowTests(TransactionTestCase):
         with self.assertRaises(ValidationError):
             authorize_inputs(self.ctx, payload)
 
+    def test_more_than_100_files_can_be_uploaded_and_authorized(self):
+        response = self.client.post(f'/api/pipecloud/pcf_idf/uploads/?project_id={self.project.pk}', {
+            'files': [SimpleUploadedFile(f'line-{index}.pcf', b'PCF') for index in range(101)],
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(len(Job.objects.get().payload['files']), 101)
+        from .workflow import authorize_inputs
+        from platform_core.models import FileVersion
+        # File-center files may exceed the local-upload limit and have no batch cap.
+        FileVersion.objects.update(size=2 * 1024**3)
+        authorize_inputs(self.ctx, Job.objects.get().payload)
+
+    @override_settings(ERP_MAX_FILE_SIZE=4)
+    def test_local_upload_limit_applies_to_each_file_not_the_batch(self):
+        url = f'/api/pipecloud/pcf_idf/uploads/?project_id={self.project.pk}'
+        response = self.client.post(url, {'files': [
+            SimpleUploadedFile('one.pcf', b'1234'), SimpleUploadedFile('two.idf', b'1234'),
+        ]})
+        self.assertEqual(response.status_code, 200, response.content)
+        response = self.client.post(url, {'files': [
+            SimpleUploadedFile('small.pcf', b'1234'), SimpleUploadedFile('large.pcf', b'12345'),
+        ]})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(Job.objects.count(), 1)
+
     def test_cancelled_subprocess_is_terminated(self):
         from .workflow import run_isolated
         with TemporaryDirectory() as directory, patch('plugins.pcf_idf.workflow.subprocess.Popen') as spawn:

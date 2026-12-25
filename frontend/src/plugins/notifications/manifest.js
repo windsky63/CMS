@@ -1,1 +1,1 @@
-export default {id:'notifications',version:'1.1.0',apiVersion:1,requires:['approval'],homePanels:[{id:'notifications-inbox',load:()=>import('./Inbox.vue')}]}
+export default {id:'notifications',version:'1.3.0',apiVersion:1,requires:['approval'],routes:[{path:'/notifications',component:()=>import('./MessageCenter.vue')}],homePanels:[{id:'notifications-inbox',load:()=>import('./Inbox.vue')}]}

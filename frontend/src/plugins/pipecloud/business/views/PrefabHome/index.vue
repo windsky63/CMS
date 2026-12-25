@@ -35,7 +35,7 @@ import { watchUiMessageSources } from '../../services/uiMessages'
 
 const { smAndDown: isMobile } = useDisplay()
 const { app: selectedProject, hasPermission } = useApplication()
-const { account, edit, createFor } = inject('erpApps')
+const { edit } = inject('erpApps')
 const constraint = ref(null)
 const canSetSequence = computed(() => constraint.value && hasPermission('pipecloud.configure') &&
   hasPermission('project.edit') && hasPermission(constraint.value.id ? 'form.record.edit' : 'form.record.create'))
@@ -612,21 +612,17 @@ onBeforeUnmount(() => {
   />
 
   <v-sheet v-if="showHomeProjectLayout" class="home-project-layout" :class="{ 'is-single': !showProjectData || !showProjectWeldInfo }" color="transparent">
-    <v-card v-if="showProjectData" class="module-panel project-panel" variant="flat">
+    <v-card v-if="showProjectData" class="module-panel project-panel project-settings-panel" variant="flat">
       <div class="section-head">
         <h2>{{ t('projectData') }}</h2>
-        <v-btn v-if="hasPermission('project.edit')" variant="text" prepend-icon="mdi-pencil" @click="edit(selectedProject)">编辑应用</v-btn>
+        <v-btn v-if="hasPermission('project.edit')" variant="text" prepend-icon="mdi-pencil" @click="edit(selectedProject)">{{ $label("编辑应用") }}</v-btn>
       </div>
       <h3 class="text-h6 text-break">{{ selectedProject.name }}</h3>
-      <p class="mb-4">开始日期 {{ selectedProject.start_date || '未设置' }}</p>
+      <p class="mb-4">{{ $label("开始日期") }} {{ selectedProject.start_date || $label('未设置') }}</p>
       <v-select v-if="constraint" :model-value="constraint.sequence" :items="processSequenceOptions"
-        label="防腐与焊接工序顺序" :disabled="!canSetSequence || saving" :loading="saving"
+        :label="$label(&quot;防腐与焊接工序顺序&quot;)" :disabled="!canSetSequence || saving" :loading="saving"
         variant="outlined" density="comfortable" @update:model-value="setSequence" />
-      <p v-if="constraint?.sequence === 'no_fixed_order'" class="text-body-2 text-medium-emphasis mb-4">允许同一项目混合施工：不同管线和焊口可分别先焊接后防腐，或先防腐后焊接。各工序按实际完成情况保存；焊接前仍需完成下料。</p>
-      <div class="project-file-actions">
-        <v-btn variant="tonal" to="/home">切换应用</v-btn>
-        <v-btn v-if="account.admin" color="primary" prepend-icon="mdi-plus" @click="createFor('pipecloud')">新建项目应用</v-btn>
-      </div>
+      <p v-if="constraint?.sequence === 'no_fixed_order'" class="text-body-2 text-medium-emphasis mb-4">{{ $label("允许同一项目混合施工：不同管线和焊口可分别先焊接后防腐，或先防腐后焊接。各工序按实际完成情况保存；焊接前仍需完成下料。") }}</p>
     </v-card>
 
     <v-card
@@ -696,3 +692,10 @@ onBeforeUnmount(() => {
     </v-card>
   </v-sheet>
 </template>
+
+<style scoped>
+.home-project-layout > .project-settings-panel{height:auto;min-height:0;align-self:start}
+.project-settings-panel > .v-input{flex:0 0 auto}
+.weld-panel > :not(.project-vtable-host){flex-shrink:0}
+.weld-panel .project-init-alert{overflow:visible}
+</style>

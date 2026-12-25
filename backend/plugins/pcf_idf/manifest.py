@@ -1,7 +1,9 @@
 from platform_core.registry import Plugin
 
 plugin = Plugin(
-    id='pcf_idf', version='1.1.0',
+    id='pcf_idf', version='1.5.0', singleton_application=True,
+    default_application={'name':'PCF/IDF 解析','entry':'/pcf_idf'},
+    application_permissions=('pcf_idf.view',),
     urls='plugins.pcf_idf.urls',
     job_handlers={'pcf_idf.parse': {'handler': 'plugins.pcf_idf.workflow.execute',
         'authorize': 'plugins.pcf_idf.workflow.authorize', 'title': 'PCF/IDF 解析', 'timeout': 3600, 'attempts': 1}},

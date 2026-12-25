@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "administrator": {
+    "name": "管理员",
+    "permissions": [
+      "project.view",
+      "project.edit",
+      "form.view",
+      "form.record.create",
+      "form.record.edit",
+      "workflow.design",
+      "workflow.start",
+      "workflow.manage",
+      "dashboard.view",
+      "dashboard.edit",
+      "dashboard.pages",
+      "dashboard.restore",
+      "assistant.use",
+      "pcf_idf.view",
+      "pcf_idf.run",
+      "pipecloud.view",
+      "pipecloud.run",
+      "prefab_depth.view",
+      "prefab_depth.run",
+      "directory.manage",
+      "applications.manage",
+      "form.design",
+      "form.ai",
+      "pipecloud.configure"
+    ]
+  },
+  "new_user": {
+    "name": "普通用户",
+    "permissions": [
+      "project.view",
+      "form.view"
+    ]
+  }
+}

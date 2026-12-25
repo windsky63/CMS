@@ -31,6 +31,9 @@ def balance(request):
 @require_http_methods(['GET', 'PUT'])
 def conversations(request):
     owner = owner_key(request)
+    expected=request.headers.get('X-Assistant-Owner')
+    if expected and expected!=owner:
+        return JsonResponse({'error':'账号会话已变化，请重新加载聊天记录。'},status=403)
     if request.method == 'GET':
         history = AssistantConversationHistory.objects.filter(owner=owner).first()
         return JsonResponse({'conversations': history.conversations if history else [], 'storageScope': owner})

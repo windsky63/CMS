@@ -16,3 +16,4 @@ frontend/public/plugin-contracts.json
 **/*.sqlite3
 **/*.sql
 **/*.log
+releases

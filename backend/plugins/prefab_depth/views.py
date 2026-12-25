@@ -34,4 +34,13 @@ def run(request, ctx):
     from .sources import submit
     return submit(ctx, int(request.POST.get('source_project_id', 0)),
                   json.loads(request.POST.get('files', '[]')), json.loads(request.POST.get('options', '{}')),
-                  request.FILES.get('external'))
+                  request.FILES.get('external'),json.loads(request.POST.get('selection','null')))
+
+
+@endpoint(['POST'])
+def selection_preview(request,ctx):
+    from plugins.pcf_idf.api import source_selection
+    from django.core.exceptions import ValidationError
+    body=json.loads(request.body or '{}')
+    if not isinstance(body,dict):raise ValidationError('文件选择条件无效')
+    return source_selection(ctx,int(body.get('source_project_id',0)),body,plugin_id='prefab_depth')

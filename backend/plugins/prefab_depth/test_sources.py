@@ -20,7 +20,10 @@ class ExistingSourceTests(TransactionTestCase):
         self.override.enable()
         self.admin = get_user_model().objects.create_superuser('source-admin', password='test')
         self.user = get_user_model().objects.create_user('source-reader')
-        self.target = create_application(self.admin, '预制结果', 'prefab_depth')
+        from platform_core.models import PluginApplication
+        from pipecloud.models import Project
+        self.target = Project.objects.create(project_name='prefab_depth')
+        PluginApplication.objects.create(plugin_id='prefab_depth', project=self.target)
         self.source = Project.objects.create(project_name='工程项目资料')
         self.other = Project.objects.create(project_name='不可访问的项目')
         target_role = AccessRole.objects.create(name='计算', permissions=['project.view', 'project.edit', 'prefab_depth.view', 'prefab_depth.run'])
@@ -80,6 +83,15 @@ class ExistingSourceTests(TransactionTestCase):
         files.upload(Context(self.admin, self.source), SimpleUploadedFile('L.pcf', SOURCE.encode()), self.file['id'], self.file['revision'])
         self.assertEqual(self.submit().status_code, 400)
 
+    def test_folder_source_selection_uses_the_shared_parser_contract(self):
+        from platform_core.file_folders import save
+        folder=save(Context(self.admin,self.source),{'name':'工程图纸'})
+        stored=files.upload(Context(self.admin,self.source),SimpleUploadedFile('folder.pcf',SOURCE.encode()),folder_id=folder['id'])
+        params={'project_id':self.target.pk,'source_project_id':self.source.pk,'folder_id':folder['id'],'recursive':'true','cursor':'start'}
+        result=self.client.get('/api/pipecloud/prefab_depth/sources/files/',params)
+        self.assertEqual(result.status_code,200,result.content)
+        self.assertEqual([row['id'] for row in result.json()['files']],[stored['id']])
+
     def test_form_files_follow_source_form_read_permission(self):
         from pipecloud.services import business_tables
         table = business_tables.save_definition(self.source, {'name': '设计资料表', 'fields': [
@@ -94,3 +106,24 @@ class ExistingSourceTests(TransactionTestCase):
         self.source_role.permissions.append('form.view')
         self.source_role.save()
         self.assertIn(stored['id'], [item['id'] for item in self.client.get(url, params).json()['files']])
+
+    def test_lazy_folder_rules_empty_skip_and_fixed_job_manifest(self):
+        from platform_core import file_folders
+        from platform_core.models import Job
+        folder=file_folders.save(Context(self.admin,self.source),{'name':'Empty'})
+        selection={'folders':[{'folder_id':folder['id'],'revision':folder['revision'],'table_id':None,'unit':'U'}]}
+        body={'source_project_id':self.source.pk,'files':'[]','options':'{}','selection':json.dumps(selection)}
+        url=f'/api/pipecloud/prefab_depth/runs/?project_id={self.target.pk}'
+        response=self.client.post(url,body)
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json(),{'job':None,'skipped':True})
+        self.assertEqual(Job.objects.count(),0)
+        stored=files.upload(Context(self.admin,self.source),SimpleUploadedFile('chosen.pcf',SOURCE.encode()),folder_id=folder['id'])
+        preview=self.client.post(f'/api/pipecloud/prefab_depth/sources/selection/?project_id={self.target.pk}',{'source_project_id':self.source.pk,'files':[],'selection':selection},content_type='application/json')
+        self.assertEqual(preview.status_code,200,preview.content)
+        self.assertEqual([row['id'] for row in preview.json()['files']],[stored['id']])
+        response=self.client.post(url,body)
+        self.assertEqual(response.status_code,200,response.content)
+        item=Job.objects.get()
+        files.upload(Context(self.admin,self.source),SimpleUploadedFile('later.pcf',SOURCE.encode()),folder_id=folder['id'])
+        self.assertEqual([row['id'] for row in item.payload['files']],[stored['id']])

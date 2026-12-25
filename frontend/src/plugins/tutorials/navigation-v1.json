@@ -1,0 +1,295 @@
+{
+  "modules": [
+    {
+      "key": "initialization",
+      "name": "初始化预制",
+      "description": "读取焊口初始化数据，完成自动焊划分，并生成预制焊口库。",
+      "actions": [
+        {
+          "name": "生成预制焊口库",
+          "module": "初始化预制",
+          "initializationFilters": [
+            {
+              "key": "prefabWeldArea",
+              "stage": "可预制焊口过滤",
+              "field": "焊口区域",
+              "operator": "等于",
+              "value": "S",
+              "defaultEnabled": true
+            },
+            {
+              "key": "prefabMaterialType",
+              "stage": "可预制焊口过滤",
+              "field": "材料类型",
+              "operator": "等于",
+              "value": "CS",
+              "defaultEnabled": true
+            },
+            {
+              "key": "autoJointType",
+              "stage": "自动焊口过滤",
+              "field": "连接类型",
+              "operator": "等于",
+              "value": "BW",
+              "defaultEnabled": true
+            },
+            {
+              "key": "autoWallThickness",
+              "stage": "自动焊口过滤",
+              "field": "壁厚",
+              "operator": "介于（含边界）",
+              "value": "6 ～ 25",
+              "defaultEnabled": true
+            },
+            {
+              "key": "autoDiameter",
+              "stage": "自动焊口过滤",
+              "field": "寸径",
+              "operator": "介于（含边界）",
+              "value": "8 ～ 24",
+              "defaultEnabled": true
+            },
+            {
+              "key": "autoSegmentNo",
+              "stage": "自动焊口过滤",
+              "field": "管段号",
+              "operator": "排除",
+              "value": "空值",
+              "defaultEnabled": true
+            }
+          ],
+          "key": "prefab-weld-library",
+          "available": true
+        }
+      ],
+      "files": [],
+      "readyCount": 0,
+      "totalCount": 0
+    },
+    {
+      "key": "arrival",
+      "name": "到货管理",
+      "description": "汇总入库单，维护管子材料库和管件法兰材料库。",
+      "actions": [],
+      "files": [],
+      "readyCount": 0,
+      "totalCount": 0
+    },
+    {
+      "key": "materialLocking",
+      "name": "材料匹配与锁定",
+      "description": "按项目约束匹配并锁定焊口材料，更新材料到货状态并展示管子切割占用。",
+      "actions": [
+        {
+          "name": "材料匹配与锁定",
+          "module": "材料匹配与锁定",
+          "key": "material-locking",
+          "available": true
+        }
+      ],
+      "files": [],
+      "readyCount": 0,
+      "totalCount": 0
+    },
+    {
+      "key": "antiCorrosion",
+      "name": "防腐管理及排产",
+      "description": "根据材料锁定结果生成需防腐焊口的防腐预排产和防腐委托。",
+      "actions": [
+        {
+          "name": "生成防腐预排产",
+          "module": "防腐管理及排产",
+          "key": "anti-corrosion-pre-schedule",
+          "available": true
+        },
+        {
+          "name": "生成防腐委托",
+          "module": "防腐管理及排产",
+          "key": "anti-corrosion-schedule",
+          "available": true
+        }
+      ],
+      "files": [],
+      "readyCount": 0,
+      "totalCount": 0
+    },
+    {
+      "key": "cutting",
+      "name": "下料管理及排产",
+      "description": "提取材料已到货、已防腐且尚未下料的焊口，生成下料预排产和下料排产单。",
+      "actions": [
+        {
+          "name": "生成下料预排产",
+          "module": "下料管理及排产",
+          "key": "weld-pre-schedule",
+          "available": true
+        },
+        {
+          "name": "生成下料排产单",
+          "module": "下料管理及排产",
+          "key": "cutting-schedule",
+          "available": true
+        }
+      ],
+      "files": [],
+      "readyCount": 0,
+      "totalCount": 0
+    },
+    {
+      "key": "welding",
+      "name": "焊接管理及排产",
+      "description": "在初始化预制和下料预排产确认完成后，生成焊接预排产和焊接排产单。",
+      "actions": [
+        {
+          "name": "生成焊接预排产",
+          "module": "焊接管理及排产",
+          "key": "welding-pre-schedule",
+          "available": true
+        },
+        {
+          "name": "生成焊接排产单",
+          "module": "焊接管理及排产",
+          "key": "auto-weld-schedule",
+          "available": true
+        }
+      ],
+      "files": [],
+      "readyCount": 0,
+      "totalCount": 0
+    },
+    {
+      "key": "schedule",
+      "name": "总排产计划",
+      "description": "按预排产结果滚动生成未来下料计划、焊接计划和总排产计划。",
+      "actions": [
+        {
+          "name": "生成所有计划",
+          "module": "总排产计划",
+          "key": "future-schedule",
+          "available": true
+        }
+      ],
+      "files": [],
+      "readyCount": 0,
+      "totalCount": 0
+    }
+  ],
+  "actions": [
+    {
+      "name": "生成预制焊口库",
+      "module": "初始化预制",
+      "initializationFilters": [
+        {
+          "key": "prefabWeldArea",
+          "stage": "可预制焊口过滤",
+          "field": "焊口区域",
+          "operator": "等于",
+          "value": "S",
+          "defaultEnabled": true
+        },
+        {
+          "key": "prefabMaterialType",
+          "stage": "可预制焊口过滤",
+          "field": "材料类型",
+          "operator": "等于",
+          "value": "CS",
+          "defaultEnabled": true
+        },
+        {
+          "key": "autoJointType",
+          "stage": "自动焊口过滤",
+          "field": "连接类型",
+          "operator": "等于",
+          "value": "BW",
+          "defaultEnabled": true
+        },
+        {
+          "key": "autoWallThickness",
+          "stage": "自动焊口过滤",
+          "field": "壁厚",
+          "operator": "介于（含边界）",
+          "value": "6 ～ 25",
+          "defaultEnabled": true
+        },
+        {
+          "key": "autoDiameter",
+          "stage": "自动焊口过滤",
+          "field": "寸径",
+          "operator": "介于（含边界）",
+          "value": "8 ～ 24",
+          "defaultEnabled": true
+        },
+        {
+          "key": "autoSegmentNo",
+          "stage": "自动焊口过滤",
+          "field": "管段号",
+          "operator": "排除",
+          "value": "空值",
+          "defaultEnabled": true
+        }
+      ],
+      "key": "prefab-weld-library",
+      "available": true
+    },
+    {
+      "name": "生成材料库",
+      "module": "到货管理",
+      "key": "arrival-library",
+      "available": true
+    },
+    {
+      "name": "更新预制焊口库材料到货状态",
+      "module": "到货管理",
+      "key": "update-weld-arrival-status",
+      "available": true
+    },
+    {
+      "name": "材料匹配与锁定",
+      "module": "材料匹配与锁定",
+      "key": "material-locking",
+      "available": true
+    },
+    {
+      "name": "生成防腐委托",
+      "module": "防腐管理及排产",
+      "key": "anti-corrosion-schedule",
+      "available": true
+    },
+    {
+      "name": "生成防腐预排产",
+      "module": "防腐管理及排产",
+      "key": "anti-corrosion-pre-schedule",
+      "available": true
+    },
+    {
+      "name": "生成焊接排产单",
+      "module": "焊接管理及排产",
+      "key": "auto-weld-schedule",
+      "available": true
+    },
+    {
+      "name": "生成焊接预排产",
+      "module": "焊接管理及排产",
+      "key": "welding-pre-schedule",
+      "available": true
+    },
+    {
+      "name": "生成下料预排产",
+      "module": "下料管理及排产",
+      "key": "weld-pre-schedule",
+      "available": true
+    },
+    {
+      "name": "生成下料排产单",
+      "module": "下料管理及排产",
+      "key": "cutting-schedule",
+      "available": true
+    },
+    {
+      "name": "生成所有计划",
+      "module": "总排产计划",
+      "key": "future-schedule",
+      "available": true
+    }
+  ]
+}

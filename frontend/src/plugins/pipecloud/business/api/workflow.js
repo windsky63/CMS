@@ -1,6 +1,7 @@
 import { API_PREFIX, postJson, requestJson } from './http'
 import { submitJob, waitForJob } from '../../../../platform/jobs/api'
 import { uploadFilesRequest } from './uploads'
+import { previewRequest } from '../../../../platform/requestTransport'
 
 export function fetchSummary(params, options = {}) {
   return requestJson(`/summary/?${params}`, options)
@@ -52,6 +53,8 @@ export function discardStagedPlans(params, stageTokens, options = {}) {
 
 export function beaconDiscardStagedPlans(params, stageTokens) {
   if (typeof navigator === 'undefined' || !stageTokens?.length) return false
+  const preview = previewRequest(`/pipecloud/business/schedule/stage/discard/?${params}`, { method:'POST', body:JSON.stringify({stageTokens}) })
+  if (preview) { preview.response.catch(() => {}); return true }
   return navigator.sendBeacon(
     `${API_PREFIX}/schedule/stage/discard/?${params}`,
     new Blob([JSON.stringify({ stageTokens })], { type: 'application/json' }),

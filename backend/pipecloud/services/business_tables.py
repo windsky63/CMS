@@ -24,10 +24,13 @@ def custom_key(table):
     return f'custom:{table.pk}'
 
 
-def describe(table):
+def describe(table, *, row_count=None, has_stored_rows=None, statistics=True, design_policy=None):
+    from platform_core.form_layout import stored_layout
+    from platform_core.form_design import policy
     return {'id': table.pk, 'key': custom_key(table), 'name': table.name, 'fields': table.fields,
-            'hasStoredRows': models.BusinessTableRow.all_objects.filter(table=table).exists(),
-            'revision': table.revision, 'rowCount': table.row_count if hasattr(table, 'row_count') else table.rows.count()}
+            'layout': stored_layout(table),'design_policy':policy(table) if design_policy is None else design_policy,
+            'hasStoredRows': models.BusinessTableRow.all_objects.filter(table=table).exists() if has_stored_rows is None else has_stored_rows,
+            'revision': table.revision, 'rowCount': None if not statistics else row_count if row_count is not None else table.row_count if hasattr(table, 'row_count') else table.rows.count()}
 
 
 def target_descriptor(project, key):
@@ -54,7 +57,7 @@ def target_descriptor(project, key):
     return {'key': key, 'name': name, 'fields': [{'key': field, 'label': label, 'type': 'text', 'unique': True, 'required': True}], 'query': query, 'lookup': lookup, 'model': model}
 
 
-def catalog(project):
+def catalog(project, *, statistics=True, summary=False):
     builtins = []
     for key in builtin_tables(project):
         item = target_descriptor(project, key)
@@ -63,11 +66,12 @@ def catalog(project):
     from platform_core.record_context import current
     from platform_core import data
     actor=current().actor
-    custom=[]
-    for table in accessible(project, actor).order_by('id'):
-        if actor is None:custom.append({**describe(table),**describe_access(table,project)});continue
-        custom.append(data.describe(data.DataContext(actor,project,'catalog'),table))
-    return {'tables': custom, 'targets': [*builtins, *custom]}
+    from platform_core.descriptions import catalog_descriptions
+    tables=accessible(project,actor).order_by('id')
+    if summary:tables=tables.select_related(None).only('id','project_id','name')
+    custom=catalog_descriptions(project,actor,list(tables),statistics=statistics,summary=summary)
+    targets=[] if summary else [*builtins, *(custom if statistics else [{key:item[key] for key in ('key','name','fields')} for item in custom])]
+    return {'tables': custom, 'targets': targets}
 
 
 def validate_fields(project, fields, table=None):
@@ -83,6 +87,18 @@ def validate_fields(project, fields, table=None):
         if not label or len(label) > 120 or label in labels or kind not in TYPES:
             raise TableError('字段名称或类型无效，字段名称不能重复')
         field = {'key': key, 'label': label, 'type': kind, 'required': bool(raw.get('required')), 'unique': bool(raw.get('unique'))}
+        if 'query_index' in raw and type(raw['query_index']) is not bool:raise TableError('查询加速设置无效')
+        if raw.get('query_index'):
+            if kind not in {'number','integer','money','date','datetime','member'}:raise TableError('查询加速适用于数值、日期和人员字段')
+            field['query_index']=True
+        if 'layout' in raw:
+            layout = raw['layout']
+            if (not isinstance(layout, dict) or 'span' not in layout or set(layout) - {'span','start_row'}
+                    or type(layout['span']) is not int or layout['span'] not in (12, 6, 4, 3)
+                    or ('start_row' in layout and type(layout['start_row']) is not bool)):
+                raise TableError('字段布局须为整行、半行、三分之一行或四分之一行')
+            field['layout'] = {'span': layout['span']}
+            if layout.get('start_row'): field['layout']['start_row'] = True
         if raw.get('lookup'):field['lookup']=raw['lookup']
         if kind in STRUCTURED and (field['unique'] or raw.get('reference')):raise TableError('JSON 和附件字段不能作为唯一键或关联键')
         if kind=='enum':
@@ -93,7 +109,7 @@ def validate_fields(project, fields, table=None):
             from platform_core.directory import dictionary
             from django.db import connection
             config=raw.get('dictionary')
-            if not isinstance(config,dict) or set(config)!={'scope','code'} or config['scope'] not in {'global','application'} or not isinstance(config['code'],str):raise TableError('请选择公共或应用字典')
+            if not isinstance(config,dict) or set(config)!={'scope','code'} or config['scope'] != 'global' or not isinstance(config['code'],str):raise TableError('请选择跨应用公共字典')
             selected_dictionary=dictionary(project,config,lock=connection.in_atomic_block)
             field['dictionary']={'scope':config['scope'],'code':selected_dictionary.code}
         if raw.get('control'):
@@ -101,6 +117,11 @@ def validate_fields(project, fields, table=None):
             control = field_control(raw['control']) if isinstance(raw['control'], str) else None
             if not control or control['base_type'] != kind: raise TableError('字段控件未启用或基础类型不匹配')
             field['control'] = raw['control']
+            if control.get('options_validator'):
+                from django.utils.module_loading import import_string
+                from django.core.exceptions import ValidationError
+                try:field['control_options']=import_string(control['options_validator'])(raw.get('control_options',{}))
+                except (ValidationError,ValueError,TypeError) as exc:raise TableError(str(exc)) from exc
         reference = raw.get('reference')
         if reference:
             if not isinstance(reference, dict) or not isinstance(reference.get('table'), str):
@@ -128,6 +149,8 @@ def validate_fields(project, fields, table=None):
 
 
 def save_definition(project, payload, table_id=None, *, creation_callback=None):
+    from platform_core.form_layout import validate_layout, save_layout, stored_layout, prune_layout
+    layout = validate_layout(payload['layout'], payload.get('fields', [])) if 'layout' in payload else None
     if table_id and creation_callback is not None: raise TableError('创建回调不能用于修改已有表单')
     from platform_core.record_context import current
     from platform_core.role_access import require
@@ -137,6 +160,10 @@ def save_definition(project, payload, table_id=None, *, creation_callback=None):
         require(current().actor, project, 'form.design', table, whole=table is None)
     old = models.BusinessTable.objects.filter(project=project, pk=table_id).values('name', 'fields', 'revision').first() if table_id else None
     table = _save_definition(project, payload, table_id, creation_callback=creation_callback)
+    if layout is None:
+        previous_layout = stored_layout(table)
+        cleaned_layout = prune_layout(previous_layout, table.fields)
+        if cleaned_layout != previous_layout: layout = cleaned_layout
     try:
         storage.sync_structure(table, old['fields'] if old else None)
     except Exception:
@@ -145,6 +172,7 @@ def save_definition(project, payload, table_id=None, *, creation_callback=None):
         else:
             models.BusinessTable.objects.filter(pk=table.pk).delete()
         raise
+    if layout is not None: save_layout(table, layout)
     models.BusinessTable.objects.filter(pk=table.pk).update(schema_busy=False)
     table.schema_busy = False
     return table
@@ -154,6 +182,8 @@ def save_definition(project, payload, table_id=None, *, creation_callback=None):
 def delete_definition(project, table_id, revision):
     models.Project.objects.select_for_update().get(pk=project.pk)
     table = models.BusinessTable.objects.get(pk=table_id)
+    from platform_core.form_design import assert_action
+    assert_action(table,'delete')
     from platform_core.record_context import current
     from platform_core.role_access import require
     if current().actor is not None: require(current().actor, project, 'form.delete', table)
@@ -172,20 +202,12 @@ def delete_definition(project, table_id, revision):
     table.delete()
 
 
-@transaction.atomic
-def _save_definition(project, payload, table_id=None, *, creation_callback=None):
-    models.Project.objects.select_for_update().get(pk=project.pk)
-    table = models.BusinessTable.objects.filter(project=project, pk=table_id).first() if table_id else None
-    if table_id and not table:
-        raise TableError('表不存在')
-    if table and table.schema_busy:
-        raise TableError('表结构正在更新，请稍后重试')
-    if table and payload.get('revision') != table.revision:
-        raise TableError('表结构已更新，请刷新后重试')
+def validate_definition(project, payload, table=None):
+    """Validate a complete design without writing metadata or changing SQL columns."""
     name = str(payload.get('name') or '').strip()
     if not name or len(name) > 120:
         raise TableError('请填写有效表名')
-    if models.BusinessTable.objects.filter(project=project, name=name).exclude(pk=table_id).exists():
+    if models.BusinessTable.objects.filter(project=project, name=name).exclude(pk=table.pk if table else None).exists():
         raise TableError('当前项目中已有同名表')
     fields = validate_fields(project, payload.get('fields'), table)
     by_key = {f['key']: f for f in fields}
@@ -196,6 +218,10 @@ def _save_definition(project, payload, table_id=None, *, creation_callback=None)
                 if not new or any(new.get(k) != old.get(k) for k in ('type', 'required', 'unique', 'reference','dictionary','lookup')):
                     raise TableError('已有数据的字段只能修改显示名称；可新增非必填字段')
                 if old['type']=='enum' and not set(old['options'])<=set(new['options']):raise TableError('已有数据时不能移除枚举选项')
+                if new.get('control') and (new.get('control')!=old.get('control') or new.get('control_options')!=old.get('control_options')):
+                    for row in models.BusinessTableRow.all_objects.filter(table=table).only('values').iterator(chunk_size=200):
+                        try:normalize(new,row.values.get(old['key']))
+                        except (TableError,ValueError):raise TableError('已有记录不符合新控件约束，请先处理历史数据')
             old_keys = {f['key'] for f in table.fields}
             if any(f['required'] for f in fields if f['key'] not in old_keys):
                 raise TableError('已有数据的表只能新增非必填字段')
@@ -206,6 +232,23 @@ def _save_definition(project, payload, table_id=None, *, creation_callback=None)
                     target = by_key.get(ref['field'])
                     if not target or not target['unique'] or target['type'] != field['type']:
                         raise TableError(f'键被“{other.name}”使用，不能删除或修改其类型')
+    from platform_core.form_design import assert_definition
+    assert_definition(table,fields)
+    return name, fields
+
+
+@transaction.atomic
+def _save_definition(project, payload, table_id=None, *, creation_callback=None):
+    models.Project.objects.select_for_update().get(pk=project.pk)
+    table = models.BusinessTable.objects.filter(project=project, pk=table_id).first() if table_id else None
+    if table_id and not table:
+        raise TableError('表不存在')
+    if table and table.schema_busy:
+        raise TableError('表结构正在更新，请稍后重试')
+    if table and payload.get('revision') != table.revision:
+        raise TableError('表结构已更新，请刷新后重试')
+    name, fields = validate_definition(project, payload, table)
+    if table:
         table.name, table.fields, table.revision = name, fields, table.revision + 1
         table.schema_busy = True
         table.save()
@@ -226,6 +269,9 @@ def normalize(field, value):
         if control.get('validator') and normalized is not None:
             try: normalized = import_string(control['validator'])(normalized)
             except (ValidationError, ValueError) as exc: raise TableError(str(exc)) from exc
+        if control.get('field_validator'):
+            try:normalized=import_string(control['field_validator'])(field,normalized)
+            except (ValidationError,ValueError) as exc:raise TableError(str(exc)) from exc
     return _normalize_base(field, normalized)
 
 
@@ -294,7 +340,8 @@ def resolve_reference(project, reference, value):
 def save_row(project, table_id, payload, row_id=None):
     from platform_core.form_access import resolve
     table = resolve(project, table_id, write=True)
-    models.Project.objects.select_for_update().get(pk=table.project_id)
+    from platform_core.write_preparation import prepared_table
+    if prepared_table(project,table_id) is None:models.Project.objects.select_for_update().get(pk=table.project_id)
     table = resolve(project, table_id, write=True)
     if table.schema_busy:
         raise TableError('表结构正在更新，请稍后重试')

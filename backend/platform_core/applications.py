@@ -22,7 +22,7 @@ def ensure_applications(plugin_ids=None):
         if not plugin.default_application:
             continue
         from .models import ApplicationDeletion
-        if ApplicationDeletion.objects.filter(default_plugins__contains=[plugin.id]).exists():
+        if not plugin.singleton_application and ApplicationDeletion.objects.filter(default_plugins__contains=[plugin.id]).exists():
             continue
         if not PluginApplication.objects.filter(plugin_id=plugin.id).exists():
             try:
@@ -87,7 +87,7 @@ def initialize_application(plugin, application):
 
 def application_types():
     return [{'id': plugin.id, 'name': plugin.default_application['name']}
-            for plugin in installed() if plugin.default_application]
+            for plugin in installed() if plugin.default_application and not plugin.singleton_application]
 
 
 def application_plugin(project):
@@ -134,6 +134,7 @@ def describe_application(project, permissions):
     result['enabled_plugins'] = [item['id'] for item in features if item['enabled']]
     result['plugin_entries'] = {item['id']: item['entry_path'] for item in features if item['entry_path']}
     plugin = application_plugin(project)
+    result['can_delete'] = not bool(plugin and plugin.singleton_application)
     if plugin:
         result['plugin_id'] = plugin.id
         if {'project.view', *plugin.application_permissions} <= permissions:
@@ -159,7 +160,8 @@ def application_catalog(actor):
 
 @transaction.atomic
 def reorder_applications(actor, order, previous_order):
-    if not actor.is_authenticated or not actor.is_active or not actor.is_superuser:
+    from .preset_roles import global_allows
+    if not actor.is_authenticated or not actor.is_active or not global_allows(actor, 'applications.manage'):
         raise PermissionDenied('需要管理员权限调整应用顺序')
     if any(not isinstance(value, list) or any(type(item) is not int or item <= 0 for item in value)
            or len(value) != len(set(value)) for value in (order, previous_order)):
@@ -215,11 +217,14 @@ def _icon_background(value):
 
 
 def create_application(actor, name, plugin_id=None, *, start_date=None, icon='document', icon_background=''):
-    if not actor.is_active or not actor.is_superuser:
+    from .preset_roles import global_allows
+    if not actor.is_authenticated or not actor.is_active or not global_allows(actor, 'applications.manage'):
         raise PermissionDenied('需要管理员权限')
     plugin = None
     if plugin_id is not None:
         plugin = next((item for item in installed() if item.id == plugin_id and (item.default_application or item.application_extension)), None)
+        if plugin and plugin.singleton_application:
+            raise ValidationError('此插件使用自带的默认应用，不支持创建其他应用')
         if not plugin:
             raise ValidationError('应用插件不存在或未启用')
     with transaction.atomic():
@@ -262,10 +267,11 @@ def update_application(actor, project_id, changes):
 
 
 def visible_applications(queryset):
+    singleton_ids = [p.id for p in discover().values() if p.singleton_application]
     active = [p.id for p in validation_registry() if p.default_application]
     # An extension being disabled must never hide its host application's manual forms.
     active += [p.id for p in discover().values() if p.application_extension]
     return queryset.filter(
         Q(plugin_application__isnull=True) | Q(plugin_application__plugin_id__in=active),
         Q(application_instance__isnull=True) | Q(application_instance__plugin_id__in=active),
-    ).exclude(plugin_application__isnull=False, application_instance__isnull=False)
+    ).exclude(plugin_application__isnull=False, application_instance__isnull=False).exclude(application_instance__plugin_id__in=singleton_ids)

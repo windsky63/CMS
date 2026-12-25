@@ -24,7 +24,10 @@ class PipeCloudFieldUpgradeTests(TransactionTestCase):
         self.url = f'/api/pipecloud/pipecloud/field-upgrade/?project_id={self.project.pk}'
         self.table = Repository(self.project, self.user, 'WeldingPlanRow').table
         old_fields = [{**field, 'type': 'text'} if field['key'] == 'completed_flag' else field for field in self.table.fields]
-        self.table = forms.save_definition(self.project, {'name': self.table.name, 'fields': old_fields, 'revision': self.table.revision}, self.table.pk)
+        from unittest.mock import patch
+        # Seed the historical schema; ordinary user design now rejects this downgrade.
+        with patch('platform_core.form_design.assert_definition'):
+            self.table = forms.save_definition(self.project, {'name': self.table.name, 'fields': old_fields, 'revision': self.table.revision}, self.table.pk)
         ApplicationPlugin.objects.filter(project=self.project, plugin_id='pipecloud').update(initialized_version=2)
 
     def tearDown(self):

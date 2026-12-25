@@ -22,6 +22,11 @@ class PrefabBrowserTests(LiveServerTestCase):
         super().tearDown()
 
     def test_calculation_and_shared_parsing_workspaces(self):
+        from platform_core.applications import create_application
+        from platform_core.models import PluginApplication
+        from pipecloud.models import Project
+        parser_app = Project.objects.create(project_name='pcf_idf')
+        PluginApplication.objects.create(plugin_id='pcf_idf', project=parser_app)
         stopped, errors = Event(), []
 
         def work():
@@ -40,7 +45,7 @@ class PrefabBrowserTests(LiveServerTestCase):
             source.write_text(fixtures.SOURCE, encoding='utf-8')
             environment = {**os.environ, 'ERP_TEST_BACKEND': self.live_server_url,
                            'ERP_TEST_SESSION': self.client.session.session_key,
-                           'ERP_TEST_PROJECT': str(self.project.pk), 'ERP_TEST_SOURCE': str(source)}
+                           'ERP_TEST_PROJECT': str(self.project.pk), 'ERP_PARSER_PROJECT': str(parser_app.pk), 'ERP_TEST_SOURCE': str(source)}
             script = Path(__file__).resolve().parents[3]/'frontend/tests/prefab-depth.browser.cjs'
             worker.start()
             try:

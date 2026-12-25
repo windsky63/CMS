@@ -19,6 +19,31 @@ class QueryExportTests(TransactionTestCase):
             storage.drop_table(table)
         super().tearDown()
 
+    def test_export_authorization_does_not_read_business_records(self):
+        from unittest.mock import patch
+        from platform_core.context import Context
+        from . import exports
+        with patch('plugins.pipecloud.exports.query', side_effect=AssertionError('授权不应读取业务记录')):
+            exports.authorize(Context(self.user, self.project), {'fileIds':['role:ProjectConstraint']})
+
+    def test_download_rechecks_permission_after_export_completion(self):
+        from django.contrib.auth import get_user_model
+        from pipecloud.models import AccessRole, UserProjectRole
+        member = get_user_model().objects.create_user('export_member')
+        role = AccessRole.objects.create(name='临时导出权限', permissions=['project.view','form.view','pipecloud.view'])
+        UserProjectRole.objects.create(user=member,project=self.project,role=role)
+        self.client.force_login(member)
+        response = self.client.post(f'{self.prefix}files/batch-export/start/?project_id={self.project.pk}',
+                                    {'fileIds':['role:ProjectConstraint']}, content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertTrue(run_one())
+        job = Job.objects.get(pk=response.json()['jobId'])
+        self.assertEqual(job.status,'succeeded',job.error)
+        role.permissions.remove('form.view')
+        role.save(update_fields=['permissions'])
+        response = self.client.get(f'{self.prefix}files/batch-export/download/', {'project_id':self.project.pk,'jobId':job.pk})
+        self.assertEqual(response.status_code,403,response.content)
+
     def test_library_offset_pagination_above_old_limit(self):
         repo = Repository(self.project, self.user, 'WeldLibraryRow')
         BusinessTableRow.objects.bulk_create([BusinessTableRow(table=repo.table,

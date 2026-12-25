@@ -1,7 +1,12 @@
 <script setup>
+import {translateUi as uiCopy} from "../../i18n"
+import {language as uiLocale} from '../../i18n'
+import { translateUi } from '../../i18n'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { API_PREFIX, postForm, postJson, requestJson } from '../../api/http'
 import { reconcileUnits } from './fileJobState'
+import DesignFileUpload from './DesignFileUpload.vue'
+import SourceFiles from './SourceFiles.vue'
 
 const props = defineProps({
   projectId: { type: [Number, String], required: true },
@@ -12,7 +17,14 @@ const props = defineProps({
   submitJob: Function, canSubmit: { type: Boolean, default: true },
   inputTitle: { type: String, default: '源文件与运行参数' },
   submitLabel: { type: String, default: '提交后台任务' },
+  applicationName: {type:String,default:''},
+  icon: {type:String,default:'mdi-file-code-outline'},
 })
+const batchUnit = ref('')
+const sourceSelecting=ref(false),notice=ref('')
+const hasSourceSelection=computed(()=>selection.value.files.length>0||(selection.value.selection?.folders.length||0)>0)
+const inputMode=ref('existing'),selection=ref({sourceProjectId:null,files:[]})
+watch(inputMode,()=>{files.value=[];units.value=[];selection.value={sourceProjectId:null,files:[]}})
 const files = ref([]), units = ref([]), external = ref(null), error = ref(''), busy = ref(false)
 const permissions = ref([]), history = ref([]), job = ref(null), preview = ref(null), page = ref(1), sheet = ref('')
 const workerOnline = ref(true), loadingPreview = ref(false)
@@ -20,7 +32,6 @@ const canRun = computed(() => permissions.value.includes(props.runPermission) &&
 const running = computed(() => job.value && ['queued', 'running'].includes(job.value.status))
 const statusText = { queued: '等待执行', running: '正在执行', succeeded: '已完成', failed: '失败', cancelled: '已取消' }
 const visibleColumns = computed(() => (preview.value?.columns || []).filter(key => !key.startsWith('_')))
-const totalSize = computed(() => [...files.value, ...(external.value ? [external.value] : [])].reduce((sum, file) => sum + file.size, 0))
 let generation = 0, timer, previewGeneration = 0, disposed = false
 const scoped = (path, extra = {}) => `${path}?${new URLSearchParams({ project_id: props.projectId, ...extra })}`
 const display = value => value == null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value)
@@ -75,14 +86,25 @@ async function selectJob(item) {
 }
 
 async function submit() {
-  if (busy.value) return
+  if (busy.value||sourceSelecting.value) return
   const expected = generation
-  error.value = ''; busy.value = true
+  error.value = ''; notice.value=''; busy.value = true
   try {
     let data
-    if (props.submitJob) data = await props.submitJob({ external: external.value, options: props.options })
+    if(inputMode.value==='existing') {
+      if(!selection.value.sourceProjectId||!hasSourceSelection.value)throw new Error(uiCopy('请选择来源应用和设计文件'))
+      const body=new FormData()
+      body.append('source_project_id',selection.value.sourceProjectId)
+      body.append('files',JSON.stringify(selection.value.files.map(({id,revision,unit})=>({id,revision,unit}))))
+      body.append('selection',JSON.stringify(selection.value.selection||{folders:[]}))
+      body.append('options',JSON.stringify(props.options))
+      if(external.value)body.append('external',external.value)
+      data=await postForm(scoped(`${props.endpoint}/runs/`),body)
+    }
+    else if (props.submitJob) data = await props.submitJob({ external: external.value, options: props.options })
     else {
-      if (!files.value.length || files.value.length > 100 || totalSize.value > 256 * 1024 * 1024) throw new Error('请选择 1 至 100 个设计文件，总大小不超过 256 MiB。')
+      if (!files.value.length) throw new Error(uiCopy('请选择至少一个设计文件。'))
+      if ([...files.value, ...(external.value ? [external.value] : [])].some(file => file.size > 1024 * 1024 * 1024)) throw new Error(uiCopy('单个文件不能超过 1 GiB。'))
       const body = new FormData()
       files.value.forEach(file => body.append('files', file))
       body.append('units', JSON.stringify(units.value))
@@ -91,6 +113,7 @@ async function submit() {
       data = await postForm(scoped(`${props.endpoint}/uploads/`), body)
     }
     if (disposed || expected !== generation) return
+    if(data.skipped){notice.value='没有匹配的设计文件，本次未创建任务';return}
     await loadHistory(expected)
     if (disposed || expected !== generation) return
     await selectJob(data.job)
@@ -115,8 +138,8 @@ async function cancel() {
 watch(() => props.projectId, async id => {
   const expected = ++generation
   clearTimeout(timer); previewGeneration++
-  files.value = []; external.value = null; permissions.value = []; history.value = []; job.value = null
-  preview.value = null; error.value = ''; busy.value = false; loadingPreview.value = false
+  selection.value={sourceProjectId:null,files:[]};files.value = []; external.value = null; permissions.value = []; history.value = []; job.value = null
+  preview.value = null; error.value = ''; notice.value=''; busy.value = false; loadingPreview.value = false
   if (!id) return
   try {
     const me = await requestJson(scoped('/accounts/me/'))
@@ -132,46 +155,48 @@ onBeforeUnmount(() => { disposed = true; generation++; clearTimeout(timer) })
 
 <template>
   <section class="file-job-workspace">
-    <slot name="heading" :busy="busy" :canRun="canRun"><div class="workspace-heading"><div><h1>{{ title }}</h1><p>{{ description }}</p></div></div></slot>
-    <v-alert v-if="error" type="error" closable @click:close="error = ''">{{ error }}</v-alert>
+    <slot name="heading" :busy="busy" :canRun="canRun"><header class="workspace-heading"><span class="workspace-icon"><v-icon :icon="icon" size="27"/></span><div><h1>{{ title }}</h1><p v-if="applicationName">{{applicationName}}</p><p v-if="description">{{ description }}</p></div><v-spacer/><v-btn to="/home" variant="text" prepend-icon="mdi-arrow-left">{{ $label("返回应用") }}</v-btn></header></slot>
+    <v-alert v-if="error" type="error" closable @click:close="error = ''">{{$label(error)}}</v-alert>
+    <v-alert v-if="notice" type="info" closable @click:close="notice=''">{{ $label(notice) }}</v-alert>
     <v-card variant="outlined" :title="inputTitle">
       <v-card-text>
+        <v-btn-toggle v-model="inputMode" mandatory color="primary" class="input-mode mb-4" :disabled="!canRun||busy"><v-btn value="existing" prepend-icon="mdi-cloud-outline">{{ $label("云端上传") }}</v-btn><v-btn value="upload" prepend-icon="mdi-upload">{{ $label("本地上传") }}</v-btn></v-btn-toggle>
         <slot name="source" :disabled="!canRun || busy">
-        <v-file-input v-model="files" label="PCF / IDF 设计文件" accept=".pcf,.idf" multiple chips show-size :disabled="!canRun || busy" />
-        <div v-if="files.length" class="source-list">
-          <div v-for="(file, index) in files" :key="`${file.name}-${index}`" class="source-row">
-            <span class="source-name">{{ file.name }}</span>
-            <v-text-field v-model="units[index]" label="所属单元" density="compact" hide-details maxlength="120" :disabled="busy || !canRun" />
-          </div>
-        </div>
-        <p class="text-medium-emphasis mb-4">最多 100 个设计文件，总大小不超过 256 MiB，单个文件不超过文件中心限制。同一单元内文件名不能重复。</p>
+        <SourceFiles v-if="inputMode==='existing'" :key="projectId" :project-id="projectId" :endpoint="endpoint" :disabled="!canRun||busy" @change="selection=$event" @busy="sourceSelecting=$event"/>
+        <template v-else>
+        <DesignFileUpload v-model="files" accept=".pcf,.idf" multiple editable :disabled="!canRun || busy">
+          <template #file="{index}"><v-text-field v-model="units[index]" :label="$label(&quot;所属单元&quot;)" density="compact" hide-details maxlength="120" :disabled="busy || !canRun"/></template>
+        </DesignFileUpload>
+        <div v-if="files.length" class="task-controls mb-4"><v-text-field v-model="batchUnit" :label="$label(&quot;统一设置所属单元&quot;)" density="compact" hide-details maxlength="120" :disabled="busy || !canRun"/><v-btn variant="tonal" :disabled="busy || !canRun || !batchUnit.trim()" @click="units = files.map(() => batchUnit.trim())">{{ $label("应用到全部文件") }}</v-btn></div>
+        <p class="text-medium-emphasis mb-4"> {{ $label("同一单元内文件名不能重复。") }} </p>
+        </template>
         </slot>
         <slot name="options" :disabled="!canRun || busy" />
-        <v-file-input v-if="allowExternal" v-model="external" label="可选：外部焊口表（XLSX）" accept=".xlsx" :disabled="!canRun || busy" show-size />
-        <v-btn color="primary" :disabled="!canRun || (submitJob ? !canSubmit : !files.length)" :loading="busy" @click="submit">{{ submitLabel }}</v-btn>
-        <p v-if="!canRun" class="text-medium-emphasis mt-3">运行需要计算权限和应用编辑权限，可联系管理员授权。</p>
+        <DesignFileUpload v-if="allowExternal" v-model="external" :label="$label(&quot;可选：外部焊口表（XLSX）&quot;)" accept=".xlsx" :hint="$label(&quot;可选资料 · 一个 XLSX 文件，最大 1 GiB&quot;)" :disabled="!canRun || busy"/>
+        <v-btn class="file-job-submit" color="primary" :disabled="!canRun || sourceSelecting || (inputMode==='existing'? !selection.sourceProjectId||!hasSourceSelection : submitJob ? !canSubmit : !files.length)" :loading="busy" @click="submit">{{ submitLabel }}</v-btn>
+        <p v-if="!canRun" class="text-medium-emphasis mt-3"> {{ $label("运行需要计算权限和应用编辑权限，可联系管理员授权。") }} </p>
       </v-card-text>
     </v-card>
-    <v-card variant="outlined" title="任务与结果">
+    <v-card variant="outlined" :title="$label(&quot;任务与结果&quot;)">
       <v-card-text>
         <div class="task-controls">
-          <v-select :model-value="job?.id" :items="history" :item-title="item => `#${item.id} · ${statusText[item.status]} · ${new Date(item.created_at).toLocaleString()}`" item-value="id" label="最近任务" hide-details @update:model-value="id => selectJob(history.find(item => item.id === id))" />
-          <v-btn variant="text" @click="loadHistory().catch(cause => error = cause.message)">刷新任务</v-btn>
+          <v-select :model-value="job?.id" :items="history" :item-title="item => `#${item.id} · ${translateUi(statusText[item.status])} · ${new Date(item.created_at).toLocaleString(uiLocale)}`" item-value="id" :label="$label(&quot;最近任务&quot;)" hide-details @update:model-value="id => selectJob(history.find(item => item.id === id))" />
+          <v-btn variant="text" @click="loadHistory().catch(cause => error = cause.message)"> {{ $label("刷新任务") }} </v-btn>
         </div>
-        <v-alert v-if="!workerOnline && running" type="info" class="mt-3">后台工作进程尚未在线，任务会在工作进程启动后执行。</v-alert>
+        <v-alert v-if="!workerOnline && running" type="info" class="mt-3"> {{ $label("后台工作进程尚未在线，任务会在工作进程启动后执行。") }} </v-alert>
         <div v-if="job" class="mt-4">
-          <div class="task-controls"><strong>{{ statusText[job.status] }} · {{ job.progress }}%</strong><span>{{ job.message }}</span><v-btn v-if="running && canRun" variant="text" color="error" :disabled="job.cancel_requested" @click="cancel">{{ job.cancel_requested ? '正在取消' : '取消任务' }}</v-btn></div>
+          <div class="task-controls"><strong>{{ $label(statusText[job.status]) }} · {{ job.progress }}%</strong><span>{{ job.message }}</span><v-btn v-if="running && canRun" variant="text" color="error" :disabled="job.cancel_requested" @click="cancel">{{ job.cancel_requested ? $label("正在取消") : $label("取消任务") }}</v-btn></div>
           <v-progress-linear v-if="running" :model-value="job.progress" :indeterminate="job.status === 'queued'" class="my-3" />
           <v-alert v-if="job.error" type="error" class="mt-3">{{ job.error }}</v-alert>
         </div>
-        <p v-else class="text-medium-emphasis mt-4">暂无任务。选择设计文件后提交，结果会保存在文件中心。</p>
+        <p v-else class="text-medium-emphasis mt-4"> {{ $label("暂无任务。选择设计文件后提交，结果会保存在文件中心。") }} </p>
         <v-progress-linear v-if="loadingPreview" indeterminate class="mt-3" />
         <template v-if="preview">
           <slot name="summary" :summary="preview.summary" />
-          <div class="download-links my-4"><v-btn v-for="item in preview.files" :key="item.id" :href="downloadUrl(item)" variant="tonal" size="small" prepend-icon="mdi-download">{{ fileLabels[item.name] || item.name }}</v-btn></div>
-          <v-select :model-value="sheet" :items="preview.sheets" label="结果工作表" hide-details class="mb-3" @update:model-value="value => { sheet = value; page = 1; loadPreview() }" />
-          <v-table fixed-header height="480" density="compact" class="result-table"><thead><tr><th v-for="column in visibleColumns" :key="column">{{ column }}</th></tr></thead><tbody><tr v-for="(row, index) in preview.rows" :key="index"><td v-for="column in visibleColumns" :key="column">{{ display(row[column]) }}</td></tr><tr v-if="!preview.rows.length"><td :colspan="visibleColumns.length || 1">本工作表没有记录</td></tr></tbody></v-table>
-          <div class="task-controls mt-3"><span>共 {{ preview.total }} 条，每页 100 条</span><v-pagination v-model="page" :length="Math.max(1, Math.ceil(preview.total / 100))" :total-visible="5" @update:model-value="loadPreview" /></div>
+          <div class="download-links my-4"><v-btn v-for="item in preview.files" :key="item.id" :href="downloadUrl(item)" variant="tonal" size="small" prepend-icon="mdi-download">{{ $label(fileLabels[item.name] || item.name) }}</v-btn></div>
+          <v-select :model-value="sheet" :items="preview.sheets" :label="$label(&quot;结果工作表&quot;)" hide-details class="mb-3" @update:model-value="value => { sheet = value; page = 1; loadPreview() }" />
+          <v-table fixed-header height="480" density="compact" class="result-table"><thead><tr><th v-for="column in visibleColumns" :key="column">{{ column }}</th></tr></thead><tbody><tr v-for="(row, index) in preview.rows" :key="index"><td v-for="column in visibleColumns" :key="column">{{ display(row[column]) }}</td></tr><tr v-if="!preview.rows.length"><td :colspan="visibleColumns.length || 1"> {{ $label("本工作表没有记录") }} </td></tr></tbody></v-table>
+          <div class="task-controls mt-3"><span> {{ $label("共") }} {{ preview.total }} {{ $label("条，每页 100 条") }} </span><v-pagination v-model="page" :length="Math.max(1, Math.ceil(preview.total / 100))" :total-visible="5" @update:model-value="loadPreview" /></div>
         </template>
       </v-card-text>
     </v-card>
@@ -179,5 +204,9 @@ onBeforeUnmount(() => { disposed = true; generation++; clearTimeout(timer) })
 </template>
 
 <style scoped>
+.file-job-submit{margin-top:20px}
+
 .file-job-workspace{display:grid;gap:20px;max-width:1600px;margin:0 auto}.workspace-heading h1{font-size:24px;font-weight:600}.workspace-heading p{margin-top:8px;color:inherit;opacity:.72;line-height:1.7}.source-list{display:grid;gap:12px;margin-bottom:20px}.source-row{display:flex;gap:16px;align-items:center}.source-name{flex:1;overflow-wrap:anywhere}.source-row .v-text-field{max-width:280px;min-width:160px}.task-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.task-controls .v-select{min-width:260px;flex:1}.download-links{display:flex;flex-wrap:wrap;gap:8px}.result-table :deep(th),.result-table :deep(td){white-space:nowrap;max-width:440px;overflow:hidden;text-overflow:ellipsis}.result-table :deep(td){font-size:13px}@media(max-width:600px){.source-row{align-items:flex-start;flex-direction:column;gap:8px}.source-row .v-text-field{width:100%;max-width:none}.task-controls .v-select{min-width:100%}}
 </style>
+
+<style scoped>.workspace-heading{display:flex;align-items:center;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--line)}.workspace-icon{display:grid;place-items:center;width:48px;height:48px;flex:none;border-radius:12px;background:rgba(var(--v-theme-primary),.07);color:rgb(var(--v-theme-primary))}.workspace-heading h1{font-size:24px}.workspace-heading p{margin-top:3px;font-size:13px;color:var(--muted)}.file-job-workspace>.v-card{border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:none}.file-job-workspace :deep(.v-card-title){font-size:17px;font-weight:600;padding:18px 20px;border-bottom:1px solid var(--line)}.file-job-workspace :deep(.v-card-text){padding:20px}.input-mode{border:1px solid var(--line);border-radius:9px}.input-mode :deep(.v-btn){font-size:13px;padding:0 16px}@media(max-width:600px){.workspace-heading{flex-wrap:wrap}.file-job-workspace :deep(.v-card-text){padding:16px}.workspace-heading h1{font-size:21px}}</style>

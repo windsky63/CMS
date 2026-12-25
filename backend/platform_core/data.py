@@ -23,7 +23,7 @@ class DataContext:
         require_permission(self.actor, self.project, code)
 
 
-def describe(context, table):
+def describe(context, table, *, row_count=None, count_rows=True):
     context.require('form.view')
     allowed = permissions.readable_fields(context.project, context.actor, table)
     fields=[];dictionaries={}
@@ -36,18 +36,19 @@ def describe(context, table):
             item=dictionaries[key]
             field={**field,'options':[{'title':entry['label'],'value':entry['key'],'props':{'disabled':not entry['active']}} for entry in item.items]}
         fields.append(field)
-    from .role_access import allows
+    from .role_access import allowed_codes
     from pipecloud.services.rbac import permissions_for
-    codes = [code for code in permissions_for(context.actor, context.project) if allows(context.actor, context.project, code, table)]
-    return {**forms.describe(table), **describe_access(table, context.project), 'permissions': sorted(codes),
+    codes = allowed_codes(context.actor, context.project, permissions_for(context.actor, context.project), table)
+    if row_count is None and count_rows: row_count = permissions.scoped_rows(context.project, context.actor, table).count()
+    return {**forms.describe(table, row_count=row_count,statistics=count_rows), **describe_access(table, context.project), 'permissions': sorted(codes),
             'fields': fields,
-            'rowCount': permissions.scoped_rows(context.project, context.actor, table).count()}
+            'rowCount': row_count}
 
 
-def query(context, table_id, spec=None, *, row_scope=None):
+def _record_query(context, table_id, spec, row_scope=None):
     context.require('form.view')
     spec = {} if spec is None else spec
-    if not isinstance(spec, dict) or set(spec)-{'filter','sort','fields','page','page_size','group_by','metrics','expand'}: raise ValidationError('查询参数无效')
+    if not isinstance(spec, dict) or set(spec)-{'filter','sort','fields','page','page_size','group_by','metrics','expand','cursor'}: raise ValidationError('查询参数无效')
     table = resolve(context.project, table_id)
     if table.schema_busy:
         raise ValidationError('表结构正在升级，请完成升级后再查询记录')
@@ -66,6 +67,12 @@ def query(context, table_id, spec=None, *, row_scope=None):
         if fields_for(table)[item['field']]['type'] in STRUCTURED:raise ValidationError('JSON 和附件字段不支持排序')
         rows,alias=typed(rows,table,item['field']);ordering.append(('-' if item.get('direction')=='desc' else '')+alias)
     rows=rows.order_by(*ordering,'pk')
+    return table,rows,columns,queryable
+
+
+def query(context, table_id, spec=None, *, row_scope=None):
+    spec = {} if spec is None else spec
+    table,rows,columns,queryable=_record_query(context,table_id,spec,row_scope)
     group=spec.get('group_by',[]);metrics=spec.get('metrics',[])
     if not isinstance(group,list) or len(group)>3 or any(key not in queryable for key in group): raise PermissionDenied('分组字段不可用')
     if not isinstance(metrics,list) or len(metrics)>20: raise ValidationError('指标格式或数量无效')
@@ -93,30 +100,25 @@ def query(context, table_id, spec=None, *, row_scope=None):
         return {'table':describe(context,table),'groups':result,'group_by':group,'metrics':metrics}
     page,size=spec.get('page',1),spec.get('page_size',50)
     if type(page)is not int or type(size)is not int or page<1 or not 1<=size<=500: raise ValidationError('分页参数无效')
-    total=rows.count();pages=max(1,(total+size-1)//size);page=min(page,pages)
+    cursor_info={}
+    if 'cursor' in spec:
+        if row_scope is not None:raise ValidationError('当前业务查询不支持连续浏览')
+        from .cursor_pagination import page as cursor_page
+        page_rows,cursor_info=cursor_page(context,table,rows,spec,size);total=pages=None
+    else:
+        total=rows.count();pages=max(1,(total+size-1)//size);page=min(page,pages)
+        page_rows=list(rows[(page-1)*size:page*size].select_related('platform_metadata'))
     records=[]
     expansions=spec.get('expand',[])
     if not isinstance(expansions,list) or len(expansions)>5: raise ValidationError('关联展开最多 5 项')
     with mutation(context.actor,context.project,context.source):
-        for row in rows[(page-1)*size:page*size].select_related('platform_metadata'):
+        for row in page_rows:
             payload=forms.record_payload(row)
             payload['values']={key:value for key,value in payload['values'].items() if key in columns}
-            if expansions:
-                payload['references']={}
-                for expansion in expansions:
-                    if not isinstance(expansion,dict) or set(expansion)-{'field','fields'} or expansion.get('field') not in queryable: raise PermissionDenied('关联字段不可用')
-                    field=fields_for(table)[expansion['field']];value=row.values.get(field['key'])
-                    if not field.get('reference'): raise ValidationError('字段未配置关联')
-                    if value is None: continue
-                    target,target_row=forms.resolve_reference(context.project,field['reference'],value)
-                    if 'table' not in target: raise ValidationError('仅支持 CMS 表单关联展开')
-                    if not permissions.scoped_rows(context.project,context.actor,target['table']).filter(pk=target_row.pk).exists(): continue
-                    desired=expansion.get('fields',list(permissions.readable_fields(context.project,context.actor,target['table'])))
-                    if not isinstance(desired,list) or any(k not in permissions.readable_fields(context.project,context.actor,target['table']) for k in desired): raise PermissionDenied('关联包含不可读取字段')
-                    target_payload=forms.record_payload(target_row)
-                    target_payload['values']={k:v for k,v in target_payload['values'].items() if k in desired}
-                    payload['references'][field['key']]=target_payload
             records.append(payload)
+        if expansions:
+            from .reference_expansion import expand
+            expand(context,table,page_rows,records,expansions,queryable)
     attachment_keys=[f['key'] for f in table.fields if f['type']=='attachment' and f['key'] in columns]
     member_keys=[f['key'] for f in table.fields if f['type']=='member' and f['key'] in columns]
     if member_keys:
@@ -131,7 +133,32 @@ def query(context, table_id, spec=None, *, row_scope=None):
         names=dict(StoredFile.objects.filter(pk__in=ids).values_list('pk','name'))
         for record in records:
             record['attachmentFiles']={key:[{'id':pk,'name':names.get(pk,'附件')} for pk in record['values'].get(key) or []] for key in attachment_keys}
-    return {'table':describe(context,table),'rows':records,'total':total,'page':page,'page_size':size,'totalPages':pages}
+    unfiltered_count = total if row_scope is None and not spec.get('filter') else None
+    return {'table':describe(context,table,row_count=unfiltered_count,count_rows='cursor' not in spec),'rows':records,'total':total,'page':page,'page_size':size,'totalPages':pages,**cursor_info}
+
+
+def record_batches(context,table_id,spec,*,size=500):
+    """Bounded keyset batches for exports, retaining the caller's read snapshot."""
+    if not isinstance(spec,dict) or set(spec)-{'filter','sort','fields'} or type(size)is not int or not 1<=size<=500:
+        raise ValidationError('导出查询参数无效')
+    table,rows,columns,_=_record_query(context,table_id,spec)
+    ordering=rows.query.order_by
+    boundary=models.Q(pk__isnull=False)
+    while True:
+        batch=list(rows.filter(boundary)[:size])
+        if not batch:return
+        yield [{'values':{key:value for key,value in row.values.items() if key in columns}} for row in batch]
+        if len(batch)<size:return
+        last=batch[-1];boundary=models.Q(pk__in=[]);equal=models.Q(pk__isnull=False)
+        for order in ordering:
+            descending=order.startswith('-');key=order.lstrip('-');value=getattr(last,key)
+            if value is None:
+                following=models.Q(pk__in=[]) if descending else models.Q(**{key+'__isnull':False})
+            else:
+                following=models.Q(**{key+('__lt' if descending else '__gt'):value})
+                if descending:following |= models.Q(**{key+'__isnull':True})
+            boundary |= equal & following
+            equal &= models.Q(**{key:value})
 
 
 @transaction.atomic
@@ -139,7 +166,8 @@ def write(context, table_id, payload, row_id=None):
     context.require('form.record.edit' if row_id else 'form.record.create')
     if not isinstance(payload,dict): raise ValidationError('记录请求无效')
     table=resolve(context.project,table_id,write=True)
-    Project.objects.select_for_update().get(pk=table.project_id)
+    from .write_preparation import prepared_table
+    if prepared_table(context.project,table_id) is None:Project.objects.select_for_update().get(pk=table.project_id)
     values=payload.get('values')
     if not isinstance(values,dict): raise ValidationError('记录字段无效')
     if row_id:

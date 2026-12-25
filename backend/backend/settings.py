@@ -186,7 +186,9 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # Private files are served only through authorized download endpoints.
 PRIVATE_MEDIA_ROOT = Path(env('ERP_PRIVATE_MEDIA_ROOT', str(BASE_DIR / 'private_media')))
-ERP_MAX_FILE_SIZE = env_int('ERP_MAX_FILE_SIZE', 50 * 1024 * 1024, minimum=1)
+ERP_MAX_FILE_SIZE = env_int('ERP_MAX_FILE_SIZE', 1024 * 1024 * 1024, minimum=1)
+# Projects can contain arbitrarily many PCF/IDF files in one multipart request.
+DATA_UPLOAD_MAX_NUMBER_FILES = None
 FILE_UPLOAD_HANDLERS = [
     'platform_core.uploads.PrivateFileLimitHandler',
     'django.core.files.uploadhandler.MemoryFileUploadHandler',

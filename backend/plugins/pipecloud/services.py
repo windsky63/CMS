@@ -197,8 +197,17 @@ class Repository:
         self.table = check_table(project, role, self.binding)
         self.json_text = {f['key'] for f in self.table.fields if f.get('control') == 'pipecloud.json'}
 
-    def rows(self, offset=0, limit=100):
-        rows = scoped_rows(self.project, self.actor, self.table).order_by('pk')[offset:offset + limit]
+    def matching(self, filters=None):
+        rows = scoped_rows(self.project, self.actor, self.table)
+        for name,value in (filters or {}).items():
+            key,_,lookup = name.partition('__')
+            if key not in self.binding['fields'] or lookup not in ('','in'):
+                raise ValidationError('业务筛选字段或操作无效')
+            rows = rows.filter(**{f"values__{self.binding['fields'][key]}" + (f'__{lookup}' if lookup else ''):value})
+        return rows
+
+    def rows(self, offset=0, limit=100, *, filters=None):
+        rows = self.matching(filters).order_by('pk')[offset:offset + limit]
         return [{'id': row.pk, 'revision': row.revision, 'values': self.values(row)} for row in rows]
 
     def values(self, row):

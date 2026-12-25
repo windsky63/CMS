@@ -8,15 +8,15 @@ const emit=defineEmits(['group','table'])
     <template v-for="node in nodes" :key="node.id">
       <details v-if="node.kind==='group'" class="scope-folder">
         <summary class="scope-row">
-          <v-checkbox-btn :id="`scope-${prefix}-${node.id}`" :model-value="inherited||grant.groups.includes(node.id)" :disabled="disabled||inherited" :aria-label="`允许访问层级 ${node.name}`" color="primary" @click.stop @update:model-value="emit('group',node.id,$event)"/>
+          <v-checkbox-btn :id="`scope-${prefix}-${node.id}`" :model-value="inherited||grant.groups.includes(node.id)" :disabled="disabled||inherited" :aria-label="$label(&quot;允许访问层级 {p0}&quot;,{p0:(node.name)})" color="primary" @click.stop @update:model-value="emit('group',node.id,$event)"/>
           <MenuIcon name="folder"/><span class="scope-label">{{node.name}}</span>
-          <span v-if="inherited" class="scope-inherited">继承</span><v-icon class="scope-arrow" icon="mdi-chevron-right" size="18"/>
+          <span v-if="inherited" class="scope-inherited"> {{ $label("继承") }} </span><v-icon class="scope-arrow" icon="mdi-chevron-right" size="18"/>
         </summary>
         <RoleScopeBranch :nodes="node.children||[]" :grant="grant" :prefix="prefix" :inherited="inherited||grant.groups.includes(node.id)" :disabled="disabled" @group="(id,value)=>emit('group',id,value)" @table="(id,value)=>emit('table',id,value)"/>
       </details>
       <div v-else-if="node.kind==='form'" class="scope-row scope-form">
-        <v-checkbox-btn :id="`scope-${prefix}-table-${node.table_id}`" :model-value="inherited||grant.tables.includes(node.table_id)" :disabled="disabled||inherited" :aria-label="`允许访问表单 ${node.name}`" color="primary" @update:model-value="emit('table',node.table_id,$event)"/>
-        <MenuIcon name="document"/><span class="scope-label">{{node.name}}</span><span v-if="inherited" class="scope-inherited">继承</span>
+        <v-checkbox-btn :id="`scope-${prefix}-table-${node.table_id}`" :model-value="inherited||grant.tables.includes(node.table_id)" :disabled="disabled||inherited" :aria-label="$label(&quot;允许访问表单 {p0}&quot;,{p0:(node.name)})" color="primary" @update:model-value="emit('table',node.table_id,$event)"/>
+        <MenuIcon name="document"/><span class="scope-label">{{node.name}}</span><span v-if="inherited" class="scope-inherited"> {{ $label("继承") }} </span>
       </div>
     </template>
   </div>

@@ -48,6 +48,7 @@ def preflight(enabled, require_build=True):
             load(plugin)
         hooks = [plugin.config_validator, plugin.application_initializer, plugin.private_forms, *plugin.record_hooks, *plugin.config_upgrades.values(), *(control.get('validator','') for control in plugin.field_controls.values()), *(spec[key] for spec in plugin.job_handlers.values() for key in ('handler','authorize'))]
         hooks += [spec[key] for spec in plugin.ai_tools.values() for key in ('authorize','handler','prepare') if key in spec]
+        hooks += list(plugin.dashboard_panels.values())
         for hook in hooks:
             if not hook: continue
             try:

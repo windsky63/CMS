@@ -28,6 +28,17 @@ python scripts/smoke_docker.py
 
 `.env.docker` 中可以调整 `CMS_HTTP_PORT`。修改端口或域名时同步修改 `DJANGO_CSRF_TRUSTED_ORIGINS`，允许的域名填写在 `DJANGO_ALLOWED_HOSTS`，两者均使用英文逗号分隔。默认仅绑定本机；需要外部访问时配置 `CMS_BIND_ADDRESS` 和主机防火墙。
 
+例如通过服务器 IP 的 9000 端口直接访问时，将以下示意地址替换为真实地址：
+
+```dotenv
+CMS_BIND_ADDRESS=0.0.0.0
+CMS_HTTP_PORT=9000
+DJANGO_ALLOWED_HOSTS=服务器IP
+DJANGO_CSRF_TRUSTED_ORIGINS=http://服务器IP:9000
+```
+
+修改后执行 `docker compose --env-file .env.docker up -d` 重新创建受影响容器，并放行服务器对应端口。通过本机反向代理访问时可保留 `CMS_BIND_ADDRESS=127.0.0.1`；仅安装 Docker 和 Compose 的服务器可按仓库根目录 [部署说明](../DEPLOY.md) 中的容器命令生成配置，无需在宿主机安装 Python。
+
 公网部署应在前方配置 HTTPS 反向代理，将 `CMS_PUBLIC_SCHEME=https`、可信来源改为 HTTPS，并设置合适的 HSTS。该 scheme 是受控部署配置，Nginx 会覆盖外部传入的协议头。端口 8000 和数据库不映射到宿主机。AI 服务密钥可通过 `PIPECLOUD_AI_API_KEY` 配置；不需要外部模型时保持为空。
 
 ## 更新与维护

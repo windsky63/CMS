@@ -13,3 +13,4 @@ backend/private_media/
 backend/.plugin-state.json
 backend/.plugin-state.tmp
 frontend/public/plugin-contracts.json
+releases/

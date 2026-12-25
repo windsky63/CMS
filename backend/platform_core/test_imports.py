@@ -81,6 +81,14 @@ class ImportTests(TransactionTestCase):
         item=files.upload(self.ctx,SimpleUploadedFile('formula.xlsx',stream.getvalue()))
         with self.assertRaises(ValidationError):imports.read(self.ctx,item['id'],1)
 
+    def test_preview_preserves_zero_and_false_cells(self):
+        from openpyxl import Workbook
+        from io import BytesIO
+        book=Workbook();sheet=book.active;sheet.append(['编号','数量','状态']);sheet.append(['ZERO',0,False]);stream=BytesIO();book.save(stream)
+        item=files.upload(self.ctx,SimpleUploadedFile('zero.xlsx',stream.getvalue()))
+        result=imports.inspect(self.ctx,{'table_id':self.table.pk,'file_id':item['id']})
+        self.assertEqual(result['sample'],[['ZERO','0','False']])
+
     def test_xlsx_export_preserves_literal_formula_and_large_integer(self):
         from openpyxl import load_workbook
         from .job_worker import run_one

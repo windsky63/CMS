@@ -20,9 +20,6 @@ from platform_core.job_views import payload as job_payload
 from platform_core.registry import installed
 from .process_guard import filesystem_path
 
-MAX_TOTAL = 256 * 1024 * 1024
-
-
 @contextmanager
 def task_directory():
     with TemporaryDirectory(prefix='erp-design-') as temporary:
@@ -56,9 +53,9 @@ def safe_segment(value, *, max_length=120):
 def authorize_inputs(ctx, payload, *, external=False, source_context=None, allow_table_files=False):
     if not isinstance(payload, dict) or set(payload) != {'files', 'options', *({'external'} if external else set())}:
         raise ValidationError('任务参数无效')
-    if not isinstance(payload['options'], dict) or not isinstance(payload['files'], list) or not 1 <= len(payload['files']) <= 100:
-        raise ValidationError('每次接受 1 至 100 个设计文件')
-    seen, names, total = set(), set(), 0
+    if not isinstance(payload['options'], dict) or not isinstance(payload['files'], list) or not payload['files']:
+        raise ValidationError('请选择至少一个设计文件')
+    seen, names = set(), set()
     entries = [*payload['files'], *([payload['external']] if external and payload['external'] else [])]
     for index, entry in enumerate(entries):
         if (not isinstance(entry, dict) or set(entry) != {'id', 'revision', 'unit'} or type(entry['id']) is not int
@@ -78,25 +75,21 @@ def authorize_inputs(ctx, payload, *, external=False, source_context=None, allow
         if identity in names:
             raise ValidationError('同一单元中不能上传同名文件，请调整单元或文件名')
         names.add(identity)
-        version = stored.versions.get(number=entry['revision'])
-        total += version.size
-    if total > MAX_TOTAL:
-        raise ValidationError('输入文件总大小不得超过 256 MiB')
+        stored.versions.get(number=entry['revision'])
 
 
 @transaction.atomic
 def upload(ctx, uploaded, units, options, *, kind='pcf_idf.parse', external=None):
     plugin_id = kind.split('.')[0]
     require_access(ctx, plugin_id, write=True)
-    if not isinstance(uploaded, list) or not 1 <= len(uploaded) <= 100:
-        raise ValidationError('每次接受 1 至 100 个设计文件')
+    if not isinstance(uploaded, list) or not uploaded:
+        raise ValidationError('请选择至少一个设计文件')
     if units is None:
         units = ['未指定单元'] * len(uploaded)
     if not isinstance(units, list) or len(units) != len(uploaded):
         raise ValidationError('请为每个设计文件指定单元')
-    inputs = [*uploaded, *([external] if external else [])]
-    if sum(content.size for content in inputs) > MAX_TOTAL:
-        raise ValidationError('输入文件总大小不得超过 256 MiB')
+    for content in [*uploaded, *([external] if external else [])]:
+        files.validate_upload(content)
     names = set()
     for content, unit in zip(uploaded, units):
         safe_segment(content.name, max_length=240)
@@ -122,7 +115,11 @@ def upload(ctx, uploaded, units, options, *, kind='pcf_idf.parse', external=None
 
 def authorize(ctx, payload):
     require_access(ctx, write=True)
-    authorize_inputs(ctx, payload)
+    from .sources import source_context
+    has_source = isinstance(payload, dict) and 'source_project_id' in payload
+    source = source_context(ctx, payload['source_project_id']) if has_source else ctx
+    inputs = {key: value for key, value in payload.items() if key != 'source_project_id'} if isinstance(payload, dict) else payload
+    authorize_inputs(ctx, inputs, source_context=source, allow_table_files=has_source)
     if payload['options'] != {}:
         raise ValidationError('不支持的解析参数')
 
@@ -200,7 +197,9 @@ def execute_files(job, payload, *, module, source_context=None):
 
 def execute(job, payload):
     authorize(job.context, payload)
-    return execute_files(job, payload, module='plugins.pcf_idf.runner')
+    from .sources import source_context
+    source = source_context(job.context, payload['source_project_id']) if 'source_project_id' in payload else job.context
+    return execute_files(job, payload, module='plugins.pcf_idf.runner', source_context=source)
 
 
 def read_result(ctx, job_id, *, kind='pcf_idf.parse'):

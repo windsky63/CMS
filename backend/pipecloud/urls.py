@@ -9,6 +9,7 @@ urlpatterns = [
     path('accounts/session/', account_views.session, name='account-session'),
     path('accounts/register/', account_views.register, name='account-register'),
     path('accounts/csrf/', account_views.csrf_token, name='account-csrf'),
+    path('accounts/roles/default/', account_views.registration_default),
     path('accounts/roles/', account_views.roles),
     path('accounts/me/', account_views.account),
     path('accounts/users/', account_views.users),

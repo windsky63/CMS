@@ -1,7 +1,9 @@
 <script setup>
 import {computed,inject} from 'vue'
+import { t, translateLabel } from '../i18n'
 import {useRoute} from 'vue-router'
 import MenuLabel from './MenuLabel.vue'
+import {managementLinks} from '../platform/plugins/registry'
 const props=defineProps({mobile:Boolean,modelValue:Boolean})
 const emit=defineEmits(['update:modelValue'])
 const route=useRoute()
@@ -20,18 +22,18 @@ const items=computed(()=>[
     {title:'应用权限',to:'/management/permissions',icon:'mdi-shield-account-outline'},
     {title:'角色与权限',to:'/management/roles',icon:'mdi-shield-key-outline'},
   ]:[]),
-  {title:'返回前台',to:'/home',icon:'mdi-arrow-left'},
+  ...managementLinks.value.filter(item=>!item.adminOnly||admin.value),
 ])
 const navigationItems = computed(() => items.value.map(item => ({
-  title: item.title,
+  title: translateLabel(item.title),
   value: item.to,
-  props: { to: item.to, exact: true, title: item.title, value: item.to, prependIcon: item.icon },
+  props: { to: item.to, exact: true, title: translateLabel(item.title), value: item.to, prependIcon: item.icon },
 })))
 const activeMenu = computed(() => route.path)
 </script>
 <template>
   <v-navigation-drawer :permanent="!mobile" :temporary="mobile" :model-value="mobile?modelValue:true" width="220" class="management-sidebar" @update:model-value="emit('update:modelValue',$event)">
-    <div class="management-brand"><span class="management-pipe-mark" aria-hidden="true"/><div><strong>CMS</strong><small>后台管理</small></div></div>
+    <div class="management-brand"><v-btn to="/home" icon="mdi-arrow-left" variant="text" size="small" :aria-label="$label(&quot;返回前台&quot;)" v-tooltip:bottom="$label('返回前台')"/><div><strong>CMS</strong><small>{{ t('management') }}</small></div></div>
     <v-treeview :items="navigationItems" :activated="[activeMenu]" color="primary" density="compact" item-children="children" item-props="props" item-title="title" item-value="value" hide-actions open-on-click slim class="side-menu pipecloud-navigation">
       <template #item="{props}">
         <v-list-item v-bind="props" class="tree-root-item" :prepend-icon="props.prependIcon" :title="props.title" @click="emit('update:modelValue',false)"><template #title><MenuLabel :text="props.title"/></template></v-list-item>

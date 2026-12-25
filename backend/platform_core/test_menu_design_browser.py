@@ -11,6 +11,37 @@ from pipecloud.services import business_tables as forms, business_table_storage 
 
 @skipUnless(os.environ.get('ERP_BROWSER_URL'), '设置 ERP_BROWSER_URL 后执行浏览器验收')
 class MenuDesignBrowserTests(LiveServerTestCase):
+    def test_design_header_and_menu_expansion_persist(self):
+        user=get_user_model().objects.create_superuser('menu_expansion_admin','','Test-password-849372')
+        app=Project.objects.create(project_name='菜单状态验收')
+        other=Project.objects.create(project_name='其他应用菜单状态')
+        tables=[]
+        for project in (app,other):
+            table=forms.save_definition(project,{'name':'嵌套表单','fields':[
+                {'key':'code','label':'编号','type':'text','unique':True,'required':True},
+            ]})
+            tables.append(table)
+            ApplicationMenu.objects.create(project=project,nodes=[
+                {'id':'root','kind':'group','name':'主分组','children':[
+                    {'id':'nested','kind':'group','name':'子分组','children':[
+                        {'id':'form','kind':'form','table_id':table.pk,'name':table.name},
+                    ]},
+                ]},
+                {'id':'other','kind':'group','name':'其他分组','children':[]},
+            ])
+        self.client.force_login(user)
+        env={**os.environ,'ERP_TEST_BACKEND':self.live_server_url,
+             'ERP_TEST_SESSION':self.client.session.session_key,'ERP_TEST_PROJECT':str(app.pk),
+             'ERP_TEST_OTHER_PROJECT':str(other.pk),'ERP_TEST_TABLE':str(tables[0].pk)}
+        try:
+            with override_settings(CSRF_TRUSTED_ORIGINS=[os.environ['ERP_BROWSER_URL']]):
+                result=subprocess.run(['node',str(Path(__file__).resolve().parents[2]/'frontend/tests/application-design-layout.browser.cjs')],
+                    env=env,capture_output=True,text=True,encoding='utf-8',timeout=100)
+                self.assertEqual(result.returncode,0,result.stdout+result.stderr)
+        finally:
+            for table in BusinessTable.objects.all():
+                storage.drop_table(table)
+
     def test_menu_delete_actions_and_protected_form(self):
         from .models import PluginConfiguration
         user = get_user_model().objects.create_superuser('menu_delete_browser', '', 'Test-password-849372')

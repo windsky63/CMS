@@ -1,0 +1,57 @@
+const { chromium }=require(process.env.ERP_PLAYWRIGHT_MODULE || 'playwright')
+const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path')
+;(async()=>{
+ const browser=await chromium.launch({headless:true,executablePath:process.env.ERP_BROWSER_EXECUTABLE})
+ try{
+  const context=await browser.newContext({viewport:{width:1200,height:1000},timezoneId:'Asia/Shanghai'}),page=await context.newPage(),errors=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.route('**/date-probe',route=>route.fulfill({contentType:'text/html',body:`<div id="app"></div><script type="module">
+   import {createApp} from '/node_modules/.vite/deps/vue.js';import '/src/style.css';import '/src/styles/dialogs.css';
+   import {vuetify} from '/src/plugins/vuetify.js';import {i18n,translateUi} from '/src/i18n.js';import Probe from '/tests/fixtures/DateInputsProbe.vue';
+   const app=createApp(Probe);app.config.globalProperties.$label=translateUi;app.use(i18n).use(vuetify).mount('#app');
+  </script>`}))
+  await page.goto(`${process.env.ERP_BROWSER_URL || 'http://127.0.0.1:5174'}/date-probe`)
+  const date=page.getByRole('textbox',{name:'日期',exact:true}),popover=page.locator('.v-menu.v-overlay--active .date-input-popover')
+  await date.click();await popover.waitFor()
+  assert.equal(await popover.locator('.picker-day').count(),42)
+  assert.deepEqual(await popover.locator('.picker-weekdays span').allTextContents(),['一','二','三','四','五','六','日'])
+  await popover.getByRole('button',{name:'2026-12-26',exact:true}).click()
+  assert.equal(await date.inputValue(),'2026-12-26')
+  await date.click()
+  await popover.getByRole('button',{name:'2026-12-26',exact:true}).focus()
+  await page.keyboard.press('ArrowRight');assert.equal(await page.locator(':focus').getAttribute('data-date'),'2026-12-27')
+  await page.keyboard.press('Enter');assert.equal(await date.inputValue(),'2026-12-27')
+  await date.fill('2026-02-30');await date.press('Tab');await page.getByText('请输入有效日期，格式为 YYYY-MM-DD',{exact:true}).waitFor()
+  await date.fill('2024-02-29');await date.click();await popover.getByRole('button',{name:'选择年月',exact:true}).click()
+  await popover.getByRole('button',{name:'2027',exact:true}).click();await popover.getByRole('button',{name:'2月',exact:true}).click()
+  await popover.getByRole('button',{name:'2027-02-28',exact:true}).click();assert.equal(await date.inputValue(),'2027-02-28')
+  await date.click();await page.keyboard.press('Escape')
+  await page.getByRole('textbox',{name:'范围日期',exact:true}).click()
+  assert.equal(await popover.getByRole('button',{name:'2026-12-24',exact:true}).isDisabled(),true)
+  assert.equal(await popover.getByRole('button',{name:'2026-12-28',exact:true}).isDisabled(),true)
+  await page.keyboard.press('Escape')
+  const stamp=page.getByRole('textbox',{name:'日期时间',exact:true})
+  await stamp.click();await popover.getByRole('button',{name:'2026-12-26',exact:true}).click()
+  await popover.getByRole('button',{name:'确定',exact:true}).click()
+  assert.equal(await page.locator('#stamp').innerText(),'2026-12-26T01:15:30.123Z')
+  await stamp.fill('2026-02-30 09:15');await stamp.press('Tab')
+  await page.getByText('请输入有效日期时间，格式为 YYYY-MM-DD HH:mm:ss',{exact:true}).waitFor()
+  assert.equal(await stamp.inputValue(),'2026-02-30 09:15')
+  await stamp.fill('2026-12-26 09:15:30.123');await stamp.press('Tab')
+  const multi=page.locator('.date-calendar').filter({hasNot:page.locator('.date-input-popover .date-calendar')}).last()
+  await multi.getByRole('button',{name:'下个月',exact:true}).click();await multi.getByRole('button',{name:'2026-12-10',exact:true}).click()
+  assert.match(await page.locator('#multiple').innerText(),/2026-11-02,2026-12-10/)
+  assert.match(await multi.locator('.picker-caption').innerText(),/12月/)
+  await multi.getByRole('button',{name:'2026-12-10',exact:true}).click();assert.equal(await page.locator('#multiple').innerText(),'2026-11-02')
+  assert.equal(await page.getByRole('textbox',{name:'禁用日期',exact:true}).isDisabled(),true)
+  await page.getByRole('textbox',{name:'只读日期',exact:true}).click();assert.equal(await popover.count(),0)
+  const screenshots=path.resolve(__dirname,'../../.dev-logs/date-import');await fs.mkdir(screenshots,{recursive:true})
+  for(const theme of ['pipecloud','pipecloudGray','pipecloudDark']){
+   await page.evaluate(async theme=>{const {setTheme,themeAppearance}=await import('/src/services/themeSettings.js');setTheme(theme);document.documentElement.dataset.theme=themeAppearance(theme).mode},theme)
+   await date.click();await popover.waitFor();const bounds=await popover.boundingBox();assert.ok(bounds.width<=336 && bounds.height<500);await popover.screenshot({path:path.join(screenshots,`calendar-${theme}.png`)});await page.keyboard.press('Escape')
+  }
+  await page.setViewportSize({width:390,height:844});await date.click();await popover.waitFor();const box=await popover.boundingBox();assert.ok(box.x>=0 && box.x+box.width<=390)
+  assert.deepEqual(errors,[])
+  console.log('PASS: shared date and datetime pickers, leap dates, keyboard navigation, ranges, multiple selection, timezone, themes and mobile layout')
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})

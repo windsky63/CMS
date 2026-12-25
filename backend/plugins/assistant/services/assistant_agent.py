@@ -72,7 +72,7 @@ def stream_agent_events(
     model: str,
     tools: AssistantToolExecutor,
     opener: Callable[..., Any] = urlopen,
-    max_tool_rounds: int = 3,
+    max_tool_rounds: int = 6,
 ) -> Iterator[AssistantAgentEvent]:
     conversation = [dict(message) for message in messages]
     tool_rounds = 0
@@ -188,6 +188,11 @@ def stream_agent_events(
                     'get_data_dashboard': '正在读取数据看板配置',
                     'query_dashboard_data': '正在查询项目数据',
                     'save_data_dashboard': '正在生成看板预览',
+                    'get_business_tables': '正在读取当前应用表结构和关联字段',
+                    'design_business_table': '正在校验并准备建表草稿',
+                    'dashboard_read_metrics': '正在读取看板与实际统计',
+                    'dashboard_plan_metrics': '正在校验看板配置并生成待确认计划',
+                    'dashboard_plan_page': '正在准备看板页面与组件方案',
                 }.get(call.name, '正在读取相关文档章节')
                 yield AssistantAgentEvent("status", {"message": status})
                 try:

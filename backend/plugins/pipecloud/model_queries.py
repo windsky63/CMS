@@ -41,8 +41,13 @@ def spools(ctx, params):
     selected = params.get('structureSpool')
     if selected and selected not in groups:
         raise ValidationError('管段不属于当前应用或已更新')
+    page_size = min(500, max(1, int(params.get('page_size', 300))))
+    offset = max(0, int(params.get('offset', 0)))
+    keys = [selected] if selected else sorted(groups)
+    total = len(keys)
     output, cache = [], {}
-    for key, group in sorted(groups.items()):
+    for key in keys[offset:offset + page_size]:
+        group = groups[key]
         issues = []
         if not group['indices']:
             issues.append({'level': 'warning', 'message': '尚无匹配的已确认 IDF 空间模型，请先解析并确认模型'})
@@ -70,12 +75,7 @@ def spools(ctx, params):
             payload.update(componentOffset=offset, componentTotal=len(group['indices']), componentLimit=limit,
                            detailsLoaded=True, structureLoaded=True, issueCount=len(issues))
         output.append(payload)
-    page_size = min(500, max(1, int(params.get('page_size', 300))))
-    offset = max(0, int(params.get('offset', 0)))
-    if selected:
-        output = [item for item in output if item['spoolNo'] == selected]
-    total = len(output)
-    return {'spools': output[offset:offset + page_size], 'total': total, 'offset': offset, 'pageSize': page_size,
+    return {'spools': output, 'total': total, 'offset': offset, 'pageSize': page_size,
             'modelAvailable': bool(active), 'modelFile': active['values']['record_key'] if active else None}
 
 
@@ -88,9 +88,14 @@ def factory(ctx):
         primary = next((file for file in plan['files'] if file['name'] == '管段焊口表.xlsx'), None)
         if not primary:
             continue
+        params = {'planFolder': plan['planFolder'], 'file': primary['name']}
+        prepared = plan_queries.prepare_file(ctx,'welding',params)
+        _,records = plan_queries.rows(ctx,prepared['role'],repo=prepared['repo'],filters={'source_file':prepared['source']['values']['record_key']})
+        prepared['records_by_sheet'] = defaultdict(list)
+        for row in records: prepared['records_by_sheet'][row['values'].get('sheet_name')].append(row)
         for sheet in primary['sheets']:
             params = {'planFolder': plan['planFolder'], 'file': primary['name'], 'sheet': sheet}
-            _, _, _, rows, payload = plan_queries.resolve_file(ctx, 'welding', params)
+            _, _, _, rows, payload = plan_queries.resolve_file(ctx, 'welding', params, prepared=prepared)
             sheets.append({'name': sheet, 'total': payload['total'], 'columns': payload['columns'], 'rows': payload['rows']})
             for row in rows:
                 values = row['values']

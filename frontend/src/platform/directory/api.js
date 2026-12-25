@@ -1,6 +1,6 @@
 import { requestJson, postJson } from '../../api/http'
 import { selectedProjectParams } from '../../services/projectState'
-const path = (suffix = '', params = {}) => `/platform/directory/${suffix}?${selectedProjectParams(params)}`
+const path = (suffix = '', params = {}) => `/platform/directory/${suffix}?${suffix === 'picker/' ? selectedProjectParams(params) : new URLSearchParams(params)}`
 export const fetchDirectory = (params = {}) => requestJson(path('', params))
 export const fetchPeople = params => requestJson(path('picker/', params))
 export const saveDepartment = item => postJson(path(item.id ? `departments/${item.id}/` : 'departments/'), item, { method: item.id ? 'PATCH' : 'POST' })

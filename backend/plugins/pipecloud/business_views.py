@@ -123,6 +123,12 @@ def operations(request, path):
     try:
         ctx = Context.from_request(request, None, plugin_id='pipecloud')
         project = ctx.project
+        if path=='dashboard/analytics/' and request.method=='GET':
+            from . import analytics
+            return JsonResponse(analytics.query(ctx,json.loads(request.GET.get('options','{}')),page=request.GET.get('page',1),details=request.GET.get('details')))
+        if path=='dashboard/catalog/' and request.method=='GET':
+            from . import analytics
+            return JsonResponse(analytics.catalog(ctx,{}))
         dashboard_match = re.fullmatch(r'(anti-corrosion|cutting|welding)/dashboard/', path)
         if dashboard_match and request.method == 'GET':
             from . import dashboards

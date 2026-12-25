@@ -15,16 +15,19 @@ CMS 是以业务表、表单搭建、审批和角色权限为核心的管理系�
 
 仓库：[windsky63/CMS](https://github.com/windsky63/CMS)。插件开发与接入约定见 [docs/plugins.md](docs/plugins.md)，项目协作约定见 [AGENTS.md](AGENTS.md)。
 
+功能模块和常见问题统一从 [项目功能文档](docs/README.md) 查阅；账号多设备登录、退出及修改密码的影响见 [账号与登录会话](docs/application-access.md#sessions)。开发计划及历史验收另见 [开发过程资料](docs/development/README.md)。
+
 ## 当前功能
 
 - 应用与菜单：独立管理应用、业务表和数据，支持多级菜单、搜索、拖动调整及按需共享表单。
 - 表单与列表：字段和控件设计、服务端类型/必填/唯一性校验、关联与联动、主子表、列表展示、业务规则、记录历史和回收站。
-- Excel 建表：在“应用 → 设计 → Excel 建表”上传 `.xlsx`，选择工作表和表头行，预览并调整字段及控件；默认同时导入数据，也可仅创建结构。详见 [Excel 建表](docs/excel-form-generation.md)。
+- Excel 建表：在“应用 → 设计 → Excel 建表”上传 `.xlsx`，选择工作表和表头行，预览并调整字段及控件；默认同时导入数据，也可仅创建结构。详见 [Excel 建表](docs/forms.md#excel)。
 - 注册与权限：新注册账号自动获得默认角色，初始无业务访问；管理员可按应用、层级和具体表单配置角色范围，已有用户同步继承角色变化。详见 [应用与权限](docs/application-access.md)。
 - 应用删除：按独立权限永久删除，先展示影响清单并输入名称确认，阻止跨应用受保护引用；物理表和文件清理支持失败重试。
 - 审批：流程设计、条件与并行节点、审批/抄送、负责人选人、提醒与事务写回；在途记录受写入保护。详见 [审批规则](docs/platform-approval-rules.md)。
+- 操作教程：独立插件提供基础平台和 PipeCloud 的逐步引导，只允许操作当前组件和教程浮层；示例应用与练习数据仅存在于浏览器内存，不显示在真实应用列表，退出即丢弃；参见 [引导式教程](docs/tutorials.md)。
 - 公共能力：组织与字典、私有文件与版本、MySQL 任务队列、定时调度、通知、指标看板，以及需用户确认的 AI 操作计划。
-- PipeCloud：作为应用可选功能，按业务层级装载标准表单，接入初始化、到货与库存、材料匹配、排产、施工计划执行与滚动、IDF/PCF 解析、三维展示及导出。详见 [接入说明](docs/pipecloud-integration.md) 和 [业务升级](docs/pipecloud-business-upgrade.md)。
+- PipeCloud：作为应用可选功能，按业务层级装载标准表单，接入初始化、到货与库存、材料匹配、排产、施工计划执行与滚动、IDF/PCF 解析、三维展示及导出。详见 [接入说明](docs/pipecloud-integration.md) 和 [业务升级](docs/pipecloud-integration.md#maintenance)。
 
 字段级、行级权限不在当前建设范围。PipeCloud 业务页面目前面向桌面浏览器。AI 外部模型需自行配置服务，未配置时使用本地指南。
 
@@ -36,7 +39,7 @@ CMS 是以业务表、表单搭建、审批和角色权限为核心的管理系�
 
 Windows 可双击 `start-dev.cmd`。
 
-Windows 下需要重装前端依赖时，启动器会先核对并停止本项目正在运行的 Vite，释放原生模块占用，再执行安装；正常启动会重新启动前端。`--setup` 只准备依赖，安装后需再运行 `start-dev.cmd`。依赖已同步时复用现有前端进程，`--check` 不停止进程或安装依赖。
+Windows 下需要重装前端依赖时，启动器会先核对并停止本项目正在运行的 Vite，释放原生模块占用，再执行安装；正常启动会重新启动前端。绝对路径启动按项目目录识别；使用 `node node_modules/vite/bin/vite.js` 等相对路径启动时，额外核对进程加载的原生模块确实位于本项目，避免误停其他项目。`--setup` 只准备依赖，安装后需再运行 `start-dev.cmd`。依赖已同步时复用现有前端进程，`--check` 不停止进程或安装依赖。
 
 首次准备依赖：
 
@@ -108,7 +111,8 @@ frontend/src/
   platform/            前端插件契约及公共能力
   plugins/             各插件页面、设计页签与业务界面
   views/               登录、应用、表单设计及后台管理
-docs/                  功能、迁移和开发说明
+docs/                  当前功能模块、接口和运行说明
+  development/         临时开发计划、设计草案与历史记录
 scripts/               开发启动、插件与协作检查
 ```
 
@@ -130,3 +134,7 @@ npm run build
 ```
 
 浏览器集成测试按需设置 `ERP_BROWSER_URL`、`ERP_PLAYWRIGHT_MODULE` 和 `ERP_BROWSER_EXECUTABLE`，使用 Django LiveServer 与独立 MySQL 测试库。GitHub Actions 运行后端、迁移重复执行、插件边界/版本/组合检查和前端构建。
+
+表单模板支持独立设计、从现有表单保存，以及跨应用快速建表，详见 [表单模板](docs/forms.md#templates)。初始化预设角色可以继续编辑，新用户默认角色可在后台配置，详见 [应用与权限](docs/application-access.md)。
+
+外部系统可使用后台“开放接口”生成的永久或临时密钥，读取明确授权的表单结构及数据。需先执行 `python backend/manage.py migrate erp_open_api`，构建前端并启用 `open_api` 插件；调用方式、权限范围及 OpenAPI 下载见[后端接口与对外接入](docs/backend-api.md)。

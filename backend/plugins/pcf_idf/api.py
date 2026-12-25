@@ -55,3 +55,18 @@ def runner_main(execute_fn):
     return main(execute_fn)
 
 __all__ = ['parse_files', 'parser_session', 'pcf', 'idf', 'reference_identity', 'parser_sources']
+
+
+def source_context(ctx, source_id):
+    from .sources import source_context as service
+    return service(ctx, source_id)
+
+
+def source_files(ctx, source_id, params, *, plugin_id='pcf_idf'):
+    from .sources import listing
+    return listing(ctx, source_id, params, plugin_id=plugin_id)
+
+
+def source_selection(ctx,source_id,body,*,plugin_id='pcf_idf'):
+    from .sources import selection_preview
+    return selection_preview(ctx,source_id,body,plugin_id=plugin_id)

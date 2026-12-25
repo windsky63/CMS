@@ -1,6 +1,6 @@
 export function validateManifests(manifests) {
   const ids=new Set(), routes=new Set(), tabs=new Set(), actions=new Set(), panels=new Set(), controls=new Set(), tools=new Set(), topics=new Set(), settings=new Set(), features=new Set()
-  const routeNames=new Set()
+  const routeNames=new Set(), importers=new Set(), managementLinks=new Set(), dashboardPanels=new Set()
   function nestedRoutes(items, parent='') {
     if(!Array.isArray(items))throw Error('Plugin routes must be an array')
     const result=[];let indexSeen=false
@@ -17,6 +17,21 @@ export function validateManifests(manifests) {
   for(const p of manifests){
     if(!/^[a-z][a-z0-9_]{0,39}$/.test(p.id)||ids.has(p.id)||p.apiVersion!==1||!/^\d+\.\d+\.\d+$/.test(p.version))throw Error(`Invalid plugin: ${p.id}`)
     ids.add(p.id)
+    if(p.dashboardPanels!==undefined&&!Array.isArray(p.dashboardPanels))throw Error(`Invalid dashboard panels: ${p.id}`)
+    for(const panel of p.dashboardPanels||[]){
+      if(!panel.id?.startsWith(p.id+'.')||dashboardPanels.has(panel.id)||typeof panel.title!=='string'||typeof panel.load!=='function'||panel.editorLoad!==undefined&&typeof panel.editorLoad!=='function')throw Error(`Invalid dashboard panel: ${panel.id}`)
+      dashboardPanels.add(panel.id)
+    }
+    if(p.managementLinks!==undefined&&!Array.isArray(p.managementLinks))throw Error(`Invalid management links: ${p.id}`)
+    for(const link of p.managementLinks||[]){
+      if(!link.id?.startsWith(p.id+'.')||managementLinks.has(link.id)||typeof link.title!=='string'||typeof link.icon!=='string'||!link.to?.startsWith('/management/')||!(p.routes||[]).some(route=>route.path===link.to)||typeof link.adminOnly!=='boolean')throw Error(`Invalid management link: ${link.id}`)
+      managementLinks.add(link.id)
+    }
+    if(p.formImporters!==undefined&&!Array.isArray(p.formImporters))throw Error(`Invalid form importers: ${p.id}`)
+    for(const importer of p.formImporters||[]){
+      if(!importer.id?.startsWith(p.id+'.')||importers.has(importer.id)||typeof importer.title!=='string'||typeof importer.load!=='function'||!Array.isArray(importer.permissions)||importer.permissions.some(code=>typeof code!=='string'))throw Error(`Invalid form importer: ${importer.id}`)
+      importers.add(importer.id)
+    }
     if(p.applicationFeatures!==undefined&&!Array.isArray(p.applicationFeatures))throw Error(`Invalid application features: ${p.id}`)
     for(const feature of p.applicationFeatures||[]){
       if(!feature.id?.startsWith(p.id+'.')||features.has(feature.id)||typeof feature.load!=='function')throw Error(`Invalid application feature: ${feature.id}`)
@@ -35,14 +50,15 @@ export function validateManifests(manifests) {
       topics.add(topic.id)
     }
     for(const control of p.fieldControls||[]){
-      if(!control.id?.startsWith(p.id+'.')||controls.has(control.id)||!['text','number','date','boolean'].includes(control.baseType))throw Error(`Invalid field control: ${control.id}`)
+      if(!control.id?.startsWith(p.id+'.')||controls.has(control.id)||!['text','number','date','boolean','integer','money','datetime','enum','json','attachment','member','dictionary'].includes(control.baseType))throw Error(`Invalid field control: ${control.id}`)
+      if(control.displayLoad!==undefined&&typeof control.displayLoad!=='function'||control.editorLoad!==undefined&&typeof control.editorLoad!=='function')throw Error(`Invalid field control loader: ${control.id}`)
       controls.add(control.id)
     }
     for(const [items,seen,label] of [[nestedRoutes(p.routes||[]),routes,'route'],[p.designTabs,tabs,'tab'],[p.recordActions,actions,'action'],[p.homePanels,panels,'panel'],[p.toolbarPanels,tools,'toolbar']]){
       for(const item of items||[]){
         const key=label==='route'?item.path:item.id
         if(label==='toolbar'&&typeof item.load!=='function')throw Error(`Invalid toolbar loader: ${key}`)
-        if(label==='route'&&['/','/home','/settings','/login','/tables','/files','/tasks','/directory','/plugin-error','/management','/management/files','/management/tasks','/management/directory','/management/apps','/management/users','/management/roles','/management/permissions','/management/plugins','/management/console'].includes(key))throw Error(`Reserved platform route: ${key}`)
+        if(label==='route'&&['/','/home','/settings','/login','/connection-error','/tables','/files','/tasks','/directory','/plugin-error','/management','/management/files','/management/tasks','/management/directory','/management/apps','/management/users','/management/roles','/management/permissions','/management/plugins','/management/console'].includes(key))throw Error(`Reserved platform route: ${key}`)
         if(!key||seen.has(key)||(label==='tab'&&key==='form'))throw Error(`Duplicate or invalid ${label}: ${key}`)
         seen.add(key)
       }

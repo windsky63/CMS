@@ -23,11 +23,11 @@ async function change(enabled) {
 
 <template>
   <section class="maintenance-panel">
-    <h3>每日计划维护</h3>
-    <p class="management-description">开启后由任务中心每小时检查一次，按业务时区同步前一天的施工完成情况，并滚动未完成计划。下料延期会连带重排尚未施工的焊接计划，遵守排产策略中的产能和工作日；已有施工记录的计划不会移动。需要任务工作进程持续运行。</p>
+    <h3>{{ $label("每日计划维护") }}</h3>
+    <p class="management-description">{{ $label("开启后由任务中心每小时检查一次，按业务时区同步前一天的施工完成情况，并滚动未完成计划。下料延期会连带重排尚未施工的焊接计划，遵守排产策略中的产能和工作日；已有施工记录的计划不会移动。需要任务工作进程持续运行。") }}</p>
     <v-alert v-if="error || state?.error" type="error" variant="tonal" class="mb-3">{{ error || state.error }}</v-alert>
-    <v-switch v-if="state" :model-value="state.enabled" :disabled="!state.canEdit || busy" :loading="busy" label="自动同步完成情况并滚动计划" color="primary" hide-details @update:model-value="change" />
-    <p v-if="state && !state.canEdit" class="management-muted">已由另一位应用管理员配置，可请创建者在任务中心调整。</p>
+    <v-switch v-if="state" :model-value="state.enabled" :disabled="!state.canEdit || busy" :loading="busy" :label="$label(&quot;自动同步完成情况并滚动计划&quot;)" color="primary" hide-details @update:model-value="change" />
+    <p v-if="state && !state.canEdit" class="management-muted">{{ $label("已由另一位应用管理员配置，可请创建者在任务中心调整。") }}</p>
   </section>
 </template>
 

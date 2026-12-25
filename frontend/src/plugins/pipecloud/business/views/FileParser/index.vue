@@ -8,6 +8,7 @@ import DesignParser from './DesignParser.vue'
 import DataVTable from '../../components/DataVTable.vue'
 import FileUploadDropzone from '../../components/FileUploadDropzone.vue'
 import UnsavedChangesDialog from '../../components/UnsavedChangesDialog.vue'
+import InitializationImportDialog from './InitializationImportDialog.vue'
 import { t, summary, loadSummary, loading as loadingProject } from '../../services/pipecloudState'
 import { useApplication } from '../../../../../platform/applications'
 import { libraries } from '../../services/weldLibraryState'
@@ -22,11 +23,13 @@ const selectedFiles = ref([])
 const parseError = ref('')
 const result = ref(null)
 const activePreviewSheet = ref('')
+const activePreviewTable = ref('InitializationWeldRow')
 const previewLoading = ref(false)
 const { app } = useApplication()
 const currentProject = computed(() => app.value && { ...app.value, ...summary.value })
 const mode = ref(route.query.tab === 'parse' ? 'parse' : 'upload')
 const unsavedChangesDialog = ref(null)
+const initializationImportDialog = ref(null)
 const uploadProgress = ref(null)
 
 function notify(type, text) {
@@ -41,6 +44,7 @@ function clearResult() {
   parseError.value = ''
   result.value = null
   activePreviewSheet.value = ''
+  activePreviewTable.value = 'InitializationWeldRow'
   uploadProgress.value = null
 }
 
@@ -65,8 +69,11 @@ const uploadProgressText = computed(() => uploadProgress.value?.phase === 'prepa
   : t('initializationUploadProgress'))
 const parserActionsLocked = computed(() => parsing.value || confirming.value || previewLoading.value)
 const hasUnconfirmedResult = computed(() => !!result.value?.artifactId && !result.value.confirmed)
-const previewRows = computed(() => result.value?.preview?.rows || [])
-const previewColumns = computed(() => result.value?.preview?.columns || [])
+const previewTables = computed(() => result.value?.preview?.tables || [])
+const selectedPreviewTable = computed(() => previewTables.value.find(table => table.role === activePreviewTable.value) || previewTables.value[0])
+const previewRows = computed(() => selectedPreviewTable.value?.rows || result.value?.preview?.rows || [])
+const previewColumns = computed(() => selectedPreviewTable.value?.columns || result.value?.preview?.columns || [])
+const previewTotal = computed(() => selectedPreviewTable.value?.total ?? result.value?.preview?.total ?? 0)
 function tableColumns(columns) {
   return columns.map((column) => ({
     field: column,
@@ -75,16 +82,12 @@ function tableColumns(columns) {
   }))
 }
 const previewTableColumns = computed(() => tableColumns(previewColumns.value))
-const fixedPreviewColumns = computed(() => result.value?.preview?.fixedColumns || [])
-const fixedPreviewRows = computed(() => result.value?.preview?.fixedRows || [])
-const fixedPreviewTableColumns = computed(() => tableColumns(fixedPreviewColumns.value))
-const extraPreviewColumns = computed(() => result.value?.preview?.extraColumns || [])
-const extraPreviewRows = computed(() => result.value?.preview?.extraRows || [])
-const extraPreviewTableColumns = computed(() => tableColumns(extraPreviewColumns.value))
-const hasSplitInitializationPreview = computed(() => (
-  result.value?.source === 'upload' && fixedPreviewColumns.value.length > 0
-))
 const previewSheets = computed(() => result.value?.preview?.sheets || [])
+watch(previewTables, tables => {
+  if (!tables.some(table => table.role === activePreviewTable.value)) {
+    activePreviewTable.value = tables[0]?.role || 'InitializationWeldRow'
+  }
+})
 const normalization = computed(() => result.value?.normalization || result.value?.preview?.normalization || null)
 const canImportResult = computed(() => normalization.value?.canImport !== false)
 const hasPreview = computed(() => previewColumns.value.length > 0)
@@ -162,11 +165,11 @@ async function submitFiles() {
 
 async function confirmImport() {
   if (parserActionsLocked.value || !hasUnconfirmedResult.value || !canImportResult.value) return
-  const confirmed = await unsavedChangesDialog.value?.open({
-    title: t('parserImportConfirmTitle'),
-    text: t('parserImportConfirmText', { file: result.value.filename, mode: t('initialImport') }),
-    confirmText: t('confirmImport'),
-    color: 'warning',
+  const confirmed = await initializationImportDialog.value?.open({
+    filename: result.value.filename,
+    projectName: currentProject.value?.name || currentProject.value?.project_name,
+    sheet: result.value.preview?.sheet,
+    rowCount: result.value.totalRows ?? result.value.preview?.total,
   })
   if (!confirmed) return
   confirming.value = true
@@ -313,13 +316,13 @@ watch(() => route.query.tab, (tab) => {
         :disabled="parserActionsLocked"
         @update:model-value="changeMode"
       >
-        <v-btn value="upload" prepend-icon="mdi-upload">{{ t('initializationUpload') }}</v-btn>
-        <v-btn value="parse" prepend-icon="mdi-file-search-outline">{{ t('fileParse') }}</v-btn>
+        <v-btn data-tour="initial-upload-mode" value="upload" prepend-icon="mdi-upload">{{ t('initializationUpload') }}</v-btn>
+        <v-btn data-tour="idf-mode" value="parse" prepend-icon="mdi-file-search-outline">{{ t('fileParse') }}</v-btn>
       </v-btn-toggle>
 
       <DesignParser v-if="mode === 'parse'" />
       <template v-else>
-        <FileUploadDropzone
+        <FileUploadDropzone data-tour="initial-file"
           :files="selectedFiles"
           accept=".xlsx,.xlsm"
           :multiple="false"
@@ -353,7 +356,7 @@ watch(() => route.query.tab, (tab) => {
             prepend-icon="mdi-cog-play"
             :loading="parsing"
             :disabled="parserActionsLocked || !selectedFiles?.length"
-            @click="submitFiles"
+            data-tour="preview-initial" @click="submitFiles"
           >
             {{ t('uploadAndPreview') }}
           </v-btn>
@@ -372,21 +375,21 @@ watch(() => route.query.tab, (tab) => {
             prepend-icon="mdi-file-sync-outline"
             :loading="confirming"
             :disabled="parserActionsLocked || !canImportResult"
-            @click="confirmImport"
+            data-tour="confirm-initial" @click="confirmImport"
           >
             {{ t('initialImport') }}
           </v-btn>
           <span v-if="result" class="text-caption">{{ t('singleImportHint') }}</span>
         </div>
 
-        <div class="parser-preview-panel">
+        <div class="parser-preview-panel" data-tour="initial-preview">
           <div class="section-head">
             <div>
               <h2>
                 {{ t('dataPreview') }}
                 <InfoTooltip
                   :text="result
-                    ? `${result.preview?.sheet || t('defaultSheet')}，${t('previewRowsSummary', { shown: result.preview?.rows?.length || 0, total: result.preview?.total || 0 })}`
+                    ? `${result.preview?.sheet || t('defaultSheet')}，${t('previewRowsSummary', { shown: previewRows.length, total: previewTotal })}`
                     : t('waitForPreview')"
                   location="bottom"
                 />
@@ -421,40 +424,14 @@ watch(() => route.query.tab, (tab) => {
             </div>
           </v-alert>
 
-          <template v-if="hasSplitInitializationPreview">
-            <div class="parser-preview-subsection">
-              <div class="parser-preview-subsection-title">
-                <strong>{{ t('fixedFields') }}</strong>
-                <span>{{ t('columnQuantity', { count: fixedPreviewColumns.length }) }}</span>
-              </div>
-              <DataVTable
-                :records="fixedPreviewRows"
-                :columns="fixedPreviewTableColumns"
-                :height="360"
-              />
-            </div>
-            <div class="parser-preview-subsection">
-              <div class="parser-preview-subsection-title">
-                <strong>{{ t('extraFields') }}</strong>
-                <span>{{ t('columnQuantity', { count: extraPreviewColumns.length }) }}</span>
-              </div>
-              <DataVTable
-                v-if="extraPreviewColumns.length"
-                :records="extraPreviewRows"
-                :columns="extraPreviewTableColumns"
-                :height="300"
-              />
-              <v-alert
-                v-else
-                type="info"
-                variant="tonal"
-                density="compact"
-                :text="t('noExtraFields')"
-              />
-            </div>
-          </template>
+          <v-tabs v-if="previewTables.length" v-model="activePreviewTable" color="primary" show-arrows class="parser-table-tabs" :disabled="parserActionsLocked">
+            <v-tab v-for="table in previewTables" :key="table.role" :value="table.role">
+              {{ $label(table.name) }}
+              <span class="parser-table-count">{{ table.total }}</span>
+            </v-tab>
+          </v-tabs>
           <DataVTable
-            v-else-if="hasPreview"
+            v-if="hasPreview"
             :records="previewRows"
             :columns="previewTableColumns"
             :height="360"
@@ -470,6 +447,7 @@ watch(() => route.query.tab, (tab) => {
   </v-sheet>
 
   <UnsavedChangesDialog ref="unsavedChangesDialog" />
+  <InitializationImportDialog ref="initializationImportDialog" />
 </template>
 
 <style scoped>
@@ -631,23 +609,8 @@ watch(() => route.query.tab, (tab) => {
   margin-top: 16px;
 }
 
-.parser-preview-subsection + .parser-preview-subsection {
-  margin-top: 18px;
-}
-
-.parser-preview-subsection-title {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.parser-preview-subsection-title strong {
-  color: var(--strong);
-  font-size: 14px;
-}
+.parser-table-tabs { margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.parser-table-count { margin-left: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .parser-sheet-select {
   width: min(280px, 100%);

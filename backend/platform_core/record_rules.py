@@ -91,6 +91,8 @@ def validate_record(table, values, previous, row=None, deleting=False):
 
 
 def validate_behavior(table, data):
+    from .form_design import assert_action
+    assert_action(table,'behavior')
     from .query_language import fields_for
     known=fields_for(table)
     if not isinstance(data,dict) or set(data)-{'revision','rules','formulas','transitions','locked_states'}: raise ValidationError('业务规则配置无效')

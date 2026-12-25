@@ -1,9 +1,10 @@
 import { computed, ref } from 'vue'
 export { tooltipsEnabled, setTooltipsEnabled } from '../../../../services/interfaceSettings'
-import { i18n, languageOptions, languageStorageKey, messages, setI18nLocale } from '../i18n'
+import { i18n, language, languageOptions, messages, setLanguage } from '../../../../i18n'
 import { fetchSummary, runWorkflowAction } from '../api/workflow'
 import { cancelJob, waitForJob } from '../../../../platform/jobs/api'
 import { selectedProjectId, selectedProjectParams } from '../../../../services/projectState'
+import { registerPreviewState } from '../../../../platform/requestTransport'
 
 
 export const loading = ref(false)
@@ -25,7 +26,6 @@ export const navigationVisibilityDefaults = {
   home: true,
   prefab: true,
   plans: true,
-  weldLibraries: true,
   parser: true,
   spoolCheck: true,
   factory: true,
@@ -58,7 +58,7 @@ export const dashboardVisibilityDefaults = {
 
 export const dashboardVisibilityKeys = Object.keys(dashboardVisibilityDefaults)
 
-export { languageOptions, messages as translations }
+export { language, languageOptions, messages as translations, setLanguage }
 const translations = messages
 
 function getInitialHomeComponentVisibility() {
@@ -136,14 +136,6 @@ export function isNavigationRouteVisible(routeKey) {
   return navigationRouteVisibility.value[routeKey] !== false
 }
 
-function getInitialLanguage() {
-  if (typeof window === 'undefined') return 'zh-CN'
-  const value = window.localStorage.getItem(languageStorageKey)
-  return languageOptions.some((item) => item.value === value) ? value : 'zh-CN'
-}
-
-export const language = ref(getInitialLanguage())
-
 export const currentMessages = computed(() => translations[language.value] || translations['zh-CN'])
 
 export function t(key, ...args) {
@@ -197,20 +189,12 @@ export function setNavigationRouteVisibility(routeKey, value) {
   }
 }
 
-export function setLanguage(value) {
-  language.value = setI18nLocale(value)
-  if (typeof window !== 'undefined') {
-    window.localStorage.setItem(languageStorageKey, language.value)
-  }
-}
-
 export function resetPreferences() {
   sidebarCollapsed.value = false
   navigationVisibility.value = { ...navigationVisibilityDefaults }
   navigationRouteVisibility.value = {}
   homeComponentVisibility.value = { ...homeComponentVisibilityDefaults }
   dashboardVisibility.value = { ...dashboardVisibilityDefaults }
-  language.value = setI18nLocale('zh-CN')
 
   if (typeof window !== 'undefined') {
     ;[
@@ -219,7 +203,6 @@ export function resetPreferences() {
       navigationRouteVisibilityStorageKey,
       homeComponentVisibilityStorageKey,
       dashboardVisibilityStorageKey,
-      languageStorageKey,
     ].forEach((key) => window.localStorage.removeItem(key))
   }
 }
@@ -238,7 +221,7 @@ export function formatSize(size) {
 
 export function displayDataPath(path, fallback = '') {
   const value = String(path || '').trim()
-  return value.toLowerCase().startsWith('database://') ? fallback : value
+  return /^(?:database|erp):\/\//i.test(value) ? fallback : value
 }
 
 export async function loadSummary(options = {}) {
@@ -320,3 +303,5 @@ export async function cancelRunningInitialization(options) {
     return false
   }
 }
+
+registerPreviewState([sidebarCollapsed, navigationVisibility, navigationRouteVisibility, homeComponentVisibility, dashboardVisibility])

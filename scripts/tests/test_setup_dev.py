@@ -31,12 +31,15 @@ class FrontendDependencySetupTests(unittest.TestCase):
                  patch.object(setup, 'run', side_effect=lambda args, **kwargs: events.append(args)), \
                  patch.object(dev, 'process_inventory', return_value=inventory), \
                  patch.object(dev.subprocess, 'run', side_effect=lambda args, **kwargs: events.append(args)), \
+                 patch.object(dev, 'wait_frontend_exit', side_effect=lambda pid: events.append(['wait-for-exit',pid])), \
                  patch('sys.stdout', new_callable=io.StringIO):
                 setup.prepare()
                 setup.prepare()  # A subsequent launch must reuse synchronized dependencies.
             kills = [args for args in events if args[0] == 'taskkill.exe']
             self.assertEqual(kills, [['taskkill.exe', '/PID', '101', '/T', '/F']])
             self.assertLess(events.index(kills[0]), events.index(['npm.cmd', 'ci']))
+            self.assertLess(events.index(kills[0]),events.index(['wait-for-exit',101]))
+            self.assertLess(events.index(['wait-for-exit',101]),events.index(['npm.cmd','ci']))
             self.assertEqual(events.count(['npm.cmd', 'ci']), 1)
             self.assertTrue(json.loads((frontend / 'stamp.json').read_text())['fingerprint'])
 
@@ -56,6 +59,43 @@ class FrontendDependencySetupTests(unittest.TestCase):
 
 
 class FrontendProcessSafetyTests(unittest.TestCase):
+    def relative_frontend(self, root=None):
+        root=root or dev.ROOT
+        return {'ProcessId':303,'ParentProcessId':1,
+                'CommandLine':'node node_modules/vite/bin/vite.js --host 127.0.0.1 --port 5174 --strictPort',
+                'NativeModules':[str(root/'frontend/node_modules/@rolldown/binding-win32-x64-msvc/rolldown-binding.win32-x64-msvc.node')]}
+
+    def test_relative_vite_requires_native_module_ownership(self):
+        own=self.relative_frontend()
+        self.assertTrue(dev.is_project_frontend(own))
+        self.assertEqual(dev.existing('frontend',[own])['ProcessId'],303)
+        self.assertFalse(dev.is_project_frontend(self.relative_frontend(Path('D:/other-project'))))
+        self.assertFalse(dev.is_project_frontend({**own,'NativeModules':[]}))
+        self.assertFalse(dev.is_project_frontend({**own,'CommandLine':'node node_modules/vite-other/bin/vite.js'}))
+
+    def test_relative_project_vite_is_stopped_but_other_projects_are_kept(self):
+        own=self.relative_frontend()
+        foreign={**self.relative_frontend(Path('D:/other-project')),'ProcessId':404}
+        with patch.object(dev,'process_inventory',return_value=[own,foreign]), \
+             patch.object(dev.subprocess,'run') as stop,patch.object(dev,'wait_frontend_exit') as wait, \
+             patch('sys.stdout',new_callable=io.StringIO):
+            dev.stop_frontend_for_install()
+        self.assertEqual(stop.call_args.args[0],['taskkill.exe','/PID','303','/T','/F'])
+        self.assertEqual(stop.call_count,1)
+        wait.assert_called_once_with(303)
+
+    def test_inventory_probes_native_modules_only_for_relative_vite(self):
+        own=self.relative_frontend()
+        absolute=FrontendDependencySetupTests().frontend()
+        values=[own,absolute,{'ProcessId':505,'ParentProcessId':1,'CommandLine':'node unrelated-tool.js'}]
+        result=type('Result',(),{'stdout':json.dumps(values)})()
+        with patch.object(dev.subprocess,'CREATE_NO_WINDOW',0,create=True), \
+             patch.object(dev.subprocess,'run',return_value=result), \
+             patch.object(dev,'native_modules',return_value=own['NativeModules']) as probe:
+            inventory=dev.process_inventory()
+        probe.assert_called_once_with(303)
+        self.assertEqual(inventory[0]['NativeModules'],own['NativeModules'])
+
     def test_changed_pid_is_not_stopped(self):
         original = FrontendDependencySetupTests().frontend()
         changed = {**original, 'CommandLine': 'node other-project/vite/bin/vite.js'}

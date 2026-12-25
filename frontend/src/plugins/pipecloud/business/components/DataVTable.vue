@@ -403,8 +403,8 @@ onBeforeUnmount(() => {
 }
 
 html[data-theme="dark"] .data-vtable-wrap {
-  border-color: #374151;
-  background: #111827;
+  border-color: var(--line);
+  background: var(--soft);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
 }
 
@@ -457,8 +457,8 @@ html[data-theme="dark"] .data-vtable-wrap {
 }
 
 html[data-theme="dark"] .data-vtable-empty {
-  border-color: #374151;
-  background: #1f2937;
+  border-color: var(--line);
+  background: var(--panel);
   color: #9ca3af;
 }
 </style>

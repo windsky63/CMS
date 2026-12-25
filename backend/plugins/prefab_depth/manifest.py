@@ -1,8 +1,8 @@
 from platform_core.registry import Plugin
 
 plugin = Plugin(
-    id='prefab_depth', version='1.1.0', requires=('pcf_idf',),
-    dependency_versions={'pcf_idf': '>=1.1.0,<2.0.0'},
+    id='prefab_depth', version='1.4.0', singleton_application=True, requires=('pcf_idf',),
+    dependency_versions={'pcf_idf': '>=1.5.0,<2.0.0'},
     description='基于 PCF/IDF 连接事实计算预制深度、现场口和管段。',
     default_application={'name': '预制深度', 'entry': '/prefab_depth'},
     application_permissions=('prefab_depth.view',),

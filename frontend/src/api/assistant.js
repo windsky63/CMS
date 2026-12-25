@@ -14,12 +14,12 @@ export async function fetchAssistantHistory() {
   await historyChain.catch(() => {})
   return requestJson('/assistant/conversations/', { credentials: 'include' })
 }
-export function saveAssistantHistory(conversations) {
+export function saveAssistantHistory(conversations, owner) {
   const snapshot = JSON.stringify(conversations)
   historyChain = historyChain.catch(() => {}).then(async () => {
     return requestJson('/assistant/conversations/', {
       method: 'PUT', credentials: 'include',
-      headers: { 'Content-Type': 'application/json' }, body: snapshot,
+      headers: { 'Content-Type': 'application/json', ...(owner?{'X-Assistant-Owner':owner}:{}) }, body: snapshot,
     })
   })
   return historyChain

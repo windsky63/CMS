@@ -39,6 +39,7 @@ class ApplicationOrderMigrationTests(TransactionTestCase):
         previous = [('pipecloud', '0007_project_icon_background')]
         latest = [('pipecloud', '0008_project_sort_order')]
         executor = MigrationExecutor(connection)
+        restore = executor.loader.graph.leaf_nodes()
         try:
             executor.migrate(previous)
             old = executor.loader.project_state(previous).apps.get_model('pipecloud', 'Project')
@@ -50,4 +51,4 @@ class ApplicationOrderMigrationTests(TransactionTestCase):
             MigrationExecutor(connection).migrate(latest)
             self.assertEqual(Project.objects.count(), 2)
         finally:
-            MigrationExecutor(connection).migrate(latest)
+            MigrationExecutor(connection).migrate(restore)

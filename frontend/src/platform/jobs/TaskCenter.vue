@@ -1,4 +1,5 @@
 <script setup>
+import {language as uiLocale} from '../../i18n'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../../components/PageHeader.vue'
@@ -17,7 +18,7 @@ const statuses = { queued: '排队中', running: '执行中', succeeded: '已完
 const colors = { queued: 'secondary', running: 'primary', succeeded: 'success', failed: 'error', cancelled: 'secondary' }
 const active = item => ['queued', 'running'].includes(item.status)
 const hasActive = computed(() => rows.value.some(active))
-const date = value => value ? new Date(value).toLocaleString() : '—'
+const date = value => value ? new Date(value).toLocaleString(uiLocale.value) : '—'
 let generation = 0, timer
 
 async function load(silent = false) {
@@ -57,7 +58,7 @@ async function initialize() {
       if (current !== generation) return
       schedules.value = data.schedules
       if (me.permissions?.includes('form.view')) {
-        const catalog = await fetchBusinessTables()
+        const catalog = await fetchBusinessTables({summary:true})
         if (current !== generation) return
         tables.value = catalog.tables || []
       }
@@ -117,38 +118,38 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 
 <template>
   <div>
-    <PageHeader title="任务中心" description="查看我的后台任务、执行进度和结果。">
-      <template #actions><v-btn variant="tonal" prepend-icon="mdi-refresh" :disabled="busy || loading" @click="load()">刷新</v-btn><v-btn v-if="canSchedule && tables.length" color="primary" prepend-icon="mdi-clock-plus-outline" :disabled="busy || loading" @click="tableId = tables[0]?.id; scheduleOpen = true">定时导出</v-btn></template>
+    <PageHeader :title="$label(&quot;任务中心&quot;)" :description="$label(&quot;查看我的后台任务、执行进度和结果。&quot;)">
+      <template #actions><v-btn variant="tonal" prepend-icon="mdi-refresh" :disabled="busy || loading" data-tour="refresh-tasks" @click="load()"> {{ $label("刷新") }} </v-btn><v-btn v-if="canSchedule && tables.length" color="primary" prepend-icon="mdi-clock-plus-outline" :disabled="busy || loading" @click="tableId = tables[0]?.id; scheduleOpen = true"> {{ $label("定时导出") }} </v-btn></template>
     </PageHeader>
-    <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{ error }}</v-alert>
-    <v-alert v-if="!workerOnline && hasActive" type="info" variant="tonal" class="mb-4">任务已保存，正在等待后台工作进程处理。</v-alert>
+    <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{$label(error)}}</v-alert>
+    <v-alert v-if="!workerOnline && hasActive" type="info" variant="tonal" class="mb-4"> {{ $label("任务已保存，正在等待后台工作进程处理。") }} </v-alert>
     <v-card class="pa-4" elevation="0" :loading="loading">
-      <v-select :model-value="selectedProjectId" :items="apps" item-title="project_name" item-value="id" label="应用" variant="outlined" hide-details density="compact" class="mb-4" :disabled="busy" @update:model-value="setSelectedProjectId" />
-      <v-table><thead><tr><th>任务</th><th>状态</th><th>进度</th><th>提交时间</th><th>操作</th></tr></thead><tbody>
-        <tr v-for="item in rows" :key="item.id"><td>{{ item.title }}</td><td><v-chip size="small" :color="colors[item.status]">{{ statuses[item.status] || item.status }}</v-chip><span v-if="item.cancel_requested && item.status === 'running'" class="text-caption ml-2">正在取消</span></td><td style="min-width:140px"><v-progress-linear :model-value="item.progress" :color="colors[item.status]" height="6" rounded /><small>{{ item.status === 'succeeded' ? '100%' : item.message || `${item.progress}%` }}</small></td><td>{{ date(item.created_at) }}</td><td class="task-actions"><v-btn size="small" variant="text" :disabled="busy" @click="showDetail(item)">详情</v-btn><v-btn v-if="active(item)" size="small" variant="text" :disabled="busy || item.cancel_requested" @click="act(() => cancelJob(item.id))">取消</v-btn><v-btn v-if="['failed','cancelled'].includes(item.status)" size="small" variant="text" :disabled="busy" @click="act(() => retryJob(item.id))">重试</v-btn></td></tr>
-        <tr v-if="!rows.length && !loading"><td colspan="5" class="text-center py-8 text-medium-emphasis">暂无任务。可从表单列表提交导出。</td></tr>
+      <v-select :model-value="selectedProjectId" :items="apps" item-title="project_name" item-value="id" :label="$label(&quot;应用&quot;)" variant="outlined" hide-details density="compact" class="mb-4" :disabled="busy" @update:model-value="setSelectedProjectId" />
+      <v-table><thead><tr><th> {{ $label("任务") }} </th><th> {{ $label("状态") }} </th><th> {{ $label("进度") }} </th><th> {{ $label("提交时间") }} </th><th> {{ $label("操作") }} </th></tr></thead><tbody>
+        <tr v-for="item in rows" :key="item.id"><td>{{ item.title }}</td><td><v-chip size="small" :color="colors[item.status]">{{ $label(statuses[item.status] || item.status) }}</v-chip><span v-if="item.cancel_requested && item.status === 'running'" class="text-caption ml-2"> {{ $label("正在取消") }} </span></td><td style="min-width:140px"><v-progress-linear :model-value="item.progress" :color="colors[item.status]" height="6" rounded /><small>{{ item.status === 'succeeded' ? '100%' : item.message || `${item.progress}%` }}</small></td><td>{{ date(item.created_at) }}</td><td class="task-actions"><v-btn size="small" variant="text" :disabled="busy" data-tour="task-detail" @click="showDetail(item)"> {{ $label("详情") }} </v-btn><v-btn v-if="active(item)" size="small" variant="text" :disabled="busy || item.cancel_requested" @click="act(() => cancelJob(item.id))"> {{ $label("取消") }} </v-btn><v-btn v-if="['failed','cancelled'].includes(item.status)" size="small" variant="text" :disabled="busy" @click="act(() => retryJob(item.id))"> {{ $label("重试") }} </v-btn></td></tr>
+        <tr v-if="!rows.length && !loading"><td colspan="5" class="text-center py-8 text-medium-emphasis"> {{ $label("暂无任务。可从表单列表提交导出。") }} </td></tr>
       </tbody></v-table>
       <v-pagination v-if="total > 50" v-model="page" :length="Math.ceil(total/50)" :disabled="busy || loading" @update:model-value="load()" />
     </v-card>
-    <v-expansion-panels v-if="canSchedule" class="mt-4" variant="accordion"><v-expansion-panel title="我的定时任务"><v-expansion-panel-text>
-      <v-table v-if="schedules.length"><thead><tr><th>任务</th><th>间隔</th><th>下次执行</th><th>状态</th><th>操作</th></tr></thead><tbody><tr v-for="item in schedules" :key="item.id"><td>{{ item.title }}<small v-if="item.error" class="d-block text-error">{{ item.error }}</small></td><td>{{ Math.round(item.interval/3600) }} 小时</td><td>{{ date(item.next_run) }}</td><td>{{ item.enabled ? '启用' : '暂停' }}</td><td class="task-actions"><v-btn size="small" variant="text" :disabled="busy" @click="changeSchedule(item)">{{ item.enabled ? '暂停' : '启用' }}</v-btn><v-btn size="small" variant="text" color="error" :disabled="busy" @click="changeSchedule(item, true)">删除</v-btn></td></tr></tbody></v-table><p v-else>暂无定时任务。</p>
+    <v-expansion-panels v-if="canSchedule" class="mt-4" variant="accordion"><v-expansion-panel :title="$label(&quot;我的定时任务&quot;)"><v-expansion-panel-text>
+      <v-table v-if="schedules.length"><thead><tr><th> {{ $label("任务") }} </th><th> {{ $label("间隔") }} </th><th> {{ $label("下次执行") }} </th><th> {{ $label("状态") }} </th><th> {{ $label("操作") }} </th></tr></thead><tbody><tr v-for="item in schedules" :key="item.id"><td>{{ item.title }}<small v-if="item.error" class="d-block text-error">{{ item.error }}</small></td><td>{{ Math.round(item.interval/3600) }} {{ $label("小时") }} </td><td>{{ date(item.next_run) }}</td><td>{{ item.enabled ? $label("启用") : $label("暂停") }}</td><td class="task-actions"><v-btn size="small" variant="text" :disabled="busy" @click="changeSchedule(item)">{{ item.enabled ? $label("暂停") : $label("启用") }}</v-btn><v-btn size="small" variant="text" color="error" :disabled="busy" @click="changeSchedule(item, true)"> {{ $label("删除") }} </v-btn></td></tr></tbody></v-table><p v-else> {{ $label("暂无定时任务。") }} </p>
     </v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
-    <v-dialog v-model="detailOpen" max-width="760" scrollable><v-card v-if="detail" :title="detail.job.title"><v-card-text>
-      <p class="mb-3">{{ statuses[detail.job.status] }} · 已尝试 {{ detail.job.attempts }} 次</p>
+    <v-dialog v-model="detailOpen" max-width="760" scrollable><v-card data-tour="task-details" v-if="detail" :title="detail.job.title"><v-card-text>
+      <p class="mb-3">{{ $label(statuses[detail.job.status]) }} {{ $label("· 已尝试") }} {{ detail.job.attempts }} {{ $label("次") }} </p>
       <v-alert v-if="detail.job.error" type="error" variant="tonal" class="mb-3">{{ detail.job.error }}</v-alert>
-      <v-btn v-if="detail.job.result?.file_id" :href="downloadUrl(detail.job.result.file_id, detail.job.result.file_version)" color="primary" prepend-icon="mdi-download">下载结果</v-btn>
-      <p v-if="detail.job.result?.rows != null" class="mt-2">导出 {{ detail.job.result.rows }} 条记录。</p>
-      <p v-if="detail.job.result?.import" class="mt-2">导入完成：新增 {{ detail.job.result.import.created }} · 更新 {{ detail.job.result.import.updated }} · 跳过 {{ detail.job.result.import.skipped }}</p>
-      <p v-if="detail.job.result?.preflight" class="mt-2">后台预检：共 {{detail.job.result.preflight.total}} 行，预计新增 {{detail.job.result.preflight.created}} · 更新 {{detail.job.result.preflight.updated}} · 跳过 {{detail.job.result.preflight.skipped}}</p>
-      <div v-if="detail.job.bulk_run"><p class="my-3">分批提交：已保存 {{detail.job.bulk_run.completed}} / {{detail.job.bulk_run.total}} 行。已保存部分不会因后续失败或取消撤销。</p><v-btn v-if="detail.job.bulk_run.status==='ready'" color="primary" :disabled="busy" @click="startBulk">确认分批导入</v-btn><v-btn v-if="detail.job.bulk_run.status==='running' && ['failed','cancelled'].includes(detail.job.status)" :disabled="busy" @click="startBulk">从已提交位置续跑</v-btn><v-alert v-if="detail.job.result?.valid===false" type="error" variant="tonal">预检失败，请下载错误报告修正源文件后重新提交。</v-alert></div>
-      <v-list v-if="detail.attempts.length" density="compact"><v-list-item v-for="attempt in detail.attempts" :key="attempt.number" :title="`第 ${attempt.number} 次 · ${statuses[attempt.status] || attempt.status}`" :subtitle="attempt.error || date(attempt.started_at)" /></v-list>
-    </v-card-text><v-card-actions><v-spacer /><v-btn @click="detailOpen = false">关闭</v-btn></v-card-actions></v-card></v-dialog>
-    <v-dialog v-model="scheduleOpen" max-width="520" :persistent="busy"><v-card title="定时导出表单"><v-card-text>
-      <p class="mb-4 text-body-2">按固定间隔生成 CSV。已有任务未结束时会跳过本次，停机期间不补发重复任务。</p>
-      <v-select v-model="tableId" :items="tables" item-title="name" item-value="id" label="表单" variant="outlined" :disabled="busy" />
-      <v-select v-model="interval" :items="[{title:'每小时',value:3600},{title:'每天',value:86400},{title:'每周',value:604800}]" label="执行间隔" variant="outlined" :disabled="busy" />
-      <v-alert v-if="error" type="error" variant="tonal">{{ error }}</v-alert>
-    </v-card-text><v-card-actions><v-spacer /><v-btn :disabled="busy" @click="scheduleOpen = false">取消</v-btn><v-btn color="primary" :loading="busy" :disabled="!tableId" @click="createSchedule">创建</v-btn></v-card-actions></v-card></v-dialog>
+      <v-btn v-if="detail.job.result?.file_id" :href="downloadUrl(detail.job.result.file_id, detail.job.result.file_version)" color="primary" prepend-icon="mdi-download"> {{ $label("下载结果") }} </v-btn>
+      <p v-if="detail.job.result?.rows != null" class="mt-2"> {{ $label("导出") }} {{ detail.job.result.rows }} {{ $label("条记录。") }} </p>
+      <p v-if="detail.job.result?.import" class="mt-2"> {{ $label("导入完成：新增") }} {{ detail.job.result.import.created }} {{ $label("· 更新") }} {{ detail.job.result.import.updated }} {{ $label("· 跳过") }} {{ detail.job.result.import.skipped }}</p>
+      <p v-if="detail.job.result?.preflight" class="mt-2"> {{ $label("后台预检：共") }} {{detail.job.result.preflight.total}} {{ $label("行，预计新增") }} {{detail.job.result.preflight.created}} {{ $label("· 更新") }} {{detail.job.result.preflight.updated}} {{ $label("· 跳过") }} {{detail.job.result.preflight.skipped}}</p>
+      <div v-if="detail.job.bulk_run"><p class="my-3"> {{ $label("分批提交：已保存") }} {{detail.job.bulk_run.completed}} / {{detail.job.bulk_run.total}} {{ $label("行。已保存部分不会因后续失败或取消撤销。") }} </p><v-btn v-if="detail.job.bulk_run.status==='ready'" color="primary" :disabled="busy" @click="startBulk"> {{ $label("确认分批导入") }} </v-btn><v-btn v-if="detail.job.bulk_run.status==='running' && ['failed','cancelled'].includes(detail.job.status)" :disabled="busy" @click="startBulk"> {{ $label("从已提交位置续跑") }} </v-btn><v-alert v-if="detail.job.result?.valid===false" type="error" variant="tonal"> {{ $label("预检失败，请下载错误报告修正源文件后重新提交。") }} </v-alert></div>
+      <v-list v-if="detail.attempts.length" density="compact"><v-list-item v-for="attempt in detail.attempts" :key="attempt.number" :title="$label(&quot;第 {p0} 次 · {p1}&quot;,{p0:(attempt.number),p1:($label(statuses[attempt.status] || attempt.status))})" :subtitle="attempt.error || date(attempt.started_at)" /></v-list>
+    </v-card-text><v-card-actions><v-spacer /><v-btn data-tour="close-task-details" @click="detailOpen = false"> {{ $label("关闭") }} </v-btn></v-card-actions></v-card></v-dialog>
+    <v-dialog v-model="scheduleOpen" max-width="520" :persistent="busy"><v-card :title="$label(&quot;定时导出表单&quot;)"><v-card-text>
+      <p class="mb-4 text-body-2"> {{ $label("按固定间隔生成 CSV。已有任务未结束时会跳过本次，停机期间不补发重复任务。") }} </p>
+      <v-select v-model="tableId" :items="tables" item-title="name" item-value="id" :label="$label(&quot;表单&quot;)" variant="outlined" :disabled="busy" />
+      <v-select v-model="interval" :items="[{title:$label(&quot;每小时&quot;),value:3600},{title:$label(&quot;每天&quot;),value:86400},{title:$label(&quot;每周&quot;),value:604800}]" :label="$label(&quot;执行间隔&quot;)" variant="outlined" :disabled="busy" />
+      <v-alert v-if="error" type="error" variant="tonal">{{$label(error)}}</v-alert>
+    </v-card-text><v-card-actions><v-spacer /><v-btn :disabled="busy" @click="scheduleOpen = false"> {{ $label("取消") }} </v-btn><v-btn color="primary" :loading="busy" :disabled="!tableId" @click="createSchedule"> {{ $label("创建") }} </v-btn></v-card-actions></v-card></v-dialog>
   </div>
 </template>
 

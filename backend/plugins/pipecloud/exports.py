@@ -14,6 +14,7 @@ from openpyxl.cell import WriteOnlyCell
 
 from platform_core import files, jobs
 from platform_core.data import DataContext, query
+from platform_core.data_access import authorize as authorize_table
 from .services import Repository, config, role_spec
 
 
@@ -34,7 +35,9 @@ def selected(ctx, payload):
 def authorize(ctx, payload):
     for role in selected(ctx, payload):
         repo = Repository(ctx.project, ctx.user, role)
-        query(DataContext(ctx.user, ctx.project, 'pipecloud.export'), repo.table.pk, {'page_size': 1})
+        # Authorization must not fetch rows or build full table descriptions.
+        # Execution still reads through the permission-aware public query API.
+        authorize_table(ctx.project, ctx.user, repo.table)
 
 
 def tree(ctx):

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "forms": [{
+    "role": "example_ledger", "name": "示例台账", "title_field": "name",
+    "fields": [
+      {"key": "code", "label": "编号", "type": "text", "required": true, "unique": true},
+      {"key": "name", "label": "名称", "type": "text"},
+      {"key": "note", "label": "备注", "type": "text"}
+    ]
+  }],
+  "menu": ["example_ledger"]
+}

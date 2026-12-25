@@ -12,6 +12,7 @@ def _model(table_id, encoded_fields):
     attrs = {'__module__': __name__, 'id': models.BigIntegerField(primary_key=True)}
     for field in fields:
         common = {'null': True, 'blank': True, 'verbose_name': field['label'], 'unique': field['unique']}
+        if field.get('query_index'):common['db_index']=True
         if field['type'] == 'number':
             definition = models.DecimalField(max_digits=38, decimal_places=12, **common)
         elif field['type'] in {'integer','member'}:
@@ -41,6 +42,10 @@ def table_model(table):
 def sync_structure(table, old_fields=None):
     model = table_model(table)
     existing = connection.introspection.table_names()
+    if old_fields is not None and any(field.get('query_index') and not next((old for old in old_fields if old['key']==field['key']),{}).get('query_index') for field in table.fields):
+        from pipecloud.models import BusinessTableRow
+        if model._meta.db_table not in existing or BusinessTableRow.all_objects.filter(table=table).exclude(pk__in=model.objects.values('pk')).exists():
+            raise ValueError('物理业务表与记录不一致，请先修复数据后启用查询加速')
     with connection.schema_editor() as editor:
         if model._meta.db_table not in existing:
             editor.create_model(model)

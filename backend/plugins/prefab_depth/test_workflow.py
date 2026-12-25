@@ -19,7 +19,10 @@ class CalculationWorkflowTests(TransactionTestCase):
         self.settings_override = override_settings(PRIVATE_MEDIA_ROOT=self.directory.name)
         self.settings_override.enable()
         self.user = get_user_model().objects.create_superuser('depth-admin', password='test')
-        self.project = create_application(self.user, '预制深度测试', 'prefab_depth')
+        from platform_core.models import PluginApplication
+        from pipecloud.models import Project
+        self.project = Project.objects.create(project_name='prefab_depth')
+        PluginApplication.objects.create(plugin_id='prefab_depth', project=self.project)
         self.other = Project.objects.create(project_name='其他应用')
         self.client.force_login(self.user)
 

@@ -394,7 +394,7 @@ onBeforeUnmount(() => {
           prepend-inner-icon="mdi-filter-outline"
         />
         <v-text-field
-          v-model="pipelineSearch"
+          data-tour="search-spool" v-model="pipelineSearch"
           :placeholder="t('searchPipelineNo')"
           density="compact"
           hide-details
@@ -442,11 +442,11 @@ onBeforeUnmount(() => {
               type="button"
               class="spool-list-item"
               :class="{ 'is-active': selectedSpool?.spoolNo === spool.spoolNo }"
-              @click="selectSpool(spool)"
+              data-tour="select-spool" @click="selectSpool(spool)"
             >
               <div>
                 <strong>{{ spool.lineNo || t('missingLineNo') }}</strong>
-                <span>{{ spoolUnitValue(spool) }} / IDF {{ spool.modelMatchCount || 0 }} 元件</span>
+                <span>{{ spoolUnitValue(spool) }} / IDF {{ spool.modelMatchCount || 0 }} {{ $label("元件") }}</span>
               </div>
               <div class="spool-list-meta">
                 <span>{{ spool.weldCount }} {{ t('welds') }}</span>
@@ -500,7 +500,7 @@ onBeforeUnmount(() => {
             {{ t('weldInitializationData') }}
           </v-chip>
           <v-chip size="small" :color="selectedSpool?.modelMatchCount ? 'success' : 'warning'" variant="tonal">
-            {{ structureLoading ? 'IDF加载中' : `IDF ${selectedSpool?.modelMatchCount || 0}` }}
+            {{ structureLoading ? $label('IDF加载中') : `IDF ${selectedSpool?.modelMatchCount || 0}` }}
           </v-chip>
           <v-chip size="small" :color="selectedSpool?.issueCount ? 'warning' : 'success'" variant="tonal">
             {{ selectedSpool?.issueCount ? t('needsAttention') : t('checkPassed') }}
@@ -511,17 +511,17 @@ onBeforeUnmount(() => {
             icon="mdi-crosshairs-gps"
             size="small"
             variant="tonal"
-            title="定位结构"
-            aria-label="定位结构"
+            v-tooltip:bottom="$label('定位结构')"
+            :aria-label="$label(&quot;定位结构&quot;)"
             :disabled="!selectedSpool?.components?.length || activeTab !== 'structure'"
-            @click="locateStructure"
+            data-tour="locate-spool" @click="locateStructure"
           />
           <v-btn
             :icon="structureGridVisible ? 'mdi-grid-off' : 'mdi-grid'"
             size="small"
             variant="tonal"
-            :title="structureGridVisible ? '隐藏网格线' : '显示网格线'"
-            :aria-label="structureGridVisible ? '隐藏网格线' : '显示网格线'"
+            v-tooltip:bottom="structureGridVisible ? $label('隐藏网格线') : $label('显示网格线')"
+            :aria-label="structureGridVisible ? $label('隐藏网格线') : $label('显示网格线')"
             :disabled="!selectedSpool?.components?.length || activeTab !== 'structure'"
             @click="toggleStructureGrid"
           />
@@ -557,9 +557,7 @@ onBeforeUnmount(() => {
             type="warning"
             density="compact"
             variant="tonal"
-          >
-            当前管线有 {{ unrenderedComponentRows.length }} 个 IDF 元件未在结构中渲染。它们没有可用空间坐标或几何信息，且无法可靠关联到具体焊口。
-          </v-alert>
+          > {{ $label("当前管线有") }} {{ unrenderedComponentRows.length }} {{ $label("个 IDF 元件未在结构中渲染。它们没有可用空间坐标或几何信息，且无法可靠关联到具体焊口。") }} </v-alert>
           <DataVTable
             v-if="unrenderedComponentRows.length"
             class="spool-vtable unrendered-component-table"
@@ -574,12 +572,12 @@ onBeforeUnmount(() => {
           <div class="spool-rules">
             <v-card class="spool-rule-card" variant="flat">
               <h2>{{ t('dataSource') }}</h2>
-              <div class="spool-rule-line">{{ t('weldInitializationData') }}（仅取管线号）：{{ payload?.files?.initializationLibrary?.exists ? t('ready') : t('notFound') }}</div>
-              <div class="spool-rule-line">IDF模型：{{ payload?.modelFile?.exists ? t('ready') : t('notFound') }}</div>
-              <div class="spool-rule-line">IDF总元件：{{ structureRenderStats.total || selectedSpool?.components?.length || 0 }}</div>
-              <div class="spool-rule-line">结构已绘制：{{ structureRenderStats.rendered || 0 }}</div>
-              <div class="spool-rule-line">未渲染元件：{{ unrenderedComponentRows.length }}</div>
-              <div class="spool-rule-line">渲染策略：加载当前管线全部元件，不设置数量截断；无坐标元件不伪造空间位置。</div>
+              <div class="spool-rule-line">{{ t('weldInitializationData') }}{{ $label("（仅取管线号）：") }}{{ payload?.files?.initializationLibrary?.exists ? t('ready') : t('notFound') }}</div>
+              <div class="spool-rule-line">{{ $label("IDF模型：") }}{{ payload?.modelFile?.exists ? t('ready') : t('notFound') }}</div>
+              <div class="spool-rule-line">{{ $label("IDF总元件：") }}{{ structureRenderStats.total || selectedSpool?.components?.length || 0 }}</div>
+              <div class="spool-rule-line">{{ $label("结构已绘制：") }}{{ structureRenderStats.rendered || 0 }}</div>
+              <div class="spool-rule-line">{{ $label("未渲染元件：") }}{{ unrenderedComponentRows.length }}</div>
+              <div class="spool-rule-line">{{ $label("渲染策略：加载当前管线全部元件，不设置数量截断；无坐标元件不伪造空间位置。") }}</div>
             </v-card>
             <v-card class="spool-rule-card" variant="flat">
               <h2>{{ t('checkOverview') }}</h2>

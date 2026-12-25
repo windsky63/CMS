@@ -25,6 +25,12 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.SUCCESS('配置和已有内容检查通过（未写入）。'))
                 return
             apply_plan(plan, self.stdout.write)
+            from platform_core.preset_roles import ensure
+            ensure()
+            from platform_core.role_access import default_role
+            default_role()
+            from platform_core.applications import ensure_applications
+            ensure_applications()
         except (OSError, ValueError, DatabaseError) as exc:
             raise CommandError(
                 f'初始化失败：{exc}。请确认已执行 migrate；若执行中途失败，可能已有部分内容创建，'

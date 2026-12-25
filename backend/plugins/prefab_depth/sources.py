@@ -4,36 +4,31 @@ from pathlib import Path
 from django.core.exceptions import ValidationError
 from django.db import transaction
 
-from pipecloud.models import Project
-from pipecloud.services.rbac import require_permission
 from platform_core import files, jobs
-from platform_core.applications import visible_applications
-from platform_core.context import Context
 from platform_core.job_views import payload as job_payload
 from plugins.pcf_idf.api import require_access
 from .options import validate
 
 
 def source_context(ctx, source_id):
-    if type(source_id) is not int or not 0 < source_id < 2**63:
-        raise ValidationError('来源应用编号无效')
-    project = visible_applications(Project.objects.all()).get(pk=source_id)
-    require_permission(ctx.user, project, 'project.view')
-    return Context(ctx.user, project)
+    from plugins.pcf_idf.api import source_context as service
+    return service(ctx, source_id)
 
 
 def listing(ctx, source_id, params):
-    require_access(ctx, 'prefab_depth')
-    source = source_context(ctx, source_id)
-    return {**files.readable_listing(source, extensions=('pcf', 'idf'), search=params.get('search', ''), page=params.get('page', 1)),
-            'source_project': {'id': source.project.pk, 'name': source.project.project_name}}
+    from plugins.pcf_idf.api import source_files
+    return source_files(ctx, source_id, params, plugin_id='prefab_depth')
 
 
 @transaction.atomic
-def submit(ctx, source_id, selected, options, external=None):
+def submit(ctx, source_id, selected, options, external=None, selection=None):
     require_access(ctx, 'prefab_depth', write=True)
     source_context(ctx, source_id)
     options = validate(options)
+    if selection is not None:
+        from platform_core.file_selection import manifest
+        selected=manifest(source_context(ctx,source_id),selected,selection)
+        if not selected:return {'job':None,'skipped':True}
     payload = {'source_project_id': source_id, 'files': selected, 'options': options, 'external': None}
     # Check file references and versions before writing any optional upload.
     from .workflow import authorize

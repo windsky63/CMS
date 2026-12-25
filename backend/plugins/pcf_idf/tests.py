@@ -32,7 +32,7 @@ class ParsingTests(TestCase):
                 self.assertEqual(result['schema'], 1)
 
     def test_unknown_options_and_empty_files_rejected(self):
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, '请选择至少一个设计文件'):
             parse_files([], '测试')
         with TemporaryDirectory() as directory:
             path = Path(directory) / 'empty.idf'

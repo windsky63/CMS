@@ -1,9 +1,12 @@
 <script setup>
-import { computed, provide, ref, watch } from 'vue'
+import ConfirmationHost from './components/ConfirmationHost.vue'
+import DateInput from './platform/forms/DateInput.vue'
+import { t as platformT } from './i18n'
+import { computed, provide, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import { useDisplay, useTheme } from 'vuetify'
 import { useRoute, useRouter } from 'vue-router'
 import MenuIcon from './components/MenuIcon.vue'
-import {coloredMenuIcons} from './platform/coloredMenuIcons'
+import {selectableMenuIcons, canonicalMenuIcon} from './platform/coloredMenuIcons'
 import ErpSidebar from './components/ErpSidebar.vue'
 import HeaderAccountMenu from './components/HeaderAccountMenu.vue'
 import ApplicationColorPicker from './components/ApplicationColorPicker.vue'
@@ -20,13 +23,15 @@ const router = useRouter()
 const account = ref({})
 const appPermissions = ref([])
 const appCanDesign = computed(() => appPermissions.value.includes('form.design') || appPermissions.value.includes('workflow.design'))
-watch([() => route.params.appId, authenticated], async ([id, loggedIn]) => {
+watch([() => route.params.appId, authenticated], async ([id, loggedIn], _, onCleanup) => {
   appPermissions.value = []
   if (!id || !loggedIn) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
   try {
-    const data = await requestJson(`/accounts/me/?project_id=${id}`)
-    if (String(route.params.appId) === String(id)) appPermissions.value = data.permissions || []
-  } catch { appPermissions.value = [] }
+    const data = await requestJson(`/accounts/me/?project_id=${id}`, { signal: controller.signal })
+    if (!controller.signal.aborted && String(route.params.appId) === String(id)) appPermissions.value = data.permissions || []
+  } catch { if (!controller.signal.aborted) appPermissions.value = [] }
 }, { immediate: true })
 const applicationSidebarWidth = ref(0)
 provide('applicationLayout', { sidebarWidth: applicationSidebarWidth })
@@ -53,6 +58,9 @@ const error = ref('')
 const loading = ref(false)
 const creating = ref(false)
 const createOpen = ref(false)
+const closePreviewDialogs = () => { createOpen.value = false }
+onMounted(() => window.addEventListener('erp:preview-change', closePreviewDialogs))
+onBeforeUnmount(() => window.removeEventListener('erp:preview-change', closePreviewDialogs))
 const isManagement = computed(() => route.path.startsWith('/management'))
 const effectiveTheme = computed(() => resolveTheme(workbenchTheme.value, managementTheme.value, isManagement.value))
 watch(effectiveTheme, value => {
@@ -108,48 +116,51 @@ watch(authenticated, load, { immediate: true })
 
 <template>
   <v-app>
-    <div v-if="!authReady" class="app-loading"><v-progress-circular indeterminate color="primary" aria-label="正在加载" /></div>
-    <v-layout v-else-if="authenticated" class="app-shell">
+    <router-view v-if="route.meta.publicForm"/>
+    <div v-else-if="!authReady && route.path !== '/connection-error'" class="app-loading"><v-progress-circular indeterminate color="primary" :aria-label="$label(&quot;正在加载&quot;)" /></div>
+    <v-layout v-else-if="authenticated" class="app-shell" :class="{'management-shell':isManagement}">
       <ErpSidebar v-if="isManagement" v-model="navigationOpen" :mobile="smAndDown" />
       <v-main class="workspace has-tools-header" :class="{ 'is-management': isManagement, 'is-home': isHome, 'is-application': !!route.params.appId, 'is-plugin-application': route.meta.applicationShell }">
         <header class="app-tools-header" :style="route.meta.applicationShell && !smAndDown ? { left: applicationSidebarWidth + 'px' } : undefined">
-          <v-btn v-if="smAndDown && isManagement" icon="mdi-menu" variant="text" aria-label="打开导航" @click="navigationOpen = !navigationOpen" />
+          <v-btn v-if="smAndDown && isManagement" icon="mdi-menu" variant="text" :aria-label="$label(&quot;打开导航&quot;)" @click="navigationOpen = !navigationOpen" />
           <router-link v-if="!isManagement && !route.params.appId && !route.meta.applicationShell" to="/home" class="erp-brand"><v-icon icon="mdi-view-grid" color="primary" size="30"/><strong>CMS</strong></router-link>
-          <span v-if="isManagement" class="shell-title">后台管理</span>
+          <span v-if="isManagement" class="shell-title">{{ platformT('management') }}</span>
           <div class="app-tools-actions">
             <template v-if="route.params.appId">
-              <v-btn v-for="feature in featureEntries" :key="feature.id" :to="feature.to" icon variant="text" :aria-label="feature.title"><v-icon :icon="feature.icon"/><v-tooltip activator="parent" :text="feature.title" location="bottom"/></v-btn>
-              <v-btn v-if="!route.path.endsWith('/design') && appCanDesign" :to="{path:`/apps/${route.params.appId}/design`,query:route.query}" variant="text" icon aria-label="设计"><v-icon icon="mdi-pencil-ruler"/><v-tooltip activator="parent" text="设计" location="bottom"/></v-btn>
-              <v-btn v-if="route.path.endsWith('/design')" :to="{path:`/apps/${route.params.appId}`,query:route.query}" variant="text" icon aria-label="返回应用"><v-icon icon="mdi-arrow-left"/><v-tooltip activator="parent" text="返回应用" location="bottom"/></v-btn>
+              <v-btn v-for="feature in featureEntries" :key="feature.id" :to="feature.to" icon variant="text" :aria-label="$label(feature.title)"><v-icon :icon="feature.icon"/><v-tooltip activator="parent" :text="$label(feature.title)" location="bottom"/></v-btn>
+              <v-btn v-if="!route.path.endsWith('/design') && appCanDesign" :to="{path:`/apps/${route.params.appId}/design`,query:route.query}" variant="text" icon :aria-label="$label(&quot;设计&quot;)"><v-icon icon="mdi-pencil-ruler"/><v-tooltip activator="parent" :text="$label(&quot;设计&quot;)" location="bottom"/></v-btn>
+              <v-btn v-if="route.path.endsWith('/design')" :to="{path:`/apps/${route.params.appId}`,query:route.query}" variant="text" icon :aria-label="$label(&quot;返回应用&quot;)"><v-icon icon="mdi-arrow-left"/><v-tooltip activator="parent" :text="$label(&quot;返回应用&quot;)" location="bottom"/></v-btn>
               <span v-if="featureEntries.length || appCanDesign || route.path.endsWith('/design')" class="app-tools-divider" role="separator" aria-orientation="vertical"/>
             </template>
-            <v-btn v-if="isManagement" to="/home" variant="text" :icon="smAndDown ? 'mdi-arrow-left' : undefined" :prepend-icon="smAndDown ? undefined : 'mdi-arrow-left'" aria-label="返回前台" title="返回前台"><span v-if="!smAndDown">返回前台</span></v-btn>
             <component v-for="tool in toolbarExtensions" :key="tool.id" :is="tool.component"/>
             <HeaderAccountMenu :account="account" />
           </div>
         </header>
         <div class="workspace-content">
-          <v-alert v-if="error" type="error" variant="tonal" closable class="mb-4" @click:close="error = ''">{{ error }}</v-alert>
+          <v-alert v-if="error" type="error" variant="tonal" closable class="mb-4" @click:close="error = ''">{{$label(error)}}</v-alert>
           <router-view :key="route.meta.applicationShell ? route.meta.plugin : route.path" />
         </div>
       </v-main>
     </v-layout>
     <router-view v-else />
     <v-dialog v-model="createOpen" max-width="560" :persistent="creating">
-      <v-card class="application-editor">
-        <div class="application-editor-heading"><h1>{{editing ? '编辑应用' : '创建应用'}}</h1><v-btn icon="mdi-close" variant="text" :disabled="creating" aria-label="关闭应用编辑" @click="createOpen=false"/></div>
+      <v-card class="application-editor" data-tour="app-editor">
+        <div class="application-editor-heading"><h1>{{editing ? $label('编辑应用') : $label('创建应用')}}</h1><v-btn icon="mdi-close" variant="text" :disabled="creating" :aria-label="$label(&quot;关闭应用编辑&quot;)" @click="createOpen=false"/></div>
         <form @submit.prevent="saveApplication">
-          <v-card-text><div class="app-icon-preview"><span class="app-icon-preview-badge" :style="{backgroundColor:applicationBackground({id:editing?.id,icon_background:appIconBackground})}"><MenuIcon :name="appIcon"/></span><strong>{{name||'未命名应用'}}</strong></div><div class="app-icon-grid" aria-label="应用图标"><button v-for="(_,key) in coloredMenuIcons" :key="key" type="button" :disabled="creating" :class="{chosen:appIcon===key}" :aria-label="'选择图标 '+key" :aria-pressed="appIcon===key" @click="appIcon=key"><MenuIcon :name="key"/></button></div><ApplicationColorPicker v-model="appIconBackground" :disabled="creating" :automatic="applicationBackground({id:editing?.id})"/><v-select v-if="!editing && !fixedPlugin && applicationTypes.length" v-model="applicationType" :items="[{id:null,name:'普通表单应用'},...applicationTypes]" item-title="name" item-value="id" label="应用类型" variant="outlined" :disabled="creating || !!fixedPlugin"/><v-text-field v-model="name" label="应用名称" variant="outlined" autofocus :disabled="creating" /><v-text-field v-model="startDate" label="开始日期（选填）" type="date" variant="outlined" clearable :disabled="creating" /><v-alert v-if="error" type="error" variant="tonal" class="mt-4">{{ error }}</v-alert></v-card-text>
-          <v-card-actions><v-spacer /><v-btn :disabled="creating" @click="createOpen = false">取消</v-btn><v-btn type="submit" color="primary" :loading="creating" :disabled="!name.trim()">{{ editing ? '保存' : '创建应用' }}</v-btn></v-card-actions>
+          <v-card-text><div class="app-icon-preview"><span class="app-icon-preview-badge" :style="{backgroundColor:applicationBackground({id:editing?.id,icon_background:appIconBackground})}"><MenuIcon :name="appIcon"/></span><strong>{{name||$label('未命名应用')}}</strong></div><div class="app-icon-grid" :aria-label="$label(&quot;应用图标&quot;)"><button v-for="(_,key) in selectableMenuIcons" :key="key" type="button" :disabled="creating" :class="{chosen:canonicalMenuIcon(appIcon)===key}" :aria-label="'选择图标 '+key" :aria-pressed="canonicalMenuIcon(appIcon)===key" @click="appIcon=key"><MenuIcon :name="key"/></button></div><ApplicationColorPicker v-model="appIconBackground" :disabled="creating" :automatic="applicationBackground({id:editing?.id})"/><v-select v-if="!editing && !fixedPlugin && applicationTypes.length" v-model="applicationType" :items="[{id:null,name:$label('普通表单应用')},...applicationTypes]" item-title="name" item-value="id" :label="$label(&quot;应用类型&quot;)" variant="outlined" :disabled="creating || !!fixedPlugin"/><v-text-field data-tour="app-name" v-model="name" :label="$label(&quot;应用名称&quot;)" variant="outlined" autofocus :disabled="creating" /><DateInput v-model="startDate" :label="$label(&quot;开始日期（选填）&quot;)" variant="outlined" clearable :disabled="creating" /><v-alert v-if="error" type="error" variant="tonal" class="mt-4">{{$label(error)}}</v-alert></v-card-text>
+          <v-card-actions><v-spacer /><v-btn :disabled="creating" @click="createOpen = false">{{ $label("取消") }}</v-btn><v-btn data-tour="save-app" type="submit" color="primary" :loading="creating" :disabled="!name.trim()">{{ editing ? $label('保存') : $label('创建应用') }}</v-btn></v-card-actions>
         </form>
       </v-card>
     </v-dialog>
+    <ConfirmationHost/>
   </v-app>
 </template>
 
 <style scoped>
 /* Layout geometry follows Pipecloud App.vue; colors use its shared theme variables. */
 .app-shell { min-height: 100dvh; --app-header-height: 64px; }
+.app-shell.management-shell { height:100dvh; min-height:0; overflow:hidden; }
+.workspace.is-management { height:100dvh; overflow-y:auto; overscroll-behavior-y:contain; min-width:0; }
 .app-loading { min-height: 100dvh; display: grid; place-items: center; }
 .workspace { background: var(--soft); }
 .workspace.is-application { --application-sidebar-width: 240px; }
@@ -164,6 +175,13 @@ watch(authenticated, load, { immediate: true })
   background: var(--panel); border-bottom: 1px solid var(--line); color: var(--strong);
 }
 .app-tools-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.app-tools-actions :deep(.mdi-robot-outline) { color:#9489b1; }
+.app-tools-actions :deep(.mdi-school-outline),
+.app-tools-actions :deep(.mdi-book-open-page-variant-outline) { color:#739b91; }
+.app-tools-actions :deep(.mdi-pencil-ruler) { color:#af9372; }
+.app-tools-actions :deep(.mdi-pipe),
+.app-tools-actions :deep(.mdi-puzzle-outline) { color:#7e99b4; }
+.app-tools-actions :deep(.mdi-arrow-left) { color:#8b99a7; }
 .app-tools-divider { width:1px; height:24px; margin:0 10px; flex-shrink:0; background:var(--line); }
 .application-editor-heading { display:flex; align-items:center; justify-content:space-between; padding:20px 24px 8px; }
 .application-editor-heading h1 { margin:0; font-size:20px; font-weight:700; line-height:1.5; color:var(--strong); }

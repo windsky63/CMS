@@ -24,7 +24,7 @@ class DirectoryBrowserTests(LiveServerTestCase):
             table=forms.save_definition(app,{'name':'人员字典表','fields':[
                 {'key':'code','label':'编号','type':'text','required':True,'unique':True},
                 {'key':'owner','label':'经办人','type':'member'},
-                {'key':'unit','label':'单位','type':'dictionary','dictionary':{'scope':'application','code':dictionary.code}}]})
+                {'key':'unit','label':'单位','type':'dictionary','dictionary':{'scope':'global','code':dictionary.code}}]})
             self.client.force_login(user)
             env={**os.environ,'ERP_TEST_BACKEND':self.live_server_url,'ERP_TEST_SESSION':self.client.session.session_key,'ERP_TEST_PROJECT':str(app.pk)}
             script=Path(__file__).resolve().parents[2]/'frontend/tests/directory.browser.cjs'
@@ -32,9 +32,9 @@ class DirectoryBrowserTests(LiveServerTestCase):
                 result=subprocess.run(['node',str(script)],env=env,capture_output=True,text=True,encoding='utf-8',timeout=120)
                 self.assertEqual(result.returncode,0,result.stdout+result.stderr)
                 row=table.rows.get();self.assertEqual(row.values['owner'],manager.pk);self.assertEqual(row.values['unit'],'m')
-                self.assertEqual(Department.objects.get(project=app).manager_id,manager.pk)
-                self.assertEqual(ApplicationPerson.objects.get(project=app,user=manager).department_id,Department.objects.get(project=app).pk)
+                self.assertEqual(Department.objects.get().manager_id,manager.pk)
+                self.assertEqual(ApplicationPerson.objects.get(user=manager).department_id,Department.objects.get().pk)
                 self.assertEqual(WorkflowTask.objects.get(instance__row__table=table).user_id,manager.pk)
-                self.assertEqual(Dictionary.objects.filter(project=app).count(),1)
+                self.assertEqual(Dictionary.objects.count(),1)
             finally:
                 for item in BusinessTable.objects.all():storage.drop_table(item)

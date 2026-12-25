@@ -32,16 +32,19 @@ class Plugin:
     config_validator: str = ''
     config_upgrades: dict = field(default_factory=dict)
     default_application: dict = field(default_factory=dict)
+    singleton_application: bool = False
     application_extension: dict = field(default_factory=dict)
     application_permissions: tuple = ()
     application_initializer: str = ''
     application_init_version: int = 1
     record_hooks: tuple = ()
     private_forms: str = ''
+    form_design_policy: str = ''
     job_handlers: dict = field(default_factory=dict)
     data_pack: str = ''
     ai_tools: dict = field(default_factory=dict)
     menu_node_handlers: dict = field(default_factory=dict)
+    dashboard_panels: dict = field(default_factory=dict)
 
 
 def version_tuple(value):
@@ -71,6 +74,10 @@ def validate(plugins):
                 raise ImproperlyConfigured('Menu node handlers must belong to their plugin')
             if not isinstance(spec['delete'],str) or not spec['delete'].startswith(f'plugins.{plugin.id}.') or not isinstance(spec['permission'],str) or spec['permission'] not in plugin.permissions:
                 raise ImproperlyConfigured('Invalid menu node permission or callback')
+        if not isinstance(plugin.dashboard_panels,dict):raise ImproperlyConfigured('Invalid dashboard panels')
+        for key,callback in plugin.dashboard_panels.items():
+            if not key.startswith(plugin.id+'.') or not isinstance(callback,str) or not callback.startswith('plugins.'+plugin.id+'.'):
+                raise ImproperlyConfigured('Dashboard panels must belong to their plugin')
         if not isinstance(plugin.ai_tools,dict):raise ImproperlyConfigured('AI tools must be an object')
         for name,spec in plugin.ai_tools.items():
             if not isinstance(name,str) or not re.fullmatch(re.escape(plugin.id)+r'_[a-z][a-z0-9_]{0,45}',name) or not isinstance(spec,dict) or set(spec)-{'description','parameters','mode','authorize','handler','prepare'}:raise ImproperlyConfigured('Invalid AI tool contract')
@@ -88,10 +95,14 @@ def validate(plugins):
                 raise ImproperlyConfigured(f'Invalid job limits: {key}')
         if not isinstance(plugin.record_hooks,(tuple,list)) or any(not isinstance(hook,str) or not hook.startswith(f'plugins.{plugin.id}.') for hook in plugin.record_hooks):
             raise ImproperlyConfigured(f'Invalid record hooks: {plugin.id}')
+        if not isinstance(plugin.form_design_policy,str) or plugin.form_design_policy and not plugin.form_design_policy.startswith(f'plugins.{plugin.id}.'):
+            raise ImproperlyConfigured(f'Invalid form design policy: {plugin.id}')
         if not isinstance(plugin.private_forms, str) or plugin.private_forms and not plugin.private_forms.startswith(f'plugins.{plugin.id}.'):
             raise ImproperlyConfigured(f'Invalid private form provider: {plugin.id}')
         if not isinstance(plugin.default_application, dict):
             raise ImproperlyConfigured(f'Invalid default application: {plugin.id}')
+        if type(plugin.singleton_application) is not bool or plugin.singleton_application and not plugin.default_application:
+            raise ImproperlyConfigured(f'Invalid singleton application: {plugin.id}')
         if type(plugin.application_init_version) is not int or plugin.application_init_version < 1:
             raise ImproperlyConfigured(f'Invalid application initialization version: {plugin.id}')
         if plugin.application_initializer and (not (plugin.default_application or plugin.application_extension) or not plugin.application_initializer.startswith(f'plugins.{plugin.id}.')):
@@ -125,10 +136,15 @@ def validate(plugins):
         for hook in [plugin.config_validator, *plugin.config_upgrades.values()]:
             if hook and not hook.startswith(f'plugins.{plugin.id}.'): raise ImproperlyConfigured(f'Invalid configuration hook: {plugin.id}')
         for key, control in plugin.field_controls.items():
-            if not key.startswith(plugin.id + '.') or control.get('base_type') not in ('text', 'number', 'date', 'boolean'):
+            from .field_types import TYPES
+            if not key.startswith(plugin.id + '.') or control.get('base_type') not in TYPES:
                 raise ImproperlyConfigured(f'Invalid field control: {key}')
             validator = control.get('validator', '')
             if validator and not validator.startswith(f'plugins.{plugin.id}.'): raise ImproperlyConfigured(f'Invalid field validator: {key}')
+            options_validator=control.get('options_validator','')
+            if options_validator and not options_validator.startswith(f'plugins.{plugin.id}.'):raise ImproperlyConfigured(f'Invalid field options validator: {key}')
+            field_validator=control.get('field_validator','')
+            if field_validator and not field_validator.startswith(f'plugins.{plugin.id}.'):raise ImproperlyConfigured(f'Invalid field value validator: {key}')
         if plugin.id in result: raise ImproperlyConfigured(f'Duplicate plugin: {plugin.id}')
         if type(plugin.api_version) is not int or plugin.api_version != API_VERSION: raise ImproperlyConfigured(f'Incompatible plugin: {plugin.id}')
         result[plugin.id] = plugin

@@ -1,1 +1,100 @@
-{"version": 1, "documents": [{"id": "project-overview", "path": "README.md", "title": "通用CMS框架说明"}]}
+{
+  "version": 1,
+  "documents": [
+    {
+      "id": "project-overview",
+      "path": "README.md",
+      "title": "CMS"
+    },
+    {
+      "id": "guide-application-access",
+      "path": "docs/application-access.md",
+      "title": "账号、应用与角色权限"
+    },
+    {
+      "id": "guide-backend-api-routes",
+      "path": "docs/backend-api-routes.md",
+      "title": "后端接口路由声明清单"
+    },
+    {
+      "id": "guide-backend-api",
+      "path": "docs/backend-api.md",
+      "title": "后端数据接口与对外开放方案"
+    },
+    {
+      "id": "guide-docker",
+      "path": "docs/docker.md",
+      "title": "Docker 部署"
+    },
+    {
+      "id": "guide-forms",
+      "path": "docs/forms.md",
+      "title": "表单设计"
+    },
+    {
+      "id": "guide-pipecloud-integration",
+      "path": "docs/pipecloud-integration.md",
+      "title": "PipeCloud 插件接入"
+    },
+    {
+      "id": "guide-platform-ai-tools",
+      "path": "docs/platform-ai-tools.md",
+      "title": "插件 AI 工具与操作计划"
+    },
+    {
+      "id": "guide-platform-approval-rules",
+      "path": "docs/platform-approval-rules.md",
+      "title": "审批与通知"
+    },
+    {
+      "id": "guide-platform-directory",
+      "path": "docs/platform-directory.md",
+      "title": "组织、人员与字典"
+    },
+    {
+      "id": "guide-platform-files",
+      "path": "docs/platform-files.md",
+      "title": "公共文件服务"
+    },
+    {
+      "id": "guide-platform-imports",
+      "path": "docs/platform-imports.md",
+      "title": "表单导入"
+    },
+    {
+      "id": "guide-platform-jobs",
+      "path": "docs/platform-jobs.md",
+      "title": "公共任务中心"
+    },
+    {
+      "id": "guide-platform-metric-boards",
+      "path": "docs/platform-metric-boards.md",
+      "title": "可配置指标看板"
+    },
+    {
+      "id": "guide-platform-usability",
+      "path": "docs/platform-usability.md",
+      "title": "列表、应用与公共交互"
+    },
+    {
+      "id": "guide-plugins",
+      "path": "docs/plugins.md",
+      "title": "插件开发与协作"
+    },
+    {
+      "id": "guide-prefab-depth",
+      "path": "docs/prefab-depth.md",
+      "title": "预制深度与 PCF/IDF 解析"
+    },
+    {
+      "id": "guide-readme",
+      "path": "docs/README.md",
+      "title": "项目功能文档"
+    },
+    {
+      "id": "guide-tutorials",
+      "path": "docs/tutorials.md",
+      "title": "引导式教程"
+    }
+  ]
+}

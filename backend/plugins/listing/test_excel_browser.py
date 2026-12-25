@@ -34,6 +34,8 @@ class ExcelFormBrowserTests(LiveServerTestCase):
             finally: close_old_connections()
         thread = None
         try:
+            from platform_core.preset_roles import ensure
+            ensure()
             enable_application_plugin(app, admin, 'pipecloud'); default_role()
             self.client.force_login(admin)
             with TemporaryDirectory() as directory:

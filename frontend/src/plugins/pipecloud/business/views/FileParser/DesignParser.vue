@@ -70,27 +70,26 @@ onBeforeUnmount(() => { active = false; controller?.abort() })
 
 <template>
   <section class="design-parser">
-    <p class="parser-description">通过共享解析插件上传 IDF 或 PCF 文件，每次最多 100 个、合计 256 MiB。两种格式统一生成材料、焊口及空间模型。核对后发布到当前应用，不覆盖初始化焊口库。</p>
-    <v-alert v-if="error" type="error" variant="tonal" role="alert" class="mb-3">{{ error }}</v-alert>
-    <v-alert v-if="message" type="success" variant="tonal" class="mb-3">{{ message }}</v-alert>
-    <FileUploadDropzone :files="selectedFiles" accept=".idf,.pcf" multiple :disabled="busy || previewBusy" @files-selected="files => selectedFiles = Array.from(files || [])" />
+    <v-alert v-if="error" type="error" variant="tonal" role="alert" class="mb-3">{{$label(error)}}</v-alert>
+    <v-alert v-if="message" type="success" variant="tonal" class="mb-3">{{$label(message)}}</v-alert>
+    <FileUploadDropzone data-tour="idf-file" :files="selectedFiles" accept=".idf,.pcf" multiple :disabled="busy || previewBusy" @files-selected="files => selectedFiles = Array.from(files || [])" />
     <div class="design-actions">
-      <v-btn color="primary" :loading="busy" :disabled="!selectedFiles.length || previewBusy" @click="parse">上传并解析</v-btn>
-      <v-btn v-if="busy && job && ['queued', 'running'].includes(job.status)" variant="text" @click="cancel">取消任务</v-btn>
-      <v-btn v-if="result?.model && !result.confirmed" color="success" :disabled="busy || previewBusy" @click="confirm">确认发布模型</v-btn>
+      <v-btn color="primary" :loading="busy" :disabled="!selectedFiles.length || previewBusy" data-tour="parse-idf" @click="parse">{{ $label("上传并解析") }}</v-btn>
+      <v-btn v-if="busy && job && ['queued', 'running'].includes(job.status)" variant="text" @click="cancel">{{ $label("取消任务") }}</v-btn>
+      <v-btn v-if="result?.model && !result.confirmed" color="success" :disabled="busy || previewBusy" data-tour="publish-model" @click="confirm">{{ $label("确认发布模型") }}</v-btn>
     </div>
-    <p v-if="busy && job" role="status">{{ job.message || '等待任务工作进程' }}（{{ job.progress || 0 }}%）</p>
+    <p v-if="busy && job" role="status">{{ job.message || $label('等待任务工作进程') }}（{{ job.progress || 0 }}%）</p>
     <template v-if="result?.rows">
-      <v-select :model-value="sheet" :items="result.sheets" label="解析工作表" density="compact" :disabled="busy || previewBusy" @update:model-value="value => preview(value, 0)" />
-      <DataVTable :records="result.rows" :columns="columns" height="380" />
+      <v-select :model-value="sheet" :items="result.sheets" :label="$label(&quot;解析工作表&quot;)" density="compact" :disabled="busy || previewBusy" @update:model-value="value => preview(value, 0)" />
+      <DataVTable data-tour="idf-preview" :records="result.rows" :columns="columns" height="380" />
       <div class="design-actions">
-        <span>第 {{ result.total ? offset + 1 : 0 }}～{{ Math.min(offset + pageSize, result.total) }} 条，共 {{ result.total }} 条</span>
-        <v-btn variant="text" :disabled="!offset || previewBusy" @click="preview(sheet, Math.max(0, offset - pageSize))">上一页</v-btn>
-        <v-btn variant="text" :disabled="offset + pageSize >= result.total || previewBusy" @click="preview(sheet, offset + pageSize)">下一页</v-btn>
+        <span>{{ $label("第") }} {{ result.total ? offset + 1 : 0 }}～{{ Math.min(offset + pageSize, result.total) }} {{ $label("条，共") }} {{ result.total }} {{ $label("条") }}</span>
+        <v-btn variant="text" :disabled="!offset || previewBusy" @click="preview(sheet, Math.max(0, offset - pageSize))">{{ $label("上一页") }}</v-btn>
+        <v-btn variant="text" :disabled="offset + pageSize >= result.total || previewBusy" @click="preview(sheet, offset + pageSize)">{{ $label("下一页") }}</v-btn>
       </div>
       <template v-if="result.model">
-        <h3>空间预览</h3>
-        <p class="parser-description">本页显示 {{ result.model.components.length }} 个元件，模型共 {{ result.model.total }} 个元件。完整模型将在确认后供管段查询使用。</p>
+        <h3>{{ $label("空间预览") }}</h3>
+        <p class="parser-description">{{ $label("本页显示") }} {{ result.model.components.length }} {{ $label("个元件，模型共") }} {{ result.model.total }} {{ $label("个元件。完整模型将在确认后供管段查询使用。") }}</p>
         <div class="design-model"><SpoolStructureViewer :spool="result.model" /></div>
       </template>
     </template>

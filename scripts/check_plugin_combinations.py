@@ -30,7 +30,7 @@ for obsolete in ('assistant/dashboard-session/', 'assistant/csrf/'):
     try:resolve('/api/pipecloud/'+obsolete)
     except Resolver404:continue
     raise AssertionError(('obsolete route', enabled, obsolete))
-probes={'approval':'workflows/definitions/','assistant':'assistant/status/','dashboard':'projects/1/data-dashboard/','listing':'projects/1/forms/1/presentation/','notifications':'notifications/','pipecloud':'pipecloud/','pcf_idf':'pcf_idf/uploads/','prefab_depth':'prefab_depth/configuration/'}
+probes={'approval':'workflows/definitions/','assistant':'assistant/status/','dashboard':'projects/1/data-dashboard/','listing':'projects/1/forms/1/presentation/','notifications':'notifications/','pipecloud':'pipecloud/','pcf_idf':'pcf_idf/uploads/','prefab_depth':'prefab_depth/configuration/','open_api':'open-api/v1/applications/'}
 for plugin,path in probes.items():
     try:resolve('/api/pipecloud/'+path);exists=True
     except Resolver404:exists=False

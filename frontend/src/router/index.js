@@ -1,12 +1,15 @@
-import {createRouter,createWebHistory} from 'vue-router'
+import {createRouter,createWebHistory,START_LOCATION} from 'vue-router'
+import {consumePreviewReturnPath} from '../platform/previewNavigation'
 import {pluginRoutes,loadPlugins,enabledPlugins} from '../platform/plugins/registry'
-import {refreshAuth} from '../services/authState'
+import {refreshAuth,authenticated,authReady} from '../services/authState'
 const router=createRouter({history:createWebHistory(),routes:[
+ {path:'/collect/:token',component:()=>import('../platform/forms/PublicCollection.vue'),meta:{publicForm:true}},
  {path:"/plugin-error",component:()=>import("../platform/plugins/LoadError.vue")},
  {path:"/management/plugins",component:()=>import("../platform/plugins/Management.vue")},
  ...pluginRoutes,
  {path:'/apps/:appId(\\d+)/:mode(design)?',component:()=>import('../views/Application.vue')},
  {path:'/login',component:()=>import('../views/Login.vue')},
+ {path:'/connection-error',component:()=>import('../views/ConnectionError.vue')},
  {path:'/',redirect:'/home'},
  {path:'/home',component:()=>import('../views/Home.vue')},
  {path:'/settings',component:()=>import('../views/SystemSettings.vue')},
@@ -22,7 +25,14 @@ const router=createRouter({history:createWebHistory(),routes:[
  {path:'/management/:section(users|permissions|roles)?',component:()=>import('../views/Accounts.vue')},
  {path:'/:pathMatch(.*)*',redirect:'/home'}
 ]})
-router.beforeEach(async to=>{const ok=await refreshAuth();if(!ok&&to.path!='/login')return '/login';if(ok&&to.path!='/plugin-error'){try{await loadPlugins()}catch{return '/plugin-error'};if(to.meta.plugin&&!enabledPlugins.value.includes(to.meta.plugin))return '/home'};if(ok&&to.path==='/login')return '/home'})
+router.beforeEach((to,from)=>{
+ if(to.meta.publicForm)return
+ if(from!==START_LOCATION)return
+ const path=consumePreviewReturnPath()
+ if(path&&path!==to.fullPath){const target=router.resolve(path);return {path:target.path,query:target.query,hash:target.hash,replace:true}}
+})
+router.beforeEach(async to=>{if(to.meta.publicForm)return true;if(to.path==='/connection-error')return;let ok;try{ok=await refreshAuth()}catch{if(authReady.value&&authenticated.value)ok=true;else return {path:'/connection-error',query:{redirect:to.fullPath}}}if(!ok&&to.path!='/login')return {path:'/login',query:{redirect:to.fullPath}};if(ok&&to.path!='/plugin-error'){try{await loadPlugins()}catch{return {path:'/plugin-error',query:{redirect:to.fullPath}}};if(to.meta.plugin&&!enabledPlugins.value.includes(to.meta.plugin))return '/home'};if(ok&&to.path==='/login')return '/home'})
+window.addEventListener('erp:auth-expired',()=>{if(!router.currentRoute.value.meta.publicForm&&!['/login','/connection-error'].includes(router.currentRoute.value.path))router.replace({path:'/login',query:{redirect:router.currentRoute.value.fullPath}})})
 router.beforeEach((to, from) => {
   if (to.meta.applicationShell && to.meta.plugin === from.meta.plugin &&
       to.query.project_id === undefined && from.query.project_id !== undefined) {

@@ -18,16 +18,25 @@ def permissions_by_project(user, project=None):
         memberships = UserProjectRole.objects.filter(user=user)
         if project is not None:
             memberships = memberships.filter(project=project)
+        memberships = list(memberships.values_list('project_id', 'role_id', 'role__permissions'))
+        role_ids = {role_id for _, role_id, _ in memberships}
         from platform_core.models import RoleScopePolicy, RoleApplicationAccess
-        restricted = set(RoleScopePolicy.objects.values_list('role_id', flat=True))
-        allowed = set(RoleApplicationAccess.objects.values_list('role_id', 'project_id'))
-        for project_id, role_id, codes in memberships.values_list('project_id', 'role_id', 'role__permissions'):
+        restricted = set(RoleScopePolicy.objects.filter(role_id__in=role_ids).values_list('role_id', flat=True))
+        allowed_scopes = RoleApplicationAccess.objects.filter(role_id__in=role_ids)
+        if project is not None: allowed_scopes = allowed_scopes.filter(project=project)
+        allowed = set(allowed_scopes.values_list('role_id', 'project_id'))
+        for project_id, role_id, codes in memberships:
             if role_id in restricted and (role_id, project_id) not in allowed: continue
             result.setdefault(project_id, set()).update(code for code in codes if code in PERMISSIONS)
         scopes = RoleApplicationAccess.objects.filter(role__account_members__user=user)
         if project is not None: scopes = scopes.filter(project=project)
         for scope in scopes.select_related('role'):
             result.setdefault(scope.project_id, set()).update(code for code in scope.role.permissions if code in PERMISSIONS)
+        all_roles = RoleScopePolicy.objects.filter(all_applications=True,role__account_members__user=user).select_related('role')
+        for policy in all_roles:
+            from pipecloud.models import Project
+            ids = [getattr(project, 'pk', project)] if project is not None else Project.objects.values_list('pk',flat=True)
+            for pk in ids: result.setdefault(pk,set()).update(code for code in policy.role.permissions if code in PERMISSIONS)
     return result
 
 

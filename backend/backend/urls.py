@@ -18,12 +18,15 @@ from django.contrib import admin
 from django.urls import include, path
 
 from platform_core.views import catalog, management, configuration, form_sharing
-from platform_core.ai_views import confirm_plan
+from platform_core.ai_views import confirm_plan, cancel_plan
 from platform_core.health import readiness
 
 urlpatterns = [
+    path('api/pipecloud/platform/form-collections/', include('platform_core.form_collection_urls')),
+    path('api/pipecloud/platform/form-templates/', include('platform_core.template_urls')),
     path('health/', readiness),
     path('api/pipecloud/platform/ai/plans/<int:plan_id>/confirm/',confirm_plan),
+    path('api/pipecloud/platform/ai/plans/<int:plan_id>/cancel/',cancel_plan),
     path('api/pipecloud/platform/directory/', include('platform_core.directory_urls')),
     path('api/pipecloud/platform/jobs/', include('platform_core.job_urls')),
     path('api/pipecloud/platform/files/', include('platform_core.file_urls')),

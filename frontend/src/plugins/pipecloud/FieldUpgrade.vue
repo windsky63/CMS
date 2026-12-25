@@ -44,26 +44,26 @@ async function apply() {
 
 <template>
   <section class="field-upgrade">
-    <div class="management-subhead"><h3>配置升级</h3></div>
-    <v-alert v-if="error" type="error" variant="tonal" class="mb-3" role="alert">{{ error }}</v-alert>
+    <div class="management-subhead"><h3>{{ $label("配置升级") }}</h3></div>
+    <v-alert v-if="error" type="error" variant="tonal" class="mb-3" role="alert">{{$label(error)}}</v-alert>
     <template v-if="state?.needed">
-      <p class="management-description">将计划表的“材料焊接状态”由文本修正为布尔类型（是／否）。保留字段名和记录编号，先校验并备份原值，再执行转换。</p>
-      <p v-if="state.report" class="management-muted mb-3">共 {{ state.report.rows }} 条记录：是 {{ state.report.counts.true }} 条，否 {{ state.report.counts.false }} 条，空值 {{ state.report.counts.empty }} 条。空值保持为空。</p>
-      <v-table v-if="state.report?.errors.length" class="management-table mb-3"><thead><tr><th>记录编号</th><th>无法识别的原值</th></tr></thead><tbody><tr v-for="item in state.report.errors" :key="item.row_id"><td>{{ item.row_id }}</td><td>{{ item.value }}</td></tr></tbody></v-table>
-      <p v-if="state.report?.errors.length" class="management-description">请先核对这些值，再重新检查；当前不会转换任何记录。</p>
-      <p v-if="state.plan" class="management-description">已保存原值备份，共 {{ state.plan.rows }} 条，已处理 {{ state.plan.processed }} 条。升级期间表单暂时锁定，失败可继续执行。</p>
+      <p class="management-description">{{ $label("将计划表的“材料焊接状态”由文本修正为布尔类型（是／否）。保留字段名和记录编号，先校验并备份原值，再执行转换。") }}</p>
+      <p v-if="state.report" class="management-muted mb-3">{{ $label("共") }} {{ state.report.rows }} {{ $label("条记录：是") }} {{ state.report.counts.true }} {{ $label("条，否") }} {{ state.report.counts.false }} {{ $label("条，空值") }} {{ state.report.counts.empty }} {{ $label("条。空值保持为空。") }}</p>
+      <v-table v-if="state.report?.errors.length" class="management-table mb-3"><thead><tr><th>{{ $label("记录编号") }}</th><th>{{ $label("无法识别的原值") }}</th></tr></thead><tbody><tr v-for="item in state.report.errors" :key="item.row_id"><td>{{ item.row_id }}</td><td>{{ item.value }}</td></tr></tbody></v-table>
+      <p v-if="state.report?.errors.length" class="management-description">{{ $label("请先核对这些值，再重新检查；当前不会转换任何记录。") }}</p>
+      <p v-if="state.plan" class="management-description">{{ $label("已保存原值备份，共") }} {{ state.plan.rows }} {{ $label("条，已处理") }} {{ state.plan.processed }} {{ $label("条。升级期间表单暂时锁定，失败可继续执行。") }}</p>
       <p v-if="state.plan?.error" class="management-description">{{ state.plan.error }}</p>
       <v-progress-linear v-if="busy" indeterminate color="primary" class="mb-3" />
-      <p v-if="progress" class="management-muted mb-3" role="status">{{ progress }}</p>
+      <p v-if="progress" class="management-muted mb-3" role="status">{{$label(progress)}}</p>
       <div class="management-actions">
-        <v-btn v-if="state.plan?.backup_id" variant="text" :href="`${API_PREFIX}/platform/files/${state.plan.backup_id}/content/?project_id=${projectId}&version=1`" target="_blank" rel="noopener">下载原值备份</v-btn>
-        <v-btn v-if="state.report?.can_apply && !state.plan" color="secondary" variant="tonal" :loading="busy" @click="prepare">校验并备份</v-btn>
-        <v-btn v-if="state.plan && state.can_resume" color="primary" :loading="busy" @click="apply">{{ state.plan.status === 'proposed' ? '确认原地升级' : '继续字段升级' }}</v-btn>
-        <v-btn variant="text" :disabled="busy" @click="error = ''; load()">重新检查</v-btn>
+        <v-btn v-if="state.plan?.backup_id" variant="text" :href="`${API_PREFIX}/platform/files/${state.plan.backup_id}/content/?project_id=${projectId}&version=1`" target="_blank" rel="noopener">{{ $label("下载原值备份") }}</v-btn>
+        <v-btn v-if="state.report?.can_apply && !state.plan" color="secondary" variant="tonal" :loading="busy" @click="prepare">{{ $label("校验并备份") }}</v-btn>
+        <v-btn v-if="state.plan && state.can_resume" color="primary" :loading="busy" @click="apply">{{ state.plan.status === 'proposed' ? $label('确认原地升级') : $label('继续字段升级') }}</v-btn>
+        <v-btn variant="text" :disabled="busy" @click="error = ''; load()">{{ $label("重新检查") }}</v-btn>
       </div>
     </template>
-    <template v-else-if="state"><p class="management-description">状态字段类型已符合要求，可以更新 PipeCloud 的表单分组配置。</p><v-btn color="primary" @click="emit('ready')">更新菜单分组</v-btn></template>
-    <p v-else class="management-muted">正在检查已有配置…</p>
+    <template v-else-if="state"><p class="management-description">{{ $label("状态字段类型已符合要求，可以更新 PipeCloud 的表单分组配置。") }}</p><v-btn color="primary" @click="emit('ready')">{{ $label("更新菜单分组") }}</v-btn></template>
+    <p v-else class="management-muted">{{ $label("正在检查已有配置…") }}</p>
   </section>
 </template>
 

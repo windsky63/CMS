@@ -7,7 +7,7 @@
   "roles": [
     {
       "id": "WeldCompletionRecord",
-      "name": "WeldCompletionRecord",
+      "name": "焊口完成记录",
       "fields": [
         {
           "key": "record_key",
