@@ -342,7 +342,7 @@ class PipeCloudInitializationTests(TransactionTestCase):
         PluginApplication.objects.create(plugin_id='pipecloud', project=self.project)
         enable_application_plugin(self.project, self.admin, 'pipecloud')
         app = PluginApplication.objects.get(plugin_id='pipecloud', project=self.project)
-        self.assertEqual(app.initialized_version, 3)
+        self.assertEqual(app.initialized_version, next(plugin.application_init_version for plugin in installed() if plugin.id == 'pipecloud'))
         bindings = services.config(self.project, self.admin)['values']['bindings']
         self.assertEqual(len(bindings), 45)
         for role, binding in bindings.items(): services.check_table(self.project, role, binding)
@@ -423,7 +423,7 @@ class PipeCloudInitializationTests(TransactionTestCase):
                 installed.cache_clear()
                 try:
                     self.assertIsNone(field_control('pipecloud.json'))
-                    plan = propose(['listing', 'pcf_idf', 'pipecloud'], self.admin)
+                    plan = propose(['listing', 'dashboard', 'pcf_idf', 'pipecloud'], self.admin)
                     apply(plan.pk)
                     self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 0)
                     self.assertEqual(PluginApplication.objects.get(plugin_id='pipecloud', project=self.project).initialized_version, 1)
