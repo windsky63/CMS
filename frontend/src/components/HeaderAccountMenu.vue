@@ -1,5 +1,6 @@
 ﻿<script setup>
 import { computed, ref } from 'vue'
+import { t } from '../i18n'
 import { useRouter } from 'vue-router'
 import { signOut } from '../services/authState'
 
@@ -8,7 +9,7 @@ const router = useRouter()
 const opened = ref(false)
 const busy = ref(false)
 const error = ref('')
-const displayName = computed(() => props.account.displayName?.trim() || props.account.username || '用户')
+const displayName = computed(() => props.account.displayName?.trim() || props.account.username || t('userLabel'))
 const avatarText = computed(() => {
   const name = displayName.value
   if (/\p{Script=Han}/u.test(name)) return Array.from(name).slice(-2).join('')
@@ -16,11 +17,11 @@ const avatarText = computed(() => {
   return (words.length > 1 ? `${Array.from(words[0])[0]}${Array.from(words[words.length - 1])[0]}` : Array.from(name).slice(0, 2).join('')).toUpperCase()
 })
 // Add future account actions here; the menu renders all entries consistently.
-const actions = [
-  { key: 'settings', title: '系统设置', icon: 'mdi-tune-variant', to: '/settings' },
-  { key: 'management', title: '后台管理', icon: 'mdi-cog-outline', to: '/management' },
-  { key: 'logout', title: '退出登录', icon: 'mdi-logout', logout: true },
-]
+const actions = computed(() => [
+  { key: 'settings', title: t('platformSettings'), icon: 'mdi-tune-variant', to: '/settings' },
+  { key: 'management', title: t('management'), icon: 'mdi-cog-outline', to: '/management' },
+  { key: 'logout', title: t('logoutAction'), icon: 'mdi-logout', logout: true },
+])
 async function activate(action) {
   if (busy.value) return
   error.value = ''
@@ -38,18 +39,18 @@ async function activate(action) {
 <template>
   <v-menu v-model="opened" location="bottom end" :close-on-content-click="false" :close-on-back="!busy">
     <template #activator="{ props: menuProps }">
-      <v-btn v-bind="menuProps" icon variant="text" :aria-label="`${displayName}，个人菜单`" title="个人信息" class="account-trigger">
+      <v-btn v-bind="menuProps" icon variant="text" :aria-label="`${displayName}，${t('personalMenu')}`" v-tooltip:bottom="t('personalInfo')" class="account-trigger">
         <v-avatar color="primary" size="36" class="name-avatar"><span>{{ avatarText }}</span></v-avatar>
       </v-btn>
     </template>
     <v-card class="account-menu" width="288" max-width="calc(100vw - 24px)" elevation="6">
       <div class="account-profile">
         <v-avatar color="primary" size="48" class="name-avatar"><span>{{ avatarText }}</span></v-avatar>
-        <div class="account-identity"><strong>{{ displayName }}</strong><span>账号：{{ account.username || '—' }}</span><span v-if="account.email">{{ account.email }}</span><small>{{ account.admin ? '系统管理员' : '普通用户' }}</small></div>
+        <div class="account-identity"><strong>{{ displayName }}</strong><span>{{t('accountLabel')}}：{{ account.username || '—' }}</span><span v-if="account.email">{{ account.email }}</span><small>{{ t(account.admin ? 'systemAdministrator' : 'ordinaryUser') }}</small></div>
       </div>
       <v-divider />
-      <v-alert v-if="error" type="error" variant="tonal" density="compact" class="ma-3" role="alert">{{ error }}</v-alert>
-      <v-list density="compact" aria-label="个人操作">
+      <v-alert v-if="error" type="error" variant="tonal" density="compact" class="ma-3" role="alert">{{$label(error)}}</v-alert>
+      <v-list density="compact" :aria-label="t('personalActions')">
         <v-list-item v-for="action in actions" :key="action.key" :title="action.title" :prepend-icon="action.icon" :disabled="busy" :class="{ 'logout-action': action.logout }" @click="activate(action)">
           <template v-if="action.logout && busy" #append><v-progress-circular size="16" width="2" indeterminate /></template>
         </v-list-item>

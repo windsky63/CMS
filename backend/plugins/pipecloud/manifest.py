@@ -1,11 +1,16 @@
 from platform_core.registry import Plugin
 
 plugin = Plugin(
-    id='pipecloud', version='2.2.1', requires=('listing',),
+    id='pipecloud', version='3.4.2', requires=('listing', 'pcf_idf', 'dashboard'),
     application_extension={'name': 'PipeCloud', 'entry': '/pipecloud', 'permission': 'pipecloud.configure'},
     application_permissions=('pipecloud.view', 'form.view'),
     application_initializer='plugins.pipecloud.bootstrap.initialize',
-    application_init_version=3,
+    application_init_version=5,
+    dashboard_panels={**{f'pipecloud.{key}':'plugins.pipecloud.dashboard.authorize_panel' for key in ('initialization','welding','anti-corrosion','cutting','arrival')},'pipecloud.analytics':'plugins.pipecloud.analytics.authorize'},
+    ai_tools={
+        'pipecloud_analytics_catalog': {'description':'读取 PipeCloud 施工分析指标、分组、来源、图表目录与组件示例；搭建施工分析看板前先读取。','parameters':{'type':'object','properties':{},'additionalProperties':False},'mode':'read','authorize':'plugins.pipecloud.analytics.authorize_catalog','handler':'plugins.pipecloud.analytics.catalog'},
+        'pipecloud_analytics_query': {'description':'预览施工分析真实统计。支持 query、chart、comparePrevious、target，先读取 pipecloud_analytics_catalog，再查询；配置可用于 dashboard_plan_page 或 dashboard_plan_metrics 的 pipecloud.analytics 组件。','parameters':{'type':'object','properties':{'query':{'type':'object'},'chart':{'type':'string'},'comparePrevious':{'type':'boolean'},'target':{'type':['object','null']}},'required':['query'],'additionalProperties':False},'mode':'read','authorize':'plugins.pipecloud.analytics.authorize','handler':'plugins.pipecloud.analytics.tool_query'},
+    },
     job_handlers={'pipecloud.initialize': {'handler': 'plugins.pipecloud.initialization_jobs.execute',
         'authorize': 'plugins.pipecloud.initialization_jobs.authorize', 'title': 'PipeCloud 初始化预制', 'timeout': 3600, 'attempts': 1},
         'pipecloud.material_lock': {'handler': 'plugins.pipecloud.material_jobs.execute',
@@ -14,8 +19,6 @@ plugin = Plugin(
         'authorize': 'plugins.pipecloud.preschedule_jobs.authorize', 'title': 'PipeCloud 业务预排产', 'timeout': 3600, 'attempts': 1},
         'pipecloud.plan': {'handler': 'plugins.pipecloud.plan_jobs.execute',
         'authorize': 'plugins.pipecloud.plan_jobs.authorize', 'title': 'PipeCloud 生成待确认计划', 'timeout': 3600, 'attempts': 1},
-        'pipecloud.parse': {'handler': 'plugins.pipecloud.parsing.execute',
-        'authorize': 'plugins.pipecloud.parsing.authorize', 'title': 'PipeCloud 解析设计文件', 'timeout': 3600, 'attempts': 1},
         'pipecloud.rollover': {'handler': 'plugins.pipecloud.plan_rollover.execute',
         'authorize': 'plugins.pipecloud.plan_rollover.authorize', 'title': 'PipeCloud 未完成计划滚动', 'timeout': 3600, 'attempts': 1},
         'pipecloud.export': {'handler': 'plugins.pipecloud.exports.execute',
@@ -24,7 +27,8 @@ plugin = Plugin(
         'authorize': 'plugins.pipecloud.maintenance.authorize', 'title': 'PipeCloud 每日完成同步与计划滚动', 'timeout': 3600, 'attempts': 1}},
     record_hooks=('plugins.pipecloud.record_validation.validate',),
     private_forms='plugins.pipecloud.record_validation.private_forms',
-    dependency_versions={'listing': '>=1.0.0,<2.0.2'},
+    form_design_policy='plugins.pipecloud.design_protection.design_policies',
+    dependency_versions={'listing': '>=1.0.0,<2.0.2', 'pcf_idf': '>=1.0.0,<2.0.0', 'dashboard': '>=1.5.0,<2.0.0'},
     description='管道施工业务：绑定或创建 CMS 业务表单，统一管理焊口、材料、到货与排产数据。',
     permissions={'pipecloud.view': ('管道施工', '查看业务工作台'),
                  'pipecloud.configure': ('管道施工', '配置业务表单绑定'),

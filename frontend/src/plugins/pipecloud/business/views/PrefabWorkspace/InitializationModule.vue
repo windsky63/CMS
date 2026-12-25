@@ -50,7 +50,7 @@ const initializationFilters = computed(() => {
       <div class="module-actions">
         <v-btn
           v-for="action in activeModule.actions"
-          :key="action.key"
+          :key="action.key" :data-tour="`initialize-${action.key}`"
           color="primary"
           variant="tonal"
           :loading="runningKey === action.key"

@@ -1,10 +1,10 @@
-"""Application organization and stable dictionaries; membership still comes from roles."""
+"""Global organization and dictionaries; application access still comes from roles."""
 import re
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
-from pipecloud.models import Project, BusinessTable
+from pipecloud.models import BusinessTable
 from pipecloud.services.rbac import permissions_for, require_permission
 from .models import Department, ApplicationPerson, Dictionary, DirectoryAudit
 
@@ -13,12 +13,20 @@ def members(project):
     from .models import RoleApplicationAccess, RoleScopePolicy
     scopes = RoleApplicationAccess.objects.filter(project=project)
     legacy = Q(project_roles__project=project) & (Q(project_roles__role_id__in=scopes.values('role_id')) | ~Q(project_roles__role_id__in=RoleScopePolicy.objects.values('role_id')))
-    global_roles = Q(account_roles__role_id__in=scopes.values('role_id'))
+    global_roles = Q(account_roles__role_id__in=scopes.values('role_id')) | Q(account_roles__role_id__in=RoleScopePolicy.objects.filter(all_applications=True).values('role_id'))
     return get_user_model().objects.filter(Q(is_superuser=True) | legacy | global_roles, is_active=True).distinct()
 
 
 def require_read(ctx):
-    if not {'project.view','form.view'} & permissions_for(ctx.user,ctx.project):raise PermissionDenied('没有查看应用目录的权限')
+    if not ctx.user.is_authenticated or not ctx.user.is_active:
+        raise PermissionDenied('请先登录')
+
+
+def require_manage(ctx):
+    require_read(ctx)
+    from .preset_roles import global_allows
+    if not global_allows(ctx.user, 'directory.manage'):
+        raise PermissionDenied('组织与字典由系统管理员统一维护')
 
 
 def label(user):
@@ -26,7 +34,7 @@ def label(user):
 
 
 def audit(ctx,kind,item,previous,current):
-    DirectoryAudit.objects.create(project_id_value=item.project_id,object_id_value=item.pk,kind=kind,actor=ctx.user,previous=previous,current=current)
+    DirectoryAudit.objects.create(project_id_value=None,object_id_value=item.pk,kind=kind,actor=ctx.user,previous=previous,current=current)
 
 
 def department_payload(item):
@@ -35,19 +43,17 @@ def department_payload(item):
 
 def catalog(ctx,page=1,search=''):
     require_read(ctx)
-    return _catalog(ctx.project,page,search,'project.edit' in permissions_for(ctx.user,ctx.project))
+    return _catalog(page,search)
 
 
-def _catalog(project,page=1,search='',include_former=False):
-    eligible=members(project)
-    users=eligible
-    if include_former:
-        users=get_user_model().objects.filter(Q(pk__in=eligible)|Q(applicationperson__project=project)).distinct()
+def _catalog(page=1,search=''):
+    eligible=get_user_model().objects.filter(is_active=True)
+    users=get_user_model().objects.all()
     if search:users=users.filter(Q(username__icontains=search[:120])|Q(first_name__icontains=search[:120])|Q(last_name__icontains=search[:120]))
     total=users.count();page=max(1,int(page));users=list(users.order_by('id')[(page-1)*100:page*100])
-    profiles={item.user_id:item for item in ApplicationPerson.objects.filter(project=project,user__in=users)}
+    profiles={item.user_id:item for item in ApplicationPerson.objects.filter(user__in=users)}
     active=set(eligible.filter(pk__in=[user.pk for user in users]).values_list('id',flat=True))
-    departments=list(Department.objects.filter(project=project).order_by('code'))
+    departments=list(Department.objects.order_by('code'))
     manager_ids={item.manager_id for item in departments if item.manager_id}
     manager_names={user.pk:label(user) for user in get_user_model().objects.filter(pk__in=manager_ids)}
     return {'members':[{'id':user.pk,'name':label(user),'username':user.username,'eligible':user.pk in active,
@@ -71,23 +77,23 @@ def valid_id(value):
 
 @transaction.atomic
 def save_department(ctx,body,department_id=None):
-    require_permission(ctx.user,ctx.project,'project.edit')
-    Project.objects.select_for_update().get(pk=ctx.project.pk)
-    item=Department.objects.get(pk=department_id,project=ctx.project) if department_id else None
+    require_manage(ctx)
+    list(Department.objects.select_for_update().order_by('pk'))
+    item=Department.objects.get(pk=department_id) if department_id else None
     if body.get('revision',0)!=(item.revision if item else 0):raise ValidationError('组织已变化，请刷新')
     code,name=code_and_name(body)
     if item and code!=item.code:raise ValidationError('部门编码不能直接修改')
-    if Department.objects.filter(project=ctx.project,code=code).exclude(pk=department_id).exists():raise ValidationError('部门编码重复')
+    if Department.objects.filter(code=code).exclude(pk=department_id).exists():raise ValidationError('部门编码重复')
     parent_id=body.get('parent_id');manager_id=body.get('manager_id')
     valid_id(parent_id);valid_id(manager_id)
-    parent=Department.objects.get(pk=parent_id,project=ctx.project) if parent_id else None
-    if manager_id and (not item or manager_id!=item.manager_id) and not members(ctx.project).filter(pk=manager_id).exists():raise ValidationError('负责人必须是有效应用成员')
-    if Department.objects.filter(project=ctx.project,parent=parent,name=name).exclude(pk=department_id).exists():raise ValidationError('同级部门名称重复')
-    parents=dict(Department.objects.filter(project=ctx.project).values_list('id','parent_id'))
-    if not item and len(parents)>=1000:raise ValidationError('单个应用最多 1000 个部门')
+    parent=Department.objects.get(pk=parent_id) if parent_id else None
+    if manager_id and (not item or manager_id!=item.manager_id) and not get_user_model().objects.filter(pk=manager_id,is_active=True).exists():raise ValidationError('负责人必须是有效系统用户')
+    if Department.objects.filter(parent=parent,name=name).exclude(pk=department_id).exists():raise ValidationError('同级部门名称重复')
+    parents=dict(Department.objects.values_list('id','parent_id'))
+    if not item and len(parents)>=1000:raise ValidationError('最多 1000 个部门')
     previous=department_payload(item) if item else {}
     if item:item.name=name;item.parent=parent;item.manager_id=manager_id;item.revision+=1;item.save()
-    else:item=Department.objects.create(project=ctx.project,code=code,name=name,parent=parent,manager_id=manager_id)
+    else:item=Department.objects.create(code=code,name=name,parent=parent,manager_id=manager_id)
     parents[item.pk]=parent.pk if parent else None
     for node in parents:
         visited=set()
@@ -99,36 +105,43 @@ def save_department(ctx,body,department_id=None):
 
 @transaction.atomic
 def delete_department(ctx,department_id,revision):
-    require_permission(ctx.user,ctx.project,'project.edit')
-    Project.objects.select_for_update().get(pk=ctx.project.pk)
-    item=Department.objects.get(pk=department_id,project=ctx.project)
+    require_manage(ctx)
+    from .preset_roles import global_allows
+    if not global_allows(ctx.user, 'directory.delete'): raise PermissionDenied('没有删除部门的权限')
+    list(Department.objects.select_for_update().order_by('pk'))
+    item=Department.objects.get(pk=department_id)
     if item.revision!=revision:raise ValidationError('组织已变化')
     if item.children.exists() or item.people.exists():raise ValidationError('部门仍有子部门或成员，请先移出')
     from pipecloud.models import WorkflowDefinition
-    for definition in WorkflowDefinition.objects.filter(table__project=ctx.project).only('nodes'):
-        if any(node.get('assignee',{}).get('type')=='department_manager' and node['assignee'].get('department_code')==item.code for node in definition.nodes):raise ValidationError('部门仍被流程定义引用，请先调整流程')
+    def references(nodes):
+        return any((node.get('assignee',{}).get('type')=='department_manager' and node['assignee'].get('department_code')==item.code)
+                   or references(node.get('children', [])) for node in nodes)
+    for definition in WorkflowDefinition.objects.all().only('nodes'):
+        if references(definition.nodes):raise ValidationError('部门仍被流程定义引用，请先调整流程')
     audit(ctx,'department',item,department_payload(item),{});item.delete()
 
 
 @transaction.atomic
 def place(ctx,user_id,department_id,revision):
-    require_permission(ctx.user,ctx.project,'project.edit')
-    Project.objects.select_for_update().get(pk=ctx.project.pk)
+    require_manage(ctx)
+    list(Department.objects.select_for_update().order_by('pk'))
+    get_user_model().objects.select_for_update().get(pk=user_id)
     valid_id(department_id)
-    previous=ApplicationPerson.objects.filter(project=ctx.project,user_id=user_id).first()
+    previous=ApplicationPerson.objects.select_for_update().filter(user_id=user_id).first()
     if revision!=(previous.revision if previous else 0):raise ValidationError('成员归属已变化')
-    if not members(ctx.project).filter(pk=user_id).exists() and not (previous and department_id is None):raise ValidationError('成员不在当前应用中或已停用')
-    department=Department.objects.get(pk=department_id,project=ctx.project) if department_id else None
+    if not get_user_model().objects.filter(pk=user_id,is_active=True).exists() and not (previous and department_id is None):raise ValidationError('用户不存在或已停用')
+    department=Department.objects.get(pk=department_id) if department_id else None
     before={'user_id':user_id,'department_id':previous.department_id,'revision':previous.revision} if previous else {}
     if previous:previous.department=department;previous.revision+=1;previous.save();item=previous
-    else:item=ApplicationPerson.objects.create(project=ctx.project,user_id=user_id,department=department)
+    else:item=ApplicationPerson.objects.create(user_id=user_id,department=department)
     audit(ctx,'person',item,before,{'user_id':user_id,'department_id':item.department_id,'revision':item.revision})
     return item
 
 
 def dictionary(project,config,lock=False):
     query=Dictionary.objects.select_for_update() if lock else Dictionary.objects
-    return query.get(scope='global' if config['scope']=='global' else str(project.pk),code=config['code'])
+    if config.get('scope') != 'global': raise ValidationError('请选择跨应用公共字典')
+    return query.get(code=config['code'])
 
 
 def picker(ctx,table_id,field_key,search='',page=1,selected=None):
@@ -155,27 +168,24 @@ def picker(ctx,table_id,field_key,search='',page=1,selected=None):
 
 
 def dictionary_payload(item):
-    return {'id':item.pk,'scope':'global' if item.project_id is None else 'application','code':item.code,'name':item.name,'items':item.items,'revision':item.revision}
+    return {'id':item.pk,'scope':'global','code':item.code,'name':item.name,'items':item.items,'revision':item.revision}
 
 
 def dictionary_used(item):
-    tables=BusinessTable.objects.all() if item.project_id is None else BusinessTable.objects.filter(project=item.project)
-    config={'scope':'global' if item.project_id is None else 'application','code':item.code}
+    tables=BusinessTable.objects.all()
+    config={'scope':'global','code':item.code}
     return any(any(field.get('dictionary')==config for field in table.fields) for table in tables.only('fields').iterator())
 
 
 @transaction.atomic
 def save_dictionary(ctx,body,dictionary_id=None,delete=False):
+    require_manage(ctx)
+    if body.get('scope', 'global') != 'global': raise ValidationError('字典统一使用跨应用公共范围')
     item=Dictionary.objects.select_for_update().get(pk=dictionary_id) if dictionary_id else None
-    if not item and body.get('scope','application') not in {'global','application'}:raise ValidationError('字典范围无效')
-    global_scope=item.project_id is None if item else body.get('scope')=='global'
-    if global_scope:
-        if not ctx.user.is_superuser:raise PermissionDenied('公共字典由系统管理员维护')
-    else:
-        require_permission(ctx.user,ctx.project,'project.edit')
-        if item and item.project_id!=ctx.project.pk:raise PermissionDenied('字典不属于当前应用')
     if body.get('revision',0)!=(item.revision if item else 0):raise ValidationError('字典已变化，请刷新')
     if delete:
+        from .preset_roles import global_allows
+        if not global_allows(ctx.user, 'directory.delete'): raise PermissionDenied('没有删除字典的权限')
         if dictionary_used(item):raise ValidationError('字典仍被表单使用，不能删除')
         audit(ctx,'dictionary',item,dictionary_payload(item),{});item.delete();return None
     code,name=code_and_name(body)
@@ -192,9 +202,8 @@ def save_dictionary(ctx,body,dictionary_id=None,delete=False):
     previous=dictionary_payload(item) if item else {}
     if item:item.name=name;item.items=values;item.revision+=1;item.save()
     else:
-        scope='global' if global_scope else str(ctx.project.pk)
-        if Dictionary.objects.filter(scope=scope,code=code).exists():raise ValidationError('字典编码重复')
-        item=Dictionary.objects.create(project=None if global_scope else ctx.project,scope=scope,code=code,name=name,items=values)
+        if Dictionary.objects.filter(code=code).exists():raise ValidationError('字典编码重复')
+        item=Dictionary.objects.create(code=code,name=name,items=values)
     audit(ctx,'dictionary',item,previous,dictionary_payload(item));return item
 
 

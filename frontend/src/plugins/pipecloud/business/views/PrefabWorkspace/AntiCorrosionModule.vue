@@ -6,7 +6,7 @@ import ScheduleCalendar from '../../components/ScheduleCalendar.vue'
 import ScheduleDashboardPanel from '../../components/ScheduleDashboardPanel.vue'
 import StagedPlanPreview from '../../components/StagedPlanPreview.vue'
 import { localizedActionName, localizedModuleDescription } from '../../services/navigationLabels'
-import { dashboardVisibility, displayDataPath, setDashboardVisibility, t } from '../../services/pipecloudState'
+import { dashboardVisibility, setDashboardVisibility, t } from '../../services/pipecloudState'
 
 const props = defineProps({
   activeModule: { type: Object, required: true },
@@ -83,7 +83,6 @@ function updateStartDate(value) {
           <h2>{{ t('antiCorrosionPreSchedule') }}</h2>
           <InfoTooltip :text="localizedModuleDescription(activeModule)" />
         </div>
-        <span>{{ displayDataPath(preScheduleData.path, t('antiCorrosionPreScheduleDefaultPath')) }}</span>
       </div>
       <div class="module-actions">
         <v-btn
@@ -92,7 +91,7 @@ function updateStartDate(value) {
           variant="tonal"
           :loading="runningKey === preScheduleAction.key"
           :disabled="Boolean(runningKey)"
-          @click="$emit('execute-action', preScheduleAction.key)"
+          :data-tour="`workflow-${preScheduleAction.key}`" @click="$emit('execute-action', preScheduleAction.key)"
         >
           {{ localizedActionName(preScheduleAction) }}
         </v-btn>
@@ -138,7 +137,7 @@ function updateStartDate(value) {
       <div class="module-actions">
         <v-btn
           v-for="action in overviewActions"
-          :key="action.key"
+          :key="action.key" :data-tour="`workflow-${action.key}`"
           color="primary"
           variant="tonal"
           :loading="runningKey === action.key"
@@ -469,13 +468,13 @@ function updateStartDate(value) {
 .commission-file-button:hover,
 .commission-file-button.is-active {
   border-color: #93b4ff;
-  background: #eaf1ff;
-  color: #1d4ed8;
+  background: rgba(var(--v-theme-primary), .08);
+  color: rgb(var(--v-theme-primary));
 }
 
 .commission-file-button :deep(.v-icon) {
   grid-row: 1 / span 2;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .commission-file-button span,

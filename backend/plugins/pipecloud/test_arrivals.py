@@ -17,7 +17,7 @@ class ArrivalIntegrationTests(TransactionTestCase):
         self.user = get_user_model().objects.create_superuser('arrival_admin', '', 'Test-password-973482')
         self.project = create_application(self.user, '到货项目', 'pipecloud')
         self.client.force_login(self.user)
-        self.prefix = '/api/pipecloud/pipecloud/legacy/'
+        self.prefix = '/api/pipecloud/pipecloud/business/'
 
     def tearDown(self):
         for table in BusinessTable.objects.all(): storage.drop_table(table)

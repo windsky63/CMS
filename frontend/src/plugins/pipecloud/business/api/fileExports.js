@@ -1,4 +1,4 @@
-import { API_PREFIX, requestJson } from './http'
+import { requestBlob, requestJson } from './http'
 
 export function fetchProjectFileTree(params) {
   return requestJson(`/files/export-tree/?${params}`)
@@ -31,15 +31,5 @@ export function fetchProjectFileExportStatus(params, jobId) {
 export async function downloadProjectFileExport(params, jobId) {
   const nextParams = new URLSearchParams(params)
   nextParams.set('jobId', jobId)
-  const response = await fetch(`${API_PREFIX}/files/batch-export/download/?${nextParams}`)
-  if (!response.ok) {
-    let payload = {}
-    try {
-      payload = await response.json()
-    } catch {
-      payload = {}
-    }
-    throw new Error(payload.error || `HTTP ${response.status}`)
-  }
-  return response.blob()
+  return requestBlob(`/files/batch-export/download/?${nextParams}`)
 }

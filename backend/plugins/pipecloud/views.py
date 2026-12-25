@@ -8,6 +8,13 @@ from pipecloud.services.business_tables import TableError
 from . import services
 from .calculations import calculate, OPERATIONS
 from platform_core.form_access import accessible, describe_access
+from plugins.pcf_idf.api import endpoint
+
+
+@endpoint(['POST'])
+def publish_model(request, ctx):
+    from .model_publication import publish
+    return publish(ctx, json.loads(request.body or '{}'))
 
 
 @require_http_methods(['GET', 'POST'])

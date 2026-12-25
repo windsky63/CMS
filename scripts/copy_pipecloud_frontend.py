@@ -28,7 +28,7 @@ while queue:
             text=re.sub(r"(['\"`])/"+route+r"(?=[/'\"`?]|$)",lambda m:m[1]+'/pipecloud/'+route,text)
         # CMS manages these capabilities and keeps its own route namespace.
         text=text.replace('/pipecloud/libraries/table-builder','/pipecloud/forms')
-        text=text.replace("'/api/pipecloud/", "'/api/pipecloud/pipecloud/legacy/")
+        text=text.replace("'/api/pipecloud/", "'/api/pipecloud/pipecloud/business/")
     if rel.as_posix()=='services/pipecloudState.js':
         text=text.replace('ref(getInitialDeveloperMode())','ref(false)')
     if rel.as_posix()=='components/AppSidebar.vue':

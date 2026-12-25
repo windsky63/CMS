@@ -1,5 +1,6 @@
 """Original arrival screens, backed by authorized CMS form records."""
 from collections import defaultdict
+from datetime import datetime, time, timedelta
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from .models import ArrivalImport
@@ -9,10 +10,11 @@ from .arrivals import decimal, file_payload
 
 def materials(ctx, source_keys=None):
     repo = Repository(ctx.project, ctx.user, 'ArrivalMaterialRow')
-    if repo.table.rows.count() > 50000: raise ValidationError('到货明细超过单次统计上限，请使用 CMS 表单查询')
     if source_keys is None:
         source_keys = set(ArrivalImport.objects.filter(project=ctx.project, withdrawn_at__isnull=True).values_list('source_key', flat=True))
-    return [row['values'] for row in repo.rows(limit=50001) if row['values'].get('source_file') in source_keys]
+    records = repo.rows(limit=50001, filters={'source_file__in':list(source_keys)})
+    if len(records)>50000: raise ValidationError('到货明细超过单次统计上限，请使用 CMS 表单查询')
+    return [row['values'] for row in records]
 
 
 def is_pipe(row):
@@ -40,13 +42,15 @@ def files(ctx, include_withdrawn=False):
 def detail(ctx, name=None, sheet=None, today=False):
     receipts = ArrivalImport.objects.filter(project=ctx.project, withdrawn_at__isnull=True).select_related('file').order_by('-pk')
     if name: receipts = receipts.filter(file__name=name)
-    selected = list(receipts)
     if today:
-        selected = [item for item in selected if timezone.localtime(item.created_at).date() == timezone.localdate()]
-    elif not selected:
-        raise ValidationError('到货单不存在或已撤销')
+        day=timezone.localdate()
+        start=timezone.make_aware(datetime.combine(day,time.min))
+        end=timezone.make_aware(datetime.combine(day+timedelta(days=1),time.min))
+        selected = list(receipts.filter(created_at__gte=start,created_at__lt=end))
     else:
-        selected = selected[:1]
+        latest=receipts.first()
+        if latest is None: raise ValidationError('到货单不存在或已撤销')
+        selected = [latest]
     rows = materials(ctx, {item.source_key for item in selected})
     sheets = list(dict.fromkeys(row.get('sheet_name', '') for row in rows))
     selected_sheet = sheet or (sheets[0] if sheets else '')

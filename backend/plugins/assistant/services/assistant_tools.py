@@ -121,9 +121,10 @@ class AssistantToolExecutor:
         definitions = ()
         # Configured plugin tools below replace legacy dashboard stubs.
         from pipecloud.services.rbac import permissions_for
-        if self.project and {'form.design','form.ai'}.issubset(permissions_for(self.user,self.project)):
+        if self.project and 'form.view' in permissions_for(self.user,self.project):
             from plugins.assistant.services.table_tool_schema import TABLE_TOOLS
-            definitions += TABLE_TOOLS
+            definitions += TABLE_TOOLS[:1]
+            if {'form.design','form.ai'}.issubset(permissions_for(self.user,self.project)):definitions += TABLE_TOOLS[1:]
         if self.project and self.user:
             from platform_core.ai_tools import definitions as plugin_definitions
             from platform_core.context import Context
@@ -148,16 +149,32 @@ class AssistantToolExecutor:
             from plugins.dashboard.api import require_dashboard_access
             from pipecloud.services.business_tables import catalog
             from plugins.assistant.services.table_proposals import prepare
-            from django.core.exceptions import PermissionDenied
+            from django.core.exceptions import PermissionDenied, ValidationError
             try:
                 if not self.project: raise ValueError('请先选择项目')
                 from pipecloud.services.rbac import require_permission
-                require_permission(self.user,self.project,'form.design'); require_permission(self.user,self.project,'form.ai')
                 arguments = _parse_arguments(arguments_json)
-                if name == 'get_business_tables': return ToolExecution(json.dumps(catalog(self.project), ensure_ascii=False), ())
+                if name == 'get_business_tables':
+                    require_permission(self.user,self.project,'form.view')
+                    if set(arguments)-{'table_id','search'}:raise ValueError('表结构查询参数无效')
+                    from platform_core.record_context import mutation
+                    with mutation(self.user,self.project,source='assistant.read'):
+                        data=catalog(self.project)
+                    rows=data['tables']
+                    if 'table_id' in arguments:
+                        if type(arguments['table_id'])is not int:raise ValueError('表单编号无效')
+                        rows=[row for row in rows if row['id']==arguments['table_id']]
+                        if not rows:raise ValueError('表单不存在或没有读取权限')
+                    else:
+                        search=str(arguments.get('search','')).strip().lower()
+                        rows=[{'id':row['id'],'name':row['name'],'revision':row['revision']} for row in rows if search in row['name'].lower()]
+                    content=json.dumps({'tables':rows},ensure_ascii=False)
+                    if len(content)>MAX_TOOL_CONTENT_CHARS:raise ValueError('结构结果过大，请缩小查询范围或指定单个表单编号')
+                    return ToolExecution(content,())
+                require_permission(self.user,self.project,'form.design'); require_permission(self.user,self.project,'form.ai')
                 proposal = prepare(self.project, self.user, arguments)
                 return ToolExecution('已生成建表草稿，用户必须预览并点击创建后才会建表。', (), table_proposal=proposal)
-            except (ValueError, PermissionDenied) as exc: raise AssistantToolError(str(exc))
+            except (ValueError, PermissionDenied, ValidationError) as exc: raise AssistantToolError(str(exc))
         if name in {'get_data_dashboard', 'query_dashboard_data', 'save_data_dashboard'}:
             raise AssistantToolError('请使用通用业务表看板接口')
         if name == "search_system_documents":

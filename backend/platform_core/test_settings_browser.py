@@ -37,4 +37,6 @@ class SystemSettingsBrowserTests(LiveServerTestCase):
         project = Project.objects.create(project_name='设置验收应用')
         # Preferences must not need business-table provisioning or business API calls.
         with patch('plugins.pipecloud.bootstrap.initialize'):
+            from .application_features import enable_application_plugin
+            enable_application_plugin(project, user, 'pipecloud')
             self.run_browser(user, plugin=True, project=project)

@@ -17,6 +17,15 @@ def typed(queryset, table, key):
     field = fields_for(table).get(key)
     if not field: raise ValidationError(f'未知字段：{key}')
     alias = '_field_' + key
+    if field.get('query_index'):
+        from django.db import connection
+        from django.db.models.expressions import RawSQL
+        from pipecloud.services.business_table_storage import table_model
+        physical=table_model(table);name=physical._meta.db_table;quote=connection.ops.quote_name
+        if name not in queryset.query.extra_tables:
+            queryset=queryset.extra(tables=[name],where=[f'{quote(name)}.{quote("id")}={quote(queryset.model._meta.db_table)}.{quote("id")}'])
+        expression=RawSQL(f'{quote(name)}.{quote(key)}',[],output_field=physical._meta.get_field(key))
+        return queryset.annotate(**{alias:expression}),alias
     expression = models.Case(
         models.When(Q(**{f'values__{key}': None}) | Q(**{f'values__{key}__isnull': True}), then=models.Value(None)),
         default=KeyTextTransform(key, 'values'), output_field=models.TextField())
@@ -79,6 +88,12 @@ def compile_filter(queryset, table, expression, actor=None, allowed=None):
         if value is None and op not in ('eq', 'ne'): raise ValidationError('空值只能用于等于、不等于或 isnull 筛选')
         lookup = {'eq': 'exact', 'ne': 'exact', 'contains': 'icontains', 'startswith': 'istartswith'}.get(op, op)
         clause = Q(**{alias+'__'+lookup: value})
+        if fields_for(table)[key]['unique'] and fields_for(table)[key]['type']!='boolean' and op in ('eq','in') and value is not None and not (op=='in' and None in value):
+            from pipecloud.models import BusinessTableKey
+            from pipecloud.services.business_tables import key_value
+            values=value if op=='in' else [value]
+            ids=BusinessTableKey.objects.filter(table=table,field=key,value__in=[key_value(item) for item in values]).values('row_id')
+            clause=Q(pk__in=ids)&clause
         return queryset, ~clause if op == 'ne' else clause
     queryset, clause = build(queryset, expression)
     return queryset.filter(clause)

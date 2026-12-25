@@ -1,10 +1,41 @@
 import { i18n } from '../i18n'
 import { API_BASE_URL } from '../config/runtime'
 import { fetchWithRetry } from './retryFetch.js'
+import { previewRequest } from '../platform/requestTransport'
+import { createPendingReads } from './pendingReads.js'
 
 export const API_PREFIX = API_BASE_URL
+const accountReads = createPendingReads()
+if (typeof window !== 'undefined') {
+  for (const event of ['erp:unauthorized', 'erp:auth-expired', 'erp:preview-change']) {
+    window.addEventListener(event, accountReads.clear)
+  }
+  window.addEventListener('storage', event => {
+    if (event.key === 'erp.auth.change') accountReads.clear()
+  })
+}
+
+export async function requestBlob(path, options = {}) {
+  const preview = previewRequest(path, { ...options, responseType: 'blob' })
+  if (preview) return preview.response
+  const response = await fetch(`${API_PREFIX}${path}`, { credentials:'include', ...options })
+  if (!response.ok) {
+    let payload = {}
+    try { payload = await response.json() } catch { /* A download failure may not be JSON. */ }
+    throw new Error(payload.error || `下载失败：HTTP ${response.status}`)
+  }
+  return response.blob()
+}
+
+function notifyRequestSuccess(path, method) {
+  if (typeof window !== 'undefined') {
+    // Metadata only: plugins can observe completion without reading request data.
+    window.dispatchEvent(new CustomEvent('erp:request-success', { detail: { path, method } }))
+  }
+}
 
 function notifyBusinessChange(path, options) {
+  if(path.startsWith('/platform/files/uploads/')&&!new URL(path,'http://localhost').pathname.endsWith('/complete/'))return
   const method = (options.method || 'GET').toUpperCase()
   if (typeof window === 'undefined' || !['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) || path.startsWith('/assistant/') || path === '/accounts/session/' || (path.includes('/data-dashboard/') && !path.endsWith('/completion/'))) return
   const url = new URL(path, 'http://localhost')
@@ -25,7 +56,27 @@ export async function csrfToken(signal) {
 }
 
 export async function requestJson(path, options = {}) {
+  const method = (options.method || 'GET').toUpperCase()
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && path.startsWith('/accounts/')) accountReads.clear()
+  if (method === 'GET' && /^\/accounts\/me\/(?:\?|$)/.test(path) &&
+      Object.keys(options).every(key => ['signal', 'credentials', 'method'].includes(key))) {
+    const url = new URL(path, 'http://localhost')
+    url.searchParams.sort()
+    const key = `${options.credentials || 'same-origin'}:${url.pathname}${url.search}`
+    return accountReads.read(key, signal => performRequestJson(path, { ...options, signal }), options.signal)
+  }
+  return performRequestJson(path, options)
+}
+
+async function performRequestJson(path, options = {}) {
   const method=(options.method||'GET').toUpperCase()
+  const preview = previewRequest(path, options)
+  if (preview) {
+    const payload = await preview.response
+    options.signal?.throwIfAborted()
+    notifyRequestSuccess(path, method)
+    return payload
+  }
   if(['POST','PUT','PATCH','DELETE'].includes(method) && !options.headers?.['X-CSRFToken']){
     const token = await csrfToken(options.signal)
     options={...options,headers:{...options.headers,'X-CSRFToken':token}}
@@ -47,13 +98,17 @@ export async function requestJson(path, options = {}) {
   } catch {
     payload = {}
   }
+  options.signal?.throwIfAborted()
   if (!response.ok) {
+    if(response.status===401&&typeof window!=='undefined')window.dispatchEvent(new Event('erp:unauthorized'))
     const error = new Error(payload.error || i18n.global.t('apiStatusError', { status: response.status }))
     error.payload = payload
     error.status = response.status
     throw error
   }
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && path.startsWith('/accounts/')) accountReads.clear()
   notifyBusinessChange(path, options)
+  notifyRequestSuccess(path, method)
   return payload
 }
 
@@ -78,6 +133,13 @@ export function postForm(path, formData, options = {}) {
 }
 
 export async function postFormWithUploadProgress(path, formData, onUploadProgress) {
+  const preview = previewRequest(path, { method: 'POST', body: formData })
+  if (preview) {
+    const result = await preview.response
+    onUploadProgress?.({ loaded: 1, total: 1 })
+    notifyRequestSuccess(path, 'POST')
+    return result
+  }
   const token = await csrfToken()
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest()
@@ -104,6 +166,7 @@ export async function postFormWithUploadProgress(path, formData, onUploadProgres
 
       if (request.status >= 200 && request.status < 300) {
         notifyBusinessChange(path, { method: 'POST', body: formData })
+        notifyRequestSuccess(path, 'POST')
         resolve(payload)
         return
       }

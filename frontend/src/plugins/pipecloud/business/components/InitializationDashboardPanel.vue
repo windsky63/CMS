@@ -1,4 +1,5 @@
 <script setup>
+import { VCard } from 'vuetify/components'
 import { computed, ref } from 'vue'
 import DataVTable from './DataVTable.vue'
 import { t } from '../services/pipecloudState'
@@ -95,7 +96,7 @@ function formatNumber(value) {
 
 <template>
   <component
-    :is="panel ? 'v-card' : 'div'"
+    :is="panel ? VCard : 'div'"
     class="initialization-dashboard-panel"
     :class="{ 'module-panel': panel }"
     v-bind="panel ? { loading, variant: 'flat' } : {}"

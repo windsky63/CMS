@@ -127,7 +127,7 @@ function updateWeldStartDate(value) {
           variant="tonal"
           prepend-icon="mdi-calendar-sync"
           :loading="futureScheduleLoading"
-          @click="$emit('execute-future-schedule')"
+          data-tour="workflow-future-schedule" @click="$emit('execute-future-schedule')"
         >
           {{ localizedActionName(futureScheduleAction) }}
         </v-btn>
@@ -472,7 +472,7 @@ function updateWeldStartDate(value) {
 }
 
 .pending-stage-type-title {
-  color: #475569;
+  color: var(--muted);
   font-size: 12px;
   font-weight: 800;
 }
@@ -492,7 +492,7 @@ function updateWeldStartDate(value) {
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--panel);
-  color: #334155;
+  color: var(--text);
   text-align: left;
   cursor: pointer;
   font: inherit;
@@ -502,8 +502,8 @@ function updateWeldStartDate(value) {
 .pending-stage-file:hover,
 .pending-stage-file.is-active {
   border-color: #93b4ff;
-  background: #eaf1ff;
-  color: #1d4ed8;
+  background: rgba(var(--v-theme-primary), .08);
+  color: rgb(var(--v-theme-primary));
 }
 
 .pending-stage-file :deep(.v-icon) {
@@ -511,12 +511,12 @@ function updateWeldStartDate(value) {
   grid-row: 1;
   align-self: start;
   margin-top: 1px;
-  color: #64748b;
+  color: var(--muted);
 }
 
 .pending-stage-file.is-active :deep(.v-icon),
 .pending-stage-file:hover :deep(.v-icon) {
-  color: #64748b;
+  color: var(--muted);
 }
 
 .pending-stage-file-main {
@@ -536,7 +536,7 @@ function updateWeldStartDate(value) {
 }
 
 .pending-stage-file-main strong {
-  color: #25324a;
+  color: var(--strong);
   font-size: 13px;
   line-height: 1.35;
 }

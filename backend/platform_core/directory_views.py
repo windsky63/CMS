@@ -16,7 +16,8 @@ def endpoint(methods):
         @require_http_methods(methods)
         def wrapped(request,**kwargs):
             try:
-                ctx=Context.from_request(request,None)
+                if not request.user.is_authenticated or not request.user.is_active: raise PermissionDenied('请先登录')
+                ctx=Context.from_request(request,None) if fn.__name__ == 'picker' else Context(request.user, None)
                 body=json.loads(request.body or '{}') if request.method!='GET' else {}
                 if not isinstance(body,dict):raise ValidationError('请求必须是对象')
                 return JsonResponse(fn(request,ctx,body,**kwargs))
@@ -30,7 +31,9 @@ def endpoint(methods):
 
 @endpoint(['GET'])
 def catalog(request,ctx,body):
-    return service.catalog(ctx,request.GET.get('page',1),request.GET.get('q',''))
+    from .preset_roles import global_allows
+    return {**service.catalog(ctx,request.GET.get('page',1),request.GET.get('q','')),
+            'can_manage': global_allows(ctx.user, 'directory.manage'), 'can_delete': global_allows(ctx.user, 'directory.delete')}
 
 
 @endpoint(['GET'])
@@ -59,7 +62,7 @@ def person(request,ctx,body,user_id):
 def dictionaries(request,ctx,body):
     if request.method=='POST':return {'dictionary':service.dictionary_payload(service.save_dictionary(ctx,body))}
     service.require_read(ctx)
-    return {'dictionaries':[service.dictionary_payload(item) for item in Dictionary.objects.filter(Q(project=ctx.project)|Q(project__isnull=True)).order_by('scope','code')]}
+    return {'dictionaries':[service.dictionary_payload(item) for item in Dictionary.objects.order_by('code')]}
 
 
 @endpoint(['PATCH','DELETE'])

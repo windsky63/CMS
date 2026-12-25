@@ -29,7 +29,7 @@ class PrivateFilesTests(TransactionTestCase):
         self.outsider = users.objects.create_user('file_outsider')
         self.project = Project.objects.create(project_name='文件应用')
         self.other = Project.objects.create(project_name='消费应用')
-        for user, codes in [(self.viewer, ['project.view', 'form.view']), (self.editor, ['project.view', 'project.edit', 'form.view', 'form.record.edit', 'form.record.create'])]:
+        for user, codes in [(self.viewer, ['project.view', 'form.view']), (self.editor, ['project.view', 'project.edit', 'files.delete', 'form.view', 'form.record.edit', 'form.record.create'])]:
             role = AccessRole.objects.create(name=user.username, permissions=codes)
             for project in (self.project, self.other): UserProjectRole.objects.create(user=user, project=project, role=role)
         self.ctx = Context(self.editor, self.project)
@@ -48,7 +48,7 @@ class PrivateFilesTests(TransactionTestCase):
         bound = self.upload(table_id=table.pk)
         ordinary = self.upload()
         role = AccessRole.objects.get(name=self.editor.username)
-        role.permissions = ['project.view', 'project.edit', 'form.view']
+        role.permissions = ['project.view', 'project.edit', 'files.delete', 'form.view']
         role.save(update_fields=['permissions'])
         response = self.client.get(f'/api/pipecloud/platform/files/?project_id={self.project.pk}')
         self.assertEqual(response.status_code, 200)
@@ -188,12 +188,28 @@ class PrivateFilesTests(TransactionTestCase):
         self.assertEqual(files.filename('../../safe.txt'), 'safe.txt')
         with override_settings(ERP_MAX_FILE_SIZE=4):
             with self.assertRaises(ValidationError): self.upload(b'too large')
-            response = self.client.post(self.url(), {'file': SimpleUploadedFile('large.txt', b'12345')})
-            self.assertEqual(response.status_code, 400)
-            self.assertIn('超过', response.json()['error'])
         response = self.client.post(self.url(), {'file': [SimpleUploadedFile('one.txt', b'one'), SimpleUploadedFile('two.txt', b'two')]})
         self.assertEqual(response.status_code, 400)
         with patch('platform_core.files.FileVersion.objects.create', side_effect=RuntimeError('database failed')):
             with self.assertRaises(RuntimeError): self.upload()
         self.assertFalse(StoredFile.objects.exists())
         self.assertFalse(any(p.is_file() for p in Path(self.directory.name).rglob('*')))
+
+    @override_settings(ERP_MAX_FILE_SIZE=4)
+    def test_file_center_upload_and_new_version_have_no_size_limit(self):
+        self.assertIsNone(self.client.get(self.url()).json()['max_size'])
+        response = self.client.post(self.url(), {'file': SimpleUploadedFile('large.txt', b'12345')})
+        self.assertEqual(response.status_code, 200, response.content)
+        item = response.json()['file']
+        response = self.client.post(self.url(f"{item['id']}/"), {
+            'file': SimpleUploadedFile('larger.txt', b'123456789'), 'revision': item['revision'],
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['file']['size'], 9)
+
+    @override_settings(ERP_MAX_FILE_SIZE=4)
+    def test_streamed_bytes_cannot_bypass_default_size_limit(self):
+        content = SimpleUploadedFile('small.txt', b'12345')
+        content.size = 1
+        with self.assertRaises(ValidationError):
+            files.upload(self.ctx, content)

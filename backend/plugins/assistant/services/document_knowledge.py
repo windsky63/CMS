@@ -11,6 +11,25 @@ import unicodedata
 
 
 APPROVED_DOCUMENT_PATHS = frozenset({
+    'docs/application-access.md',
+    'docs/backend-api-routes.md',
+    'docs/backend-api.md',
+    'docs/docker.md',
+    'docs/forms.md',
+    'docs/pipecloud-integration.md',
+    'docs/platform-ai-tools.md',
+    'docs/platform-approval-rules.md',
+    'docs/platform-directory.md',
+    'docs/platform-files.md',
+    'docs/platform-imports.md',
+    'docs/platform-jobs.md',
+    'docs/platform-metric-boards.md',
+    'docs/platform-usability.md',
+    'docs/plugins.md',
+    'docs/prefab-depth.md',
+    'docs/README.md',
+    'docs/tutorials.md',
+
     "README.md",
     "docs/usage.md",
     "docs/tutorial.md",
@@ -277,6 +296,19 @@ class DocumentKnowledge:
         query = str(query or "").strip()
         if not query:
             raise KnowledgeError("知识文档搜索词不能为空")
+        if not CHINESE_RUN_PATTERN.search(query):
+            aliases = (
+                (r'\b(account|user|permission|access|role)s?\b', '账号 权限'),
+                (r'\b(login|sign[ -]?in|device|session)s?\b', '登录 会话'),
+                (r'\bpasswords?\b', '密码'), (r'\b(form|table|field|template)s?\b', '表单 字段'),
+                (r'\bdashboards?\b', '看板'), (r'\b(import|upload|file)s?\b', '文件 导入'),
+                (r'\b(pcf|idf|parser|parsing)\b', '解析'), (r'\bprefab\b', '预制深度'),
+                (r'\b(api|key|token)s?\b', '开放 接口 密钥'), (r'\b(docker|deploy|deployment|port)s?\b', '部署 端口'),
+                (r'\b(connection|network|server)s?\b', '服务器 连接'), (r'\b(approval|workflow)s?\b', '审批 流程'),
+            )
+            translated = [value for pattern, value in aliases if re.search(pattern, query, re.IGNORECASE)]
+            if translated:
+                query = ' '.join(translated)
         self._ensure_index()
         normalized_query = _normalized(query)
         query_parts = [_normalized(part) for part in query.split() if part.strip()]

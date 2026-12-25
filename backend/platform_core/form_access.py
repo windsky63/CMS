@@ -25,7 +25,7 @@ def accessible(project, actor=None):
         Q(project=project) | Q(shared_access__project=project, shared_access__project__in=owners,
                                shared_access__mode__in=['read', 'write']),
         project__in=owners,
-    ).exclude(~Q(project=project) & private_form_query()).distinct()
+    ).exclude(~Q(project=project) & private_form_query()).select_related('presentation').distinct()
     if actor is not None:
         from .role_access import visible_ids
         tables = tables.filter(pk__in=visible_ids(actor, project, tables))
@@ -33,12 +33,15 @@ def accessible(project, actor=None):
 
 
 def resolve(project, table_id, write=False):
+    from .write_preparation import prepared_table
+    prepared=prepared_table(project,table_id)
+    if prepared is not None:return prepared
     from .applications import visible_applications
     # Record validation and import call this repeatedly. Owned forms need no sharing joins
     # or plugin-specific private-form queries, but the owner's application must be active.
     own = BusinessTable.objects.filter(
         pk=table_id, project=project, project__in=visible_applications(Project.objects.all()),
-    ).first()
+    ).select_related('presentation').first()
     if own:
         return own
     table = accessible(project).filter(pk=table_id).first()

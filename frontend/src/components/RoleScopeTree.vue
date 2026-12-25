@@ -17,20 +17,20 @@ function nodes(app){
 }
 </script>
 <template>
-  <div class="role-scope-tree" aria-label="应用与表单访问范围">
+  <div class="role-scope-tree" :aria-label="$label(&quot;应用与表单访问范围&quot;)">
     <details v-for="app in applications" :key="app.id" class="scope-application" :open="!!modelValue.find(item=>item.projectId===app.id)">
       <summary class="scope-application-row">
         <v-checkbox-btn :id="`scope-app-${app.id}`" :model-value="!!modelValue.find(item=>item.projectId===app.id)" :disabled="disabled" :aria-label="app.name" color="primary" @click.stop @update:model-value="toggleApplication(modelValue,app.id,$event)"/>
         <v-icon icon="mdi-application-outline" size="19" color="primary"/><span class="scope-label">{{app.name}}</span><v-icon class="scope-arrow" icon="mdi-chevron-right" size="18"/>
       </summary>
       <template v-for="grant in modelValue.filter(item=>item.projectId===app.id)" :key="grant.projectId">
-        <div class="scope-all"><v-checkbox :model-value="grant.allForms" label="全部层级和表单（包含以后新增）" hide-details density="compact" color="primary" :disabled="disabled" @update:model-value="update(modelValue,app.id,'allForms',$event)"/></div>
+        <div class="scope-all"><v-checkbox :model-value="grant.allForms" :label="$label(&quot;全部层级和表单（包含以后新增）&quot;)" hide-details density="compact" color="primary" :disabled="disabled" @update:model-value="update(modelValue,app.id,'allForms',$event)"/></div>
         <RoleScopeBranch :nodes="nodes(app)" :prefix="app.id" :grant="grant" :inherited="grant.allForms" :disabled="disabled" @group="(id,value)=>toggle(modelValue,grant,'groups',id,value)" @table="(id,value)=>toggle(modelValue,grant,'tables',id,value)"/>
-        <p v-if="!app.tables.length&&!app.nodes.length" class="scope-empty">暂无层级或表单</p>
+        <p v-if="!app.tables.length&&!app.nodes.length" class="scope-empty"> {{ $label("暂无层级或表单") }} </p>
       </template>
-      <p v-if="!modelValue.some(item=>item.projectId===app.id)" class="scope-empty">勾选应用后可设置下级访问范围</p>
+      <p v-if="!modelValue.some(item=>item.projectId===app.id)" class="scope-empty"> {{ $label("勾选应用后可设置下级访问范围") }} </p>
     </details>
-    <p v-if="!applications.length" class="scope-empty">暂无可授权的应用</p>
+    <p v-if="!applications.length" class="scope-empty"> {{ $label("暂无可授权的应用") }} </p>
   </div>
 </template>
 <style scoped>

@@ -16,7 +16,7 @@ def tables(request, project, body):
     from pipecloud.services.rbac import permissions_for
     codes=permissions_for(request.user,project)
     from platform_core.role_access import allows
-    return {**service.catalog(project), 'canEdit':allows(request.user, project, 'form.design', whole=True), 'permissions':sorted(codes)}
+    return {**service.catalog(project,statistics=request.GET.get('statistics')!='false',summary=request.GET.get('summary')=='true'), 'canEdit':allows(request.user, project, 'form.design', whole=True), 'permissions':sorted(codes)}
 
 
 @form_api({'GET', 'PATCH', 'DELETE'})

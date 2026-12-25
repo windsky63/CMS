@@ -1,8 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { useRoute } from '../routing.js'
-import { useApplication } from '../../../../platform/applications'
-import { enabledPlugins } from '../../../../platform/plugins/registry'
 import {
   isNavigationRouteVisible,
   navigationVisibility,
@@ -10,14 +8,9 @@ import {
   summary,
   t,
 } from '../services/pipecloudState'
-import { localizedLibraryTitle, localizedModuleTitle } from '../services/navigationLabels'
-import { libraries } from '../services/weldLibraryState'
-import { notifyProjectRequired, selectedProjectId } from '../../../../services/projectState'
+import { localizedModuleTitle } from '../services/navigationLabels'
 
-const { hasPermission } = useApplication()
 const route = useRoute()
-const dashboardMenus = [{title:'总览',icon:'mdi-chart-box-outline',to:'/dashboard',value:'/dashboard-overview'}]
-const showDashboard = computed(() => navigationVisibility.value.dataDashboard && enabledPlugins.value.includes('dashboard') && hasPermission('dashboard.view'))
 const props = defineProps({
   modelValue: {
     type: Boolean,
@@ -64,33 +57,6 @@ const visiblePlanMenus = computed(() => {
   return planMenus.value.filter((plan) => isNavigationRouteVisible(`/pipecloud/plans/${plan.key}`))
 })
 
-const visibleLibraries = computed(() => {
-  return [...(hasPermission('form.design')?[{ key: 'table-builder', name: t('tableBuilder') }]:[]), ...libraries.value]
-    .filter((library) => isNavigationRouteVisible(`/pipecloud/libraries/${library.key}`))
-    .map((library) => ({
-      ...library,
-      name: localizedLibraryTitle(library),
-    }))
-})
-
-function openLibraryWhenProjectSelected(event) {
-  if (selectedProjectId.value) return
-  event?.preventDefault?.()
-  event?.stopPropagation?.()
-  notifyProjectRequired()
-}
-
-function libraryNavigationProps(library) {
-  const route = `/pipecloud/libraries/${library.key}`
-  return {
-    to: selectedProjectId.value ? route : undefined,
-    onClick: openLibraryWhenProjectSelected,
-    prependIcon: 'mdi-file-document-outline',
-    title: library.name,
-    value: route,
-  }
-}
-
 const fileMenus = computed(() => [
   {
     name: t('fileParser'),
@@ -110,14 +76,13 @@ const activeMenu = computed(() => {
   if (route.path.startsWith('/accounts')) return '/accounts'
   if (route.name === 'spool-check' || route.path.startsWith('/pipecloud/spool-check')) return '/pipecloud/spool-check'
   if (route.path.startsWith('/pipecloud/files/export')) return '/pipecloud/files/export'
-  if (route.path.startsWith('/pipecloud/files/parser') || route.path.startsWith('/pipecloud/parser')) return '/pipecloud/files/parser'
+  if (route.path.startsWith('/pipecloud/files/parser')) return '/pipecloud/files/parser'
   if (route.name === 'prefab-factory' || route.path.startsWith('/pipecloud/factory')) return '/pipecloud/factory'
   if (route.name === 'prefab-home') return '/pipecloud/home'
   if (route.name === 'data-dashboard-page') return `/dashboard/${route.params.pageId}`
   if (route.name === 'data-dashboard') return '/dashboard'
   if (route.name === 'plan-viewer') return `/pipecloud/plans/${route.params.planKey}`
   if (route.name === 'prefab-module') return `/pipecloud/prefab/${route.params.moduleKey}`
-  if (route.name === 'weld-library') return `/pipecloud/libraries/${route.params.libraryKey}`
   return '/pipecloud/prefab/initialization'
 })
 
@@ -157,7 +122,6 @@ const directNavigationItems = computed(() => [
 ].filter(Boolean))
 
 const railMenus = computed(() => [
-  showDashboard.value && { key:'dashboard',title:t('dataDashboard'),icon:'mdi-chart-box-outline',items:dashboardMenus },
   navigationVisibility.value.parser && {
     key: 'files',
     title: t('files'),
@@ -189,23 +153,11 @@ const railMenus = computed(() => [
       value: `/pipecloud/plans/${plan.key}`,
     })),
   },
-  navigationVisibility.value.weldLibraries && {
-    key: 'libraries',
-    title: t('weldLibraries'),
-    icon: 'mdi-table-large',
-    items: visibleLibraries.value.map((library) => ({
-      title: library.name,
-      icon: 'mdi-file-document-outline',
-      to: selectedProjectId.value ? `/pipecloud/libraries/${library.key}` : undefined,
-      onClick: openLibraryWhenProjectSelected,
-      value: `/pipecloud/libraries/${library.key}`,
-    })),
-  },
+
 ].filter(Boolean))
 
 const navigationTreeItems = computed(() => [
   ...directNavigationItems.value.filter(item => item.value === '/pipecloud/home'),
-  showDashboard.value && {title:t('dataDashboard'),value:'/dashboard',props:{title:t('dataDashboard'),value:'/dashboard',prependIcon:'mdi-chart-box-outline'},children:dashboardMenus.map(item=>({title:item.title,value:item.value,props:{to:item.to,title:item.title,value:item.value,prependIcon:item.icon}}))},
   ...directNavigationItems.value.filter(item => item.value !== '/pipecloud/home'),
   navigationVisibility.value.parser && {
     title: t('files'),
@@ -264,20 +216,7 @@ const navigationTreeItems = computed(() => [
       },
     })),
   },
-  navigationVisibility.value.weldLibraries && {
-    title: t('weldLibraries'),
-    value: '/pipecloud/libraries',
-    props: {
-      prependIcon: 'mdi-table-large',
-      title: t('weldLibraries'),
-      value: '/pipecloud/libraries',
-    },
-    children: visibleLibraries.value.map((library) => ({
-      title: library.name,
-      value: `/pipecloud/libraries/${library.key}`,
-      props: libraryNavigationProps(library),
-    })),
-  },
+
 ].filter(Boolean))
 
 function callTreeHeaderToggle(handler, event) {
@@ -300,7 +239,6 @@ watch(sidebarCollapsed, (collapsed) => {
 })
 
 watch(() => route.fullPath, () => {
-  if (route.path.startsWith('/dashboard') && !openedMenuGroups.value.includes('/dashboard')) openedMenuGroups.value.push('/dashboard')
   if (props.mobile) emit('update:modelValue', false)
 })
 </script>
@@ -324,7 +262,7 @@ watch(() => route.fullPath, () => {
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="brand">
-      <v-btn to="/home" icon="mdi-arrow-left" variant="text" size="small" aria-label="返回首页" title="返回首页"/>
+      <v-btn to="/home" icon="mdi-arrow-left" variant="text" size="small" :aria-label="$label(&quot;返回首页&quot;)" v-tooltip:bottom="$label('返回首页')"/>
       <div v-if="!effectiveCollapsed">
         <strong>PipeCloud</strong>
         <small>{{ t('appSubtitle') }}</small>

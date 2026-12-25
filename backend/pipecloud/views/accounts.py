@@ -8,6 +8,7 @@ from django.http import JsonResponse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 from pipecloud.models import Project, ProjectDashboardMember, AccessRole, UserProjectRole
+from platform_core.applications import visible_applications
 
 
 @require_http_methods(['POST'])
@@ -103,7 +104,8 @@ def account(request):
     from pipecloud.services.rbac import permissions_for
     from platform_core.context import request_project
     project = request_project(request, required=False)
-    return JsonResponse({'username': user.get_username(), 'displayName': user.get_full_name().strip() or user.get_username(), 'email': user.email, 'admin': user.is_superuser, 'staff': user.is_staff, 'permissions':sorted(permissions_for(user,project)) if project else []})
+    from platform_core.preset_roles import global_allows
+    return JsonResponse({'username': user.get_username(), 'displayName': user.get_full_name().strip() or user.get_username(), 'email': user.email, 'admin': user.is_superuser, 'administrator': global_allows(user, 'applications.manage'), 'staff': user.is_staff, 'permissions':sorted(permissions_for(user,project)) if project else []})
 
 
 @require_http_methods(['GET', 'POST'])
@@ -111,6 +113,8 @@ def users(request):
     if not request.user.is_authenticated or not request.user.is_superuser:
         return JsonResponse({'error': '需要系统管理员权限'}, status=403)
     User = get_user_model()
+    from platform_core.preset_roles import ensure
+    ensure()
     if request.method == 'POST':
         try:
             body = json.loads(request.body)
@@ -162,14 +166,14 @@ def users(request):
     global_roles = {}
     for binding in AccountRole.objects.select_related('role'):
         global_roles.setdefault(binding.user_id, []).append({'id': binding.role_id, 'name': binding.role.name})
-    return JsonResponse({'users': [{'id': u.pk, 'username': u.username, 'active': u.is_active, 'admin': u.is_superuser, 'memberships': memberships.get(u.pk, []),'assignments':bindings.get(u.pk,[]),'roles':global_roles.get(u.pk,[]),'roleIds':[item['id'] for item in global_roles.get(u.pk,[])]} for u in User.objects.order_by('id')], 'projects': list(Project.objects.values('id', 'project_name')), 'roles':list(AccessRole.objects.values('id','name','permissions','builtin'))})
+    return JsonResponse({'users': [{'id': u.pk, 'username': u.username, 'active': u.is_active, 'admin': u.is_superuser, 'memberships': memberships.get(u.pk, []),'assignments':bindings.get(u.pk,[]),'roles':global_roles.get(u.pk,[]),'roleIds':[item['id'] for item in global_roles.get(u.pk,[])]} for u in User.objects.order_by('id')], 'projects': list(visible_applications(Project.objects.all()).values('id', 'project_name')), 'roles':list(AccessRole.objects.values('id','name','permissions','builtin'))})
 
 
 @require_http_methods(['GET','POST','DELETE'])
 def roles(request):
     if not request.user.is_authenticated or not request.user.is_superuser: return JsonResponse({'error':'需要系统管理员权限'},status=403)
     from pipecloud.services.rbac import PERMISSIONS
-    from platform_core.role_access import role_payload, save_scopes
+    from platform_core.role_access import role_payload, save_scopes, default_role
     try:
         if request.method!='GET':
             body=json.loads(request.body)
@@ -191,12 +195,27 @@ def roles(request):
                     if any(c.startswith('dashboard.') for c in selected):selected.add('dashboard.view')
                     if role:role.name=name;role.permissions=sorted(selected);role.save()
                     else:role=AccessRole.objects.create(name=name,permissions=sorted(selected))
-                    if 'applications' in body: save_scopes(role, body['applications'])
+                    if 'all_applications' in body and type(body['all_applications']) is not bool: raise ValueError('全部应用设置无效')
+                    if 'applications' in body or 'all_applications' in body: save_scopes(role, body.get('applications',[]),all_applications=body.get('all_applications',False))
     except (ValueError,TypeError,KeyError) as exc:return JsonResponse({'error':str(exc)},status=400)
     from platform_core.form_access import accessible
     from pipecloud.models import ApplicationMenu
-    return JsonResponse({'roles':role_payload(), 'permissions':[{'code':code,'group':group,'name':name} for code,(group,name) in PERMISSIONS.items()],
+    return JsonResponse({'roles':role_payload(), 'default_role_id': default_role().pk, 'permissions':[{'code':code,'group':group,'name':name} for code,(group,name) in PERMISSIONS.items()],
         'applications': [{'id': project.pk, 'name': project.project_name,
             'nodes': (ApplicationMenu.objects.filter(project=project).values_list('nodes', flat=True).first() or []),
-            'tables': list(accessible(project).values('id', 'name'))} for project in Project.objects.all()]})
+            'tables': list(accessible(project).values('id', 'name'))} for project in visible_applications(Project.objects.all())]})
 
+
+
+@require_http_methods(['POST'])
+def registration_default(request):
+    if not request.user.is_authenticated or not request.user.is_active or not request.user.is_superuser:
+        return JsonResponse({'error':'需要系统管理员权限'},status=403)
+    try:
+        from platform_core.role_access import set_default_role
+        body=json.loads(request.body)
+        if not isinstance(body,dict):raise ValueError('请求无效')
+        role=set_default_role(body.get('role_id'),body.get('previous_role_id'))
+        return JsonResponse({'default_role_id':role.pk})
+    except (ValueError,TypeError,ValidationError,AccessRole.DoesNotExist) as exc:
+        return JsonResponse({'error':'；'.join(exc.messages) if isinstance(exc,ValidationError) else '默认角色无效'},status=400)

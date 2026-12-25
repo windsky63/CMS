@@ -26,6 +26,11 @@ def process(event_id=None, limit=100):
     from .models import Delivery, DeliveryAttempt
     now = timezone.now()
     query = Delivery.objects.filter(status='pending').filter(Q(next_attempt_at__isnull=True) | Q(next_attempt_at__lte=now))
+    runnable = Q(pk__in=[])
+    for event, subscribers in _handlers.items():
+        if subscribers:
+            runnable |= Q(event__name=event, subscriber__in=list(subscribers))
+    query = query.filter(runnable)
     if event_id is not None: query = query.filter(event_id=event_id)
     ids = list(query.order_by('id').values_list('id', flat=True)[:limit])
     completed = 0

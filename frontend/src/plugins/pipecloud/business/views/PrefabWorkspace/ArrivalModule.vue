@@ -1,4 +1,5 @@
 <script setup>
+import {language as uiLocale} from '../../../../../i18n'
 import { computed, ref, watch } from 'vue'
 import { useDisplay } from 'vuetify'
 import ArrivalDashboardPanel from '../../components/ArrivalDashboardPanel.vue'
@@ -212,7 +213,7 @@ function buildEmptyArrivalPreview(file, index) {
 
 function stringifyExcelValue(value) {
   if (value === null || value === undefined) return ''
-  if (value instanceof Date) return value.toLocaleString()
+  if (value instanceof Date) return value.toLocaleString(uiLocale.value)
   if (typeof value !== 'object') return String(value)
   if (Array.isArray(value.richText)) return value.richText.map((item) => item.text || '').join('')
   if (value.text !== undefined) return String(value.text)
@@ -283,7 +284,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
         icon="mdi-refresh"
         variant="text"
         :aria-label="t('refreshTodayArrival')"
-        :title="t('refreshTodayArrival')"
+        v-tooltip:bottom="t('refreshTodayArrival')"
         @click="$emit('refresh-today-arrival')"
       />
     </div>
@@ -300,7 +301,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
     <v-tabs v-else :model-value="arrivalActiveTab" color="primary" class="arrival-tabs" @update:model-value="$emit('change-tab', $event)">
       <v-tab value="overview">{{ t('arrivalManagement') }}</v-tab>
       <v-tab value="arrivalFiles">{{ t('arrivalOrder') }}</v-tab>
-      <v-tab value="arrivalImport">{{ t('importArrivalOrder') }}</v-tab>
+      <v-tab data-tour="arrival-import-tab" value="arrivalImport">{{ t('importArrivalOrder') }}</v-tab>
     </v-tabs>
     <v-window :model-value="arrivalActiveTab" @update:model-value="$emit('change-tab', $event)">
       <v-window-item value="overview">
@@ -395,7 +396,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
               @update:model-value="$emit('change-arrival-sheet', $event)"
             />
             <div class="arrival-file-meta">
-              <v-btn v-if="arrivalFileDetail.file?.receiptId && hasPermission('pipecloud.run')" color="warning" variant="tonal" :disabled="arrivalLoading" @click="withdrawalOpen=true">撤销到货单</v-btn>
+              <v-btn v-if="arrivalFileDetail.file?.receiptId && hasPermission('pipecloud.run')" color="warning" variant="tonal" :disabled="arrivalLoading" @click="withdrawalOpen=true">{{ $label("撤销到货单") }}</v-btn>
               <span v-if="displayDataPath(arrivalFileDetail.file?.path)">{{ t('fileMetaPath', { value: displayDataPath(arrivalFileDetail.file?.path) }) }}</span>
               <span>{{ t('fileMetaRows', { value: arrivalFileDetail.total }) }}</span>
               <span>{{ t('fileMetaUpdatedAt', { value: formatTime(arrivalFileDetail.file?.updatedAt) }) }}</span>
@@ -438,7 +439,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
         <div class="arrival-tab-content">
           <v-sheet class="arrival-import-panel" color="transparent">
             <div class="arrival-import-actions">
-              <FileUploadDropzone
+              <FileUploadDropzone data-tour="arrival-file"
                 class="arrival-import-dropzone"
                 :files="selectedArrivalUploadFiles"
                 accept=".xlsx"
@@ -454,7 +455,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
                   prepend-icon="mdi-file-sync-outline"
                   :loading="arrivalLoading"
                   :disabled="!hasPendingArrivalImport || previewLoading || Boolean(arrivalImportError)"
-                  @click="confirmArrivalImport"
+                  data-tour="arrival-confirm" @click="confirmArrivalImport"
                 >
                   {{ t('confirmImportAndUpdateStock') }}
                 </v-btn>
@@ -462,7 +463,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
                   :loading="previewLoading"
                   :disabled="!selectedArrivalUploadFiles.length || arrivalLoading"
                   prepend-icon="mdi-refresh"
-                  @click="previewArrivalFiles(selectedArrivalUploadFiles)"
+                  data-tour="arrival-preview" @click="previewArrivalFiles(selectedArrivalUploadFiles)"
                 >
                   {{ t('refresh') }}
                 </v-btn>
@@ -545,7 +546,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
       </v-window-item>
     </v-window>
   </v-card>
-  <v-dialog v-model="withdrawalOpen" max-width="480"><v-card title="撤销到货单"><v-card-text>确认撤销“{{ arrivalFileDetail.file?.name }}”？未占用的库存将按入库流水扣回，原单据和流水保留；已有材料占用、使用或切割记录时无法撤销。</v-card-text><v-card-actions><v-spacer/><v-btn @click="withdrawalOpen=false">取消</v-btn><v-btn color="warning" @click="withdrawalOpen=false; $emit('withdraw-arrival', arrivalFileDetail.file.receiptId)">确认撤销</v-btn></v-card-actions></v-card></v-dialog>
+  <v-dialog v-model="withdrawalOpen" max-width="480"><v-card :title="$label(&quot;撤销到货单&quot;)"><v-card-text>{{ $label("确认撤销“") }}{{ arrivalFileDetail.file?.name }}{{ $label("”？未占用的库存将按入库流水扣回，原单据和流水保留；已有材料占用、使用或切割记录时无法撤销。") }}</v-card-text><v-card-actions><v-spacer/><v-btn @click="withdrawalOpen=false">{{ $label("取消") }}</v-btn><v-btn color="warning" @click="withdrawalOpen=false; $emit('withdraw-arrival', arrivalFileDetail.file.receiptId)">{{ $label("确认撤销") }}</v-btn></v-card-actions></v-card></v-dialog>
 </template>
 
 <style scoped>
@@ -615,7 +616,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
 
 .arrival-date-chart-legend .is-pipe,
 .arrival-date-bar.is-pipe {
-  background: #2563eb;
+  background: rgb(var(--v-theme-primary));
 }
 
 .arrival-date-chart-legend .is-other,

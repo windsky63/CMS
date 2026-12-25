@@ -1,39 +1,241 @@
-const { chromium } = require(process.env.ERP_PLAYWRIGHT_MODULE || 'playwright');
-const assert = require('node:assert/strict');
-(async () => {
- const browser = await chromium.launch({ headless: true, ...(process.env.ERP_BROWSER_EXECUTABLE ? {executablePath:process.env.ERP_BROWSER_EXECUTABLE} : {}) });
- try {
-  const context = await browser.newContext(), page = await context.newPage(), errors = [], ui = process.env.ERP_BROWSER_URL;
-  page.on('pageerror',error=>errors.push(error.message));
-  await context.addCookies([{name:'sessionid',value:process.env.ERP_TEST_SESSION,domain:new URL(ui).hostname,path:'/'}]);
-  await page.addInitScript(id=>localStorage.setItem('erp.selectedProjectId',id),process.env.ERP_TEST_PROJECT);
-  await page.route('**/api/pipecloud/**',async route=>{const url=new URL(route.request().url());await route.fulfill({response:await route.fetch({url:`${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}`})})});
-  const apps=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/pipecloud/projects/');
-  await page.goto(`${ui}/dashboard`);assert.equal((await apps).status(),200);
-  await page.getByRole('button',{name:'添加指标',exact:true}).click();
-  let dialog=page.getByRole('dialog');
-  await dialog.getByRole('textbox',{name:'指标名称',exact:true}).fill('订单总数');
+const {chromium}=require(process.env.ERP_PLAYWRIGHT_MODULE||'playwright')
+const assert=require('node:assert/strict')
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os')
+;(async()=>{
+ const browser=await chromium.launch({headless:true,...(process.env.ERP_BROWSER_EXECUTABLE?{executablePath:process.env.ERP_BROWSER_EXECUTABLE}:{})})
+ try{
+  const context=await browser.newContext({viewport:{width:1600,height:1000}}),page=await context.newPage()
+  const ui=process.env.ERP_BROWSER_URL,id=process.env.ERP_TEST_PROJECT,errors=[],failed=[]
+  page.setDefaultTimeout(10000)
+  let writes=0,holdWrite=null,releaseWrite
+  page.on('pageerror',error=>errors.push(error.message))
+  page.on('console',message=>{if(message.type()==='error')console.log('Browser console:',message.text())})
+  page.on('response',response=>{if(response.status()>=500)failed.push(`${response.status()} ${response.url()}`)})
+  page.on('request',request=>{if(request.method()==='PUT'&&request.url().includes('/data-dashboard/board/'))writes++})
+  await context.addCookies([{name:'sessionid',value:process.env.ERP_TEST_SESSION,domain:new URL(ui).hostname,path:'/'}])
+  await page.addInitScript(id=>localStorage.setItem('erp.selectedProjectId',id),id)
+  await page.route(`${ui}/api/**`,async route=>{const url=new URL(route.request().url());if(route.request().method()==='PUT'&&holdWrite)await holdWrite;await route.fulfill({response:await route.fetch({url:`${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}`})})})
+  const design=`${ui}/apps/${id}/design?page=board-main`
+  await page.goto(design)
+  await page.locator('.board-palette').waitFor()
+  await page.getByText('暂无图表或组件',{exact:true}).waitFor()
+  const palette=page.locator('.board-palette'),properties=page.locator('.board-properties'),canvas=page.locator('.board-canvas')
+  async function renameSelected(value){
+   const widget=page.locator('.board-widget.selected')
+   await widget.locator(':scope > .widget-heading .widget-title-display').dblclick()
+   const input=widget.getByRole('textbox',{name:'组件名称',exact:true})
+   await input.fill(value);await input.press('Enter')
+  }
+  await palette.getByRole('button',{name:'统计表格',exact:true}).dragTo(canvas,{targetPosition:{x:180,y:220}})
+  await page.locator('.board-widget').waitFor({timeout:5000})
+  assert.equal(writes,0,'放置组件不会写入后端')
+  await page.getByText('待配置组件',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'保存看板',exact:true}).click()
+  await canvas.getByText(/请选择来源表单/).waitFor()
+  await renameSelected('订单总数')
+  await properties.getByRole('combobox',{name:'来源表单',exact:true}).press('ArrowDown')
+  await page.getByRole('option',{name:'订单金额',exact:true}).click()
   if(process.env.ERP_TEST_RELATED==='1'){
-   for(const [label,option] of [['来源表单','订单金额'],['关联维度来源（可选）','客户'],['关联表分组字段','区域']]){
-    await dialog.getByRole('combobox',{name:label,exact:true}).press('ArrowDown');await page.getByRole('option',{name:option,exact:true}).click();
+   for(const [label,option] of [['关联维度来源（可选）','客户'],['关联表分组字段','区域']]){
+    await properties.getByRole('combobox',{name:label,exact:true}).press('ArrowDown')
+    await page.getByRole('option',{name:option,exact:true}).click()
    }
   }
-  await dialog.getByRole('button',{name:'保存指标',exact:true}).click();
-  await page.getByRole('heading',{name:'订单总数',exact:true}).waitFor();
-  if(process.env.ERP_TEST_RELATED==='1')await page.getByRole('cell',{name:'华东',exact:true}).waitFor();
-  await page.getByRole('button',{name:'查看记录',exact:true}).click();
-  await page.getByRole('dialog').getByText('BOARD-001',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'关闭',exact:true}).click();
-  page.on('dialog',dialog=>dialog.accept());
-  await page.getByRole('button',{name:'删除',exact:true}).click();
-  await page.getByText('暂无已配置指标。',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'版本历史',exact:true}).click();
-  dialog=page.getByRole('dialog');
-  await dialog.getByRole('listitem').filter({hasText:'版本 1'}).getByRole('button',{name:'恢复',exact:true}).click();
-  await page.getByRole('heading',{name:'订单总数',exact:true}).waitFor();
-  assert.deepEqual(errors,[]);
- } finally {
-  for(const context of browser.contexts())for(const page of context.pages())await page.unrouteAll({behavior:'wait'});
-  await browser.close();
- }
-})().catch(error=>{console.error(error);process.exit(1)});
+  async function save(){
+   const response=page.waitForResponse(response=>response.request().method()==='PUT'&&response.url().includes('/data-dashboard/board/'))
+   await page.getByRole('button',{name:'保存看板',exact:true}).click()
+   assert.equal((await response).status(),200)
+   await page.waitForFunction(()=>!document.querySelector('.board-status .v-chip'))
+   await page.waitForFunction(()=>!document.querySelector('.board-canvas > .v-progress-linear'))
+  }
+  holdWrite=new Promise(resolve=>{releaseWrite=resolve})
+  const started=page.waitForRequest(request=>request.method()==='PUT'&&request.url().includes('/data-dashboard/board/'))
+  const saving=save()
+  saving.catch(()=>{})
+  await started
+  try{
+   assert.equal(await properties.locator('.v-select').first().evaluate(node=>node.classList.contains('v-input--disabled')),true)
+   await properties.locator('.v-select').first().locator('.v-field').dispatchEvent('click')
+   assert.equal(await page.locator('.v-menu.v-overlay--active').count(),0,'保存时禁止通过下拉框更改草稿')
+  }finally{releaseWrite();holdWrite=null}
+  await saving
+  await page.getByRole('button',{name:'查看记录',exact:true}).click()
+  await page.getByRole('dialog').getByText('BOARD-001',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'关闭',exact:true}).click()
+  await page.locator('.board-tools').getByRole('button',{name:'全屏',exact:true}).click()
+  await page.locator('.board-workspace.is-fullscreen').waitFor()
+  const full=await page.locator('.board-workspace').boundingBox()
+  assert.ok(full.width>=1599&&full.height>=999)
+  await page.getByRole('button',{name:'退出全屏',exact:true}).click()
+  await page.waitForFunction(()=>!document.fullscreenElement&&!document.querySelector('.board-workspace.is-fullscreen'))
+  await page.getByRole('button',{name:'组件全屏',exact:true}).click()
+  await page.locator('.single-fullscreen').waitFor()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction(()=>!document.querySelector('.board-workspace.is-fullscreen'))
+
+  // 使用已保存的真实统计结果预览全部新增通用图表，无需为每次预览保存版本。
+  await page.getByRole('heading',{name:'订单总数',exact:true}).click()
+  for(const name of ['柱状图','条形图','折线图','面积图','饼图','环形图']){
+   await properties.getByRole('button',{name,exact:true}).click()
+   await page.locator('.board-widget canvas').waitFor()
+   const chart=await page.locator('.board-widget canvas').boundingBox()
+   assert.ok(chart.width>0&&chart.height>0,name)
+  }
+  if(process.env.ERP_TEST_RELATED!=='1'){
+   await properties.getByRole('button',{name:'指标卡',exact:true}).click()
+   assert.equal(await page.locator('.metric-values strong').innerText(),'1')
+  }
+  await properties.getByRole('button',{name:'统计表格',exact:true}).click()
+
+  // 新组件先占位，既有组件可选择，属性切换不会丢失草稿。
+  await palette.getByRole('button',{name:'标题',exact:true}).click()
+  await renameSelected('看板标题')
+  await properties.getByRole('textbox',{name:'文本内容',exact:true}).fill('订单分析')
+  const metric=page.locator('.board-widget').filter({has:page.getByRole('heading',{name:'订单总数',exact:true})})
+  await metric.click({position:{x:90,y:20}})
+  await renameSelected('订单统计')
+  const text=page.locator('.board-widget').filter({has:page.getByText('订单分析',{exact:true})})
+  await text.click({position:{x:100,y:60}})
+  assert.equal(await page.locator('.board-widget.selected > .widget-heading .widget-title-display').innerText(),'看板标题')
+  const metricRenamed=page.locator('.board-widget').filter({has:page.getByRole('heading',{name:'订单统计',exact:true})})
+  const bounds=await metricRenamed.boundingBox()
+  await text.getByRole('button',{name:'拖动组件',exact:true}).dragTo(metricRenamed,{targetPosition:{x:bounds.width-10,y:Math.round(bounds.height/2)}})
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.board-widget')).every(node=>node.style.gridColumn.includes('6')))
+  await save()
+  await page.reload()
+  await page.getByRole('heading',{name:'订单统计',exact:true}).waitFor()
+  assert.equal(await page.locator('.board-widget').count(),2)
+  await page.waitForFunction(()=>Array.from(document.querySelectorAll('.board-widget')).every(node=>node.style.gridColumn.includes('6')))
+
+  // 刷新与切换页面都必须确认丢弃。拒绝后保留草稿。
+  await palette.getByRole('button',{name:'说明',exact:true}).click()
+  page.once('dialog',dialog=>dialog.dismiss())
+  await page.locator('.board-tools').getByRole('button',{name:'刷新',exact:true}).click()
+  assert.equal(await page.locator('.board-widget').count(),3)
+  page.once('dialog',dialog=>dialog.dismiss())
+  await page.locator('.application-menu-scroll').getByText('其他看板',{exact:true}).click()
+  assert.equal(await page.locator('.board-widget').count(),3)
+  page.once('dialog',dialog=>dialog.accept())
+  await page.locator('.application-menu-scroll').getByText('其他看板',{exact:true}).click()
+  await page.getByText('保留其他页面',{exact:true}).waitFor()
+  assert.equal(await page.locator('.board-widget').count(),1)
+  await page.locator('.application-menu-scroll').getByText('订单看板',{exact:true}).click()
+  await page.getByRole('heading',{name:'订单统计',exact:true}).waitFor()
+  const count=writes
+  await page.locator('.board-widget').first().getByRole('button',{name:'复制组件',exact:true}).click()
+  assert.equal(await page.locator('.board-widget').count(),3)
+  assert.equal(writes,count)
+  await page.locator('.board-widget.selected').getByRole('button',{name:'删除组件',exact:true}).click()
+  assert.equal(await page.locator('.board-widget').count(),2)
+  // 删除后保存，再从历史恢复两个组件。
+  await page.locator('.board-widget').last().getByRole('button',{name:'删除组件',exact:true}).click()
+  await save()
+  await page.getByRole('button',{name:'版本历史',exact:true}).click()
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('dialog').getByRole('listitem').filter({hasText:'版本 3'}).getByRole('button',{name:'恢复',exact:true}).click()
+  await page.getByText('订单分析',{exact:true}).waitFor()
+  assert.equal(await page.locator('.board-widget').count(),2)
+  const screenshots=process.env.ERP_TEST_SCREENSHOTS||fs.mkdtempSync(path.join(os.tmpdir(),'cms-dashboard-'))
+  fs.mkdirSync(screenshots,{recursive:true})
+  await page.getByRole('dialog').waitFor({state:'hidden'})
+  await page.getByRole('heading',{name:'订单统计',exact:true}).click()
+  await page.screenshot({path:path.join(screenshots,`dashboard-designer-${process.env.ERP_TEST_RELATED||'0'}.png`)})
+  // 布局组件先放置，再拖入内容；容器内部也可查询、全屏和恢复历史。
+  await palette.getByRole('button',{name:'分栏容器',exact:true}).click()
+  const container=page.locator('.board-grid > .layout-widget')
+  const slots=container.locator(':scope > .widget-body > .layout-grid > .layout-slot')
+  assert.equal(await properties.count(),0,'容器没有右侧参数区')
+  const layoutHeading=container.locator(':scope > .widget-heading')
+  await layoutHeading.locator('.widget-title-display').dblclick()
+  await container.getByRole('textbox',{name:'组件名称',exact:true}).fill('取消这次改名')
+  await container.getByRole('textbox',{name:'组件名称',exact:true}).press('Escape')
+  assert.equal(await layoutHeading.locator('.widget-title-display').innerText(),'分栏容器')
+  await renameSelected('布局一')
+  await layoutHeading.getByRole('button',{name:'增加一列',exact:true}).click()
+  await layoutHeading.getByRole('button',{name:'增加一列',exact:true}).click()
+  assert.equal(await slots.count(),4)
+  assert.ok(await layoutHeading.getByRole('button',{name:'增加一列',exact:true}).isDisabled())
+  for(let index=0;index<3;index++)await layoutHeading.getByRole('button',{name:'减少一列',exact:true}).click()
+  assert.equal(await slots.count(),1)
+  assert.ok(await layoutHeading.getByRole('button',{name:'减少一列',exact:true}).isDisabled())
+  await layoutHeading.getByRole('button',{name:'增加一列',exact:true}).click()
+  const handle=container.locator(':scope > .widget-resize-handle'),beforeResize=await container.boundingBox(),grip=await handle.boundingBox()
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2)
+  await page.mouse.down();await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2+100,{steps:8});await page.mouse.up()
+  const resizedHeight=parseInt(await container.evaluate(node=>node.style.height))
+  assert.ok((await container.boundingBox()).height>=beforeResize.height+95)
+  await handle.focus();await handle.press('ArrowDown');await handle.press('ArrowUp')
+  assert.equal(parseInt(await container.evaluate(node=>node.style.height)),resizedHeight)
+  const resizedGrip=await handle.boundingBox()
+  await page.mouse.move(resizedGrip.x+24,resizedGrip.y+6);await page.mouse.down()
+  await page.mouse.move(resizedGrip.x+24,resizedGrip.y+46,{steps:4});await page.keyboard.press('Escape');await page.mouse.up()
+  assert.equal(parseInt(await container.evaluate(node=>node.style.height)),resizedHeight,'Esc取消拖拽高度')
+  await page.locator('.board-widget > .widget-heading').filter({has:page.getByRole('heading',{name:'订单统计',exact:true})}).getByRole('button',{name:'拖动组件',exact:true}).dragTo(slots.nth(0))
+  await page.locator('.board-grid > .board-widget').filter({has:page.getByText('订单分析',{exact:true})}).getByRole('button',{name:'拖动组件',exact:true}).dragTo(slots.nth(1))
+  assert.equal(await page.locator('.board-grid > .board-widget').count(),1)
+  assert.equal(await container.locator('.board-widget').count(),2)
+  assert.equal(await properties.getByRole('switch',{name:'另起一行',exact:true}).count(),0)
+  await save()
+  await container.getByRole('button',{name:'查看记录',exact:true}).click()
+  await page.getByRole('dialog').getByText('BOARD-001',{exact:true}).waitFor()
+  await page.getByRole('button',{name:'关闭',exact:true}).click()
+  const nestedMetric=container.locator('.board-widget').filter({has:page.getByRole('heading',{name:'订单统计',exact:true})})
+  await nestedMetric.getByRole('button',{name:'组件全屏',exact:true}).click()
+  await page.locator('.single-fullscreen').waitFor()
+  assert.equal(await page.locator('.layout-widget').count(),0)
+  await page.keyboard.press('Escape')
+  await container.waitFor()
+  await page.waitForFunction(()=>!document.fullscreenElement)
+  await container.locator(':scope > .widget-heading').getByRole('button',{name:'复制组件',exact:true}).click()
+  const copy=page.locator('.board-grid > .layout-widget.selected')
+  const childIds=await copy.locator('.board-widget').evaluateAll(nodes=>nodes.map(node=>node.dataset.widgetId))
+  const ids=await page.locator('.board-widget').evaluateAll(nodes=>nodes.map(node=>node.dataset.widgetId))
+  assert.equal(ids.length,new Set(ids).size)
+  await copy.locator(':scope > .widget-heading').getByRole('button',{name:'删除组件',exact:true}).click()
+  for(const childId of childIds){
+   const child=page.locator(`.board-grid > [data-widget-id="${childId}"]`)
+   await child.waitFor()
+   await child.getByRole('button',{name:'删除组件',exact:true}).click()
+  }
+  await container.locator(':scope > .widget-heading h3').click()
+  assert.equal(await properties.count(),0)
+  await layoutHeading.getByRole('button',{name:'减少一列',exact:true}).click()
+  assert.equal(await slots.count(),1)
+  await page.locator('.board-grid > .board-widget:not(.layout-widget)').getByText('订单分析',{exact:true}).waitFor()
+  await layoutHeading.getByRole('button',{name:'增加一列',exact:true}).click()
+  await page.locator('.board-grid > .board-widget:not(.layout-widget)').getByRole('button',{name:'拖动组件',exact:true}).dragTo(slots.nth(1))
+  await save()
+  const version=await page.evaluate(async id=>(await (await fetch(`/api/pipecloud/projects/${id}/data-dashboard/board/`)).json()).revision,id)
+  await container.locator(':scope > .widget-heading').getByRole('button',{name:'删除组件',exact:true}).click()
+  assert.equal(await page.locator('.board-grid > .board-widget').count(),2)
+  await save()
+  await page.getByRole('button',{name:'版本历史',exact:true}).click()
+  page.once('dialog',dialog=>dialog.accept())
+  await page.getByRole('dialog').getByRole('listitem').filter({hasText:new RegExp(`版本 ${version}(?![0-9])`)}).getByRole('button',{name:'恢复',exact:true}).click()
+  await container.getByRole('heading',{name:'订单统计',exact:true}).waitFor()
+  assert.equal(await layoutHeading.locator('.widget-title-display').innerText(),'布局一')
+  assert.equal(parseInt(await container.evaluate(node=>node.style.height)),resizedHeight)
+  await page.getByRole('dialog').waitFor({state:'hidden'})
+  await layoutHeading.locator('.widget-title-display').click()
+  for(let columns=2;columns<=4;columns++){
+   if(columns>2)await layoutHeading.getByRole('button',{name:'增加一列',exact:true}).click()
+   await page.setViewportSize({width:760,height:1000})
+   const heights=await slots.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().height))
+   assert.equal(heights.length,columns)
+   assert.ok(heights.every(height=>height>=99),`窄屏${columns}列布局的每个组件均可见: ${heights}`)
+   await page.setViewportSize({width:1600,height:1000})
+  }
+  await layoutHeading.getByRole('button',{name:'减少一列',exact:true}).click()
+  await layoutHeading.getByRole('button',{name:'减少一列',exact:true}).click()
+  assert.equal(parseInt(await container.evaluate(node=>node.style.height)),resizedHeight)
+  await page.screenshot({path:path.join(screenshots,`dashboard-container-${process.env.ERP_TEST_RELATED||'0'}.png`)})
+  await page.goto(`${ui}/workflows?project_id=${id}`)
+  await page.getByRole('heading',{name:'流程中心',exact:true}).waitFor()
+  assert.equal(await page.getByText('应用审批流程',{exact:true}).count(),0)
+  assert.equal(await page.getByRole('button',{name:'创建流程',exact:true}).count(),0)
+  await page.getByRole('button',{name:'发起审批',exact:true}).waitFor()
+  assert.deepEqual(errors,[])
+  assert.deepEqual(failed,[])
+  console.log(`Dashboard browser checks passed; screenshots: ${screenshots}`)
+ }finally{for(const context of browser.contexts())for(const page of context.pages())await page.unrouteAll({behavior:'wait'});await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})

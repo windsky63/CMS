@@ -119,24 +119,24 @@ function key(event){
    ]" :key="tool.name" :text="tool.name" location="bottom">
     <template #activator="{props:tip}"><span v-bind="tip"><v-btn :icon="tool.icon" :aria-label="tool.name" :disabled="tool.disabled" size="small" variant="text" @click="tool.run"/></span></template>
    </v-tooltip>
-   <v-tooltip location="bottom" max-width="360" text="拖动节点调整位置，拖动空白平移，滚轮缩放。方向键微调，Delete 删除，Ctrl+Z 撤销。位置仅影响排版，执行顺序在工具栏调整。">
-    <template #activator="{props:tip}"><v-btn v-bind="tip" icon="mdi-help-circle-outline" aria-label="画布操作说明" size="small" variant="text"/></template>
+   <v-tooltip location="bottom" max-width="360" :text="$label(&quot;拖动节点调整位置，拖动空白平移，滚轮缩放。方向键微调，Delete 删除，Ctrl+Z 撤销。位置仅影响排版，执行顺序在工具栏调整。&quot;)">
+    <template #activator="{props:tip}"><v-btn v-bind="tip" icon="mdi-help-circle-outline" :aria-label="$label(&quot;画布操作说明&quot;)" size="small" variant="text"/></template>
    </v-tooltip>
   </div>
-  <aside class="flow-palette"><strong>节点</strong>
+  <aside class="flow-palette"><strong>{{ $label("节点") }}</strong>
    <v-tooltip v-for="item in palette" :key="item.kind" location="right" :text="item.description" max-width="280">
     <template #activator="{props:tip}"><button v-bind="tip" draggable="true" @dragstart="startPalette($event,item.kind)" @dragend="paletteDrag=null" @click="add(item.kind)"><v-icon :icon="item.icon"/>{{item.name}}</button></template>
    </v-tooltip>
   </aside>
-  <div ref="viewport" class="flow-canvas" tabindex="0" aria-label="流程画布" @pointerdown="down($event)" @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up" @wheel.prevent="scale(zoom*Math.exp(-$event.deltaY*.001),$event)" @keydown="key" @keyup.space="space=false" @blur="space=false" @dragover.prevent @drop.stop.prevent="drop">
+  <div ref="viewport" class="flow-canvas" tabindex="0" :aria-label="$label(&quot;流程画布&quot;)" @pointerdown="down($event)" @pointermove="move" @pointerup="up" @pointercancel="up" @lostpointercapture="up" @wheel.prevent="scale(zoom*Math.exp(-$event.deltaY*.001),$event)" @keydown="key" @keyup.space="space=false" @blur="space=false" @dragover.prevent @drop.stop.prevent="drop">
    <div class="flow-world" :style="{transform:`translate(${pan.x}px,${pan.y}px) scale(${zoom})`}">
     <svg class="flow-lines"><defs><marker :id="marker" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8z" fill="currentColor"/></marker></defs><path v-for="edge in edges" :key="edge.id" class="flow-edge" :d="edge.path" :marker-end="`url(#${marker})`"/></svg>
     <button v-for="item in items" :key="item.id" :class="[item.index<0?'flow-endpoint':'canvas-node',{selected:selected===item.index}]" :data-node="item.id" :aria-label="item.name" :style="{left:item.x+'px',top:item.y+'px',height:(item.height||64)+'px'}" @pointerdown.stop="down($event,item)" @click="select(item)">
-     <v-icon :icon="item.kind==='start'?'mdi-play':item.kind==='end'?'mdi-stop':palette.find(type=>type.kind===item.kind)?.icon||'mdi-account-check-outline'"/><strong>{{item.name}}</strong><small v-if="item.index>=0">{{item.index+1}} · {{item.children?item.children.length+' 个内部节点':item.kind==='cc'?'抄送':'审批'}}</small>
+     <v-icon :icon="item.kind==='start'?'mdi-play':item.kind==='end'?'mdi-stop':palette.find(type=>type.kind===item.kind)?.icon||'mdi-account-check-outline'"/><strong>{{item.name}}</strong><small v-if="item.index>=0">{{item.index+1}} · {{item.children?item.children.length+' 个内部节点':item.kind==='cc'?$label('抄送'):$label('审批')}}</small>
     </button>
    </div>
   </div>
-  <aside class="flow-properties"><strong>节点属性</strong><template v-if="selected>=0"><slot :selected="selected"/></template><p v-else>{{selected===-1?'开始节点':selected===-2?'结束节点':'选择节点查看属性'}}。拖动改变布局，连线自动跟随。</p></aside>
+  <aside class="flow-properties"><strong>{{ $label("节点属性") }}</strong><template v-if="selected>=0"><slot :selected="selected"/></template><p v-else>{{selected===-1?$label('开始节点'):selected===-2?$label('结束节点'):$label('选择节点查看属性')}}{{ $label("。拖动改变布局，连线自动跟随。") }}</p></aside>
  </div>
 </template>
 <style scoped>

@@ -14,6 +14,9 @@ class ProjectAccessMiddleware:
         path = request.path
         if not path.startswith('/api/pipecloud/'): return None
         suffix = path[len('/api/pipecloud/'):]
+        # Only explicitly marked views own a separate header-only authentication
+        # boundary. Their decorator checks credentials, grants and live roles.
+        if getattr(view, 'external_api', False) or getattr(view, 'public_form', False): return None
         if suffix in ('accounts/csrf/', 'accounts/session/', 'accounts/register/', 'assistant/status/'): return None
         if not request.user.is_authenticated or not request.user.is_active: return JsonResponse({'error': '请先登录'}, status=401)
         try:
@@ -75,6 +78,9 @@ class OperationLogMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
+        match = getattr(request, 'resolver_match', None)
+        if match and (getattr(match.func, 'external_api', False) or getattr(match.func, 'public_form', False)):
+            return response  # External reads and rejected calls have their own credential-safe audit.
         # Assistant tools may save dashboard presentation settings, but never
         # business records. Do not log private chat text or invalidate business caches.
         if request.path in ('/api/pipecloud/accounts/session/', '/api/pipecloud/accounts/register/'):

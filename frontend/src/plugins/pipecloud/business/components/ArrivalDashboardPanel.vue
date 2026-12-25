@@ -1,4 +1,5 @@
 <script setup>
+import { VCard } from 'vuetify/components'
 import { computed, ref } from 'vue'
 import DataVTable from './DataVTable.vue'
 import InfoTooltip from './InfoTooltip.vue'
@@ -60,7 +61,7 @@ function formatPercent(value) {
 
 <template>
   <component
-    :is="panel ? 'v-card' : 'div'"
+    :is="panel ? VCard : 'div'"
     class="arrival-dashboard-panel"
     :class="{ 'module-panel': panel }"
     v-bind="panel ? { loading, variant: 'flat' } : {}"

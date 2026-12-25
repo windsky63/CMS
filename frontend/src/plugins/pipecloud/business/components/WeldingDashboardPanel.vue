@@ -1,4 +1,5 @@
 <script setup>
+import { VCard } from 'vuetify/components'
 import { computed, ref } from 'vue'
 import DataVTable from './DataVTable.vue'
 import { formatTime, t } from '../services/pipecloudState'
@@ -113,7 +114,7 @@ function clampPercent(value) {
 
 <template>
   <component
-    :is="panel ? 'v-card' : 'div'"
+    :is="panel ? VCard : 'div'"
     class="welding-dashboard-panel"
     :class="{ 'module-panel': panel }"
     v-bind="panel ? { loading, variant: 'flat' } : {}"

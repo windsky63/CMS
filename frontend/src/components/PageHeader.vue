@@ -1,4 +1,5 @@
 <script setup>
+import { translateLabel } from '../i18n'
 defineProps({
   title: {
     type: String,
@@ -15,7 +16,7 @@ defineProps({
   <header class="page-header">
     <div>
       <div class="page-title-row">
-        <h1>{{ title }}</h1>
+        <h1>{{ translateLabel(title) }}</h1>
         <InfoTooltip v-if="description" :text="description" location="bottom" />
       </div>
     </div>

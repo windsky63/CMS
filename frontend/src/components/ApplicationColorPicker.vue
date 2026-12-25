@@ -9,12 +9,12 @@ const picker=computed({get:()=>color.value||props.automatic,set:value=>{if(typeo
 </script>
 <template>
   <fieldset class="application-colors">
-    <legend>图标底色</legend>
+    <legend> {{ $label("图标底色") }} </legend>
     <div class="color-presets">
-      <button v-for="preset in applicationColors" :key="preset.value" type="button" :style="{backgroundColor:preset.value}" :disabled="disabled" :class="{chosen:color===preset.value}" :aria-label="`预设底色 ${preset.name}`" :aria-pressed="color===preset.value" @click="color=preset.value"><v-icon v-if="color===preset.value" icon="mdi-check" size="18"/><v-tooltip activator="parent" :text="preset.name" location="top"/></button>
+      <button v-for="preset in applicationColors" :key="preset.value" type="button" :style="{backgroundColor:preset.value}" :disabled="disabled" :class="{chosen:color===preset.value}" :aria-label="$label(&quot;预设底色 {p0}&quot;,{p0:(preset.name)})" :aria-pressed="color===preset.value" @click="color=preset.value"><v-icon v-if="color===preset.value" icon="mdi-check" size="18"/><v-tooltip activator="parent" :text="preset.name" location="top"/></button>
     </div>
-    <div class="color-actions"><v-btn size="small" variant="text" :disabled="disabled" :aria-pressed="!color" @click="color=''">自动配色</v-btn><v-btn size="small" variant="text" prepend-icon="mdi-palette-outline" :disabled="disabled" :aria-expanded="custom" @click="custom=!custom">自定义 RGB</v-btn><span v-if="color" class="color-value">{{color}}</span></div>
-    <v-expand-transition><div v-if="custom" class="color-custom"><v-color-picker v-model="picker" mode="rgb" :modes="['rgb']" hide-mode-switch width="100%" :disabled="disabled" elevation="0" aria-label="自定义 RGB 调色盘"/></div></v-expand-transition>
+    <div class="color-actions"><v-btn size="small" variant="text" :disabled="disabled" :aria-pressed="!color" @click="color=''"> {{ $label("自动配色") }} </v-btn><v-btn size="small" variant="text" prepend-icon="mdi-palette-outline" :disabled="disabled" :aria-expanded="custom" @click="custom=!custom"> {{ $label("自定义 RGB") }} </v-btn><span v-if="color" class="color-value">{{color}}</span></div>
+    <v-expand-transition><div v-if="custom" class="color-custom"><v-color-picker v-model="picker" mode="rgb" :modes="['rgb']" hide-mode-switch width="100%" :disabled="disabled" elevation="0" :aria-label="$label(&quot;自定义 RGB 调色盘&quot;)"/></div></v-expand-transition>
   </fieldset>
 </template>
 <style scoped>

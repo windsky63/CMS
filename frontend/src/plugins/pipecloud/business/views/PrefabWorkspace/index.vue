@@ -553,7 +553,6 @@ const cuttingHolidayCalendarDateList = computed(() => {
 })
 const arrivalFileTableColumns = computed(() => [
   { field: 'name', title: t('fileName'), width: 300 },
-  { field: 'path', title: t('backendPath'), width: 460 },
   { field: 'sizeText', title: t('size'), width: 120 },
   { field: 'updatedText', title: t('updatedAt'), width: 190 },
 ])
@@ -2703,7 +2702,6 @@ onBeforeUnmount(() => {
     :show-dashboard="false"
     :show-visualization="true"
     pre-schedule-title-key="materialMatchingLocking"
-    pre-schedule-path-fallback-key="materialLockingResultDefaultPath"
     result-title-key="materialMatchingLockingResult"
     result-tip-key="materialMatchingLockingResultTip"
     :dashboard="cuttingDashboard"

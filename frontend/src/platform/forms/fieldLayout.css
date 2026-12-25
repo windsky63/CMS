@@ -1,0 +1,3 @@
+.form-field-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:24px 20px;align-content:start}
+.form-field-grid>.form-layout-field{grid-column:span var(--field-span,12);min-width:0}
+@media(max-width:600px){.form-field-grid>.form-layout-field{grid-column:1/-1!important}}

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+import uuid
 
 
 class AccountRole(models.Model):
@@ -25,8 +26,48 @@ class RegistrationPolicy(models.Model):
     default_role = models.ForeignKey('pipecloud.AccessRole', on_delete=models.PROTECT)
 
 
+class PresetRole(models.Model):
+    key = models.CharField(max_length=40, primary_key=True)
+    role = models.OneToOneField('pipecloud.AccessRole', on_delete=models.PROTECT)
+
+
+class FormTemplate(models.Model):
+    name = models.CharField(max_length=120, unique=True)
+    description = models.TextField(blank=True)
+    definition = models.JSONField(default=dict)
+    revision = models.PositiveIntegerField(default=1)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class FormCollectionLink(models.Model):
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    table = models.ForeignKey('pipecloud.BusinessTable', on_delete=models.CASCADE)
+    name = models.CharField(max_length=120)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL)
+    enabled = models.BooleanField(default=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    revision = models.PositiveIntegerField(default=1)
+    submission_count = models.PositiveIntegerField(default=0)
+    window_started_at = models.DateTimeField(null=True)
+    window_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class FormCollectionSubmission(models.Model):
+    link = models.ForeignKey(FormCollectionLink, on_delete=models.CASCADE)
+    request_key = models.UUIDField()
+    row = models.ForeignKey('pipecloud.BusinessTableRow', null=True, on_delete=models.SET_NULL)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['link', 'request_key'], name='collection_submission_unique')]
+
+
 class RoleScopePolicy(models.Model):
     role = models.OneToOneField('pipecloud.AccessRole', on_delete=models.CASCADE, primary_key=True)
+    all_applications = models.BooleanField(default=False)
 
 
 class ApplicationDeletion(models.Model):
@@ -200,14 +241,31 @@ class FormConfigurationAudit(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class FileFolder(models.Model):
+    project = models.ForeignKey('pipecloud.Project', on_delete=models.CASCADE)
+    table = models.ForeignKey('pipecloud.BusinessTable', on_delete=models.CASCADE, null=True, blank=True)
+    parent = models.ForeignKey('self', on_delete=models.RESTRICT, null=True, blank=True, related_name='children')
+    name = models.CharField(max_length=120)
+    revision = models.PositiveIntegerField(default=1)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['project', 'table', 'parent', 'name'], name='file_folder_children')]
+
+
 class StoredFile(models.Model):
     project = models.ForeignKey('pipecloud.Project', on_delete=models.CASCADE)
     table = models.ForeignKey('pipecloud.BusinessTable', on_delete=models.PROTECT, null=True, blank=True)
+    folder = models.ForeignKey(FileFolder, on_delete=models.RESTRICT, null=True, blank=True, related_name='files')
+    location_revision = models.PositiveIntegerField(default=1)
     name = models.CharField(max_length=240)
     revision = models.PositiveIntegerField(default=1)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     deleted_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['project', 'table', 'folder', 'deleted_at', 'id'], name='file_folder_page')]
 
 
 class FileVersion(models.Model):
@@ -223,6 +281,27 @@ class FileVersion(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['file', 'number'], name='file_version_number')]
+
+
+class FileUploadSession(models.Model):
+    id=models.UUIDField(primary_key=True,default=uuid.uuid4,editable=False)
+    project=models.ForeignKey('pipecloud.Project',on_delete=models.CASCADE)
+    actor=models.ForeignKey(settings.AUTH_USER_MODEL,on_delete=models.CASCADE)
+    table=models.ForeignKey('pipecloud.BusinessTable',on_delete=models.CASCADE,null=True)
+    folder=models.ForeignKey(FileFolder,on_delete=models.SET_NULL,null=True,blank=True)
+    target=models.ForeignKey(StoredFile,on_delete=models.CASCADE,null=True)
+    expected_revision=models.PositiveIntegerField(null=True)
+    name=models.CharField(max_length=240)
+    fingerprint=models.CharField(max_length=160)
+    expected_size=models.PositiveBigIntegerField()
+    received=models.PositiveBigIntegerField(default=0)
+    status=models.CharField(max_length=16,default='uploading')
+    result=models.JSONField(default=dict)
+    expires_at=models.DateTimeField(db_index=True)
+    created_at=models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes=[models.Index(fields=['actor','project','fingerprint'],name='file_upload_resume')]
 
 
 class FileReference(models.Model):
@@ -296,37 +375,30 @@ class JobSchedule(models.Model):
 
 
 class Department(models.Model):
-    project = models.ForeignKey('pipecloud.Project', on_delete=models.PROTECT)
-    code = models.CharField(max_length=64)
+    code = models.CharField(max_length=64, unique=True)
     name = models.CharField(max_length=120)
     parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='children')
     manager = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
     revision = models.PositiveIntegerField(default=1)
 
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=['project','code'], name='department_application_code')]
-
 
 class ApplicationPerson(models.Model):
-    project = models.ForeignKey('pipecloud.Project', on_delete=models.PROTECT)
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
     department = models.ForeignKey(Department, on_delete=models.PROTECT, null=True, blank=True, related_name='people')
     revision = models.PositiveIntegerField(default=1)
 
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=['project','user'], name='person_application_unique')]
-
 
 class Dictionary(models.Model):
-    project = models.ForeignKey('pipecloud.Project', on_delete=models.PROTECT, null=True, blank=True)
-    scope = models.CharField(max_length=40)
-    code = models.CharField(max_length=64)
+    code = models.CharField(max_length=64, unique=True)
     name = models.CharField(max_length=120)
     items = models.JSONField(default=list)
     revision = models.PositiveIntegerField(default=1)
 
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=['scope','code'], name='dictionary_scope_code')]
+
+class FileRetentionPolicy(models.Model):
+    days = models.PositiveIntegerField(default=30)
+    revision = models.PositiveIntegerField(default=1)
+    last_cleanup_at = models.DateTimeField(null=True, blank=True)
 
 
 class DirectoryAudit(models.Model):

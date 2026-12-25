@@ -13,6 +13,7 @@ from pipecloud.services.business_tables import key_value, normalize, TableError
 from . import files
 from .data import DataContext, write
 from .form_access import resolve
+from .write_preparation import prepared_import
 
 SALT='platform.import.v1'
 
@@ -43,7 +44,7 @@ def _read(ctx,file_id,version,limit):
         if suffix=='.csv':
             try:
                 rows=[]
-                for row in csv.reader(io.StringIO(stream.read().decode('utf-8-sig')),strict=True):
+                for row in csv.reader(io.TextIOWrapper(stream,encoding='utf-8-sig',newline=''),strict=True):
                     if len(rows)>limit or len(row)>80:raise ValidationError(f'文件最多 {limit} 行数据、80 列')
                     rows.append(row)
             except (UnicodeError,csv.Error) as exc:raise ValidationError('CSV 需要 UTF-8 编码及有效格式') from exc
@@ -91,6 +92,7 @@ def decode(ctx,token):
     return plan
 
 
+@prepared_import
 def apply(ctx,plan,expected=None,records=None):
     table=resolve(ctx.project,plan['table_id'],write=True)
     if table.revision!=plan['schema_revision']:raise ValidationError('表结构在预检后变化，请重新预检')
@@ -136,7 +138,7 @@ def inspect(ctx,body):
     item=files.get(ctx,body.get('file_id'));version=item.versions.order_by('-number').first()
     headers,rows=read(ctx,item.pk,version.number,10000 if body.get('bulk') else 500)
     mapping=body.get('mapping')
-    if mapping is None:return {'headers':headers,'sample':[[str(source.get(key) or '') for key in headers] for _,source in rows[:5]],'total':len(rows)}
+    if mapping is None:return {'headers':headers,'sample':[[str(source[key]) if source.get(key) is not None else '' for key in headers] for _,source in rows[:5]],'total':len(rows)}
     fields={field['key']:field for field in table.fields}
     if not isinstance(mapping,dict) or not mapping or any(column not in headers or not isinstance(target,str) or target not in fields for column,target in mapping.items()) or len(set(mapping.values()))!=len(mapping):raise ValidationError('字段映射无效或重复')
     key=body.get('key');mode=body.get('mode','error')
@@ -149,7 +151,7 @@ def inspect(ctx,body):
         return create(ctx,plan)
     with transaction.atomic():
         Project.objects.select_for_update().get(pk=table.project_id)
-        result=apply(ctx,plan)
+        result=apply(ctx,plan,records=rows)
         transaction.set_rollback(True)
     if not result['errors']:plan['versions']=result['versions']
     report=None
@@ -165,11 +167,13 @@ def inspect(ctx,body):
 
 def execute(job,payload):
     job.checkpoint(5,'校验导入计划')
+    plan=authorize(job.context,payload)
+    records=read(job.context,plan['file_id'],plan['version'])[1]
     with job.atomic():
         ctx=job.context;plan=authorize(ctx,payload)
         table=resolve(ctx.project,plan['table_id'],write=True)
         Project.objects.select_for_update().get(pk=table.project_id)
-        result=apply(ctx,plan,plan['versions'])
+        result=apply(ctx,plan,plan['versions'],records=records)
         if result['errors']:raise ValidationError([f'第 {entry["row"]} 行：{entry["error"]}' for entry in result['errors']])
         result.pop('versions');result.pop('errors')
         job.complete({'import':result,'table_id':table.pk})

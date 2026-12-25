@@ -21,7 +21,8 @@ class PluginApplicationTests(TestCase):
         first = self.client.get('/api/pipecloud/projects/').json()['rows']
         second = self.client.get('/api/pipecloud/projects/').json()['rows']
         self.assertEqual(first, second)
-        self.assertEqual(first, [])
+        self.assertEqual({item['plugin_id'] for item in first},
+                         {plugin.id for plugin in installed() if plugin.default_application})
         self.assertFalse(ApplicationPlugin.objects.exists())
 
     def test_named_user_application_is_not_adopted_or_overwritten(self):

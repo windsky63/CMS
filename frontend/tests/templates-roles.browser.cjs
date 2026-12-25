@@ -1,0 +1,76 @@
+const { chromium } = require(process.env.ERP_PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+(async () => {
+  const browser = await chromium.launch({ headless: true, executablePath: process.env.ERP_BROWSER_EXECUTABLE });
+  const ui = process.env.ERP_BROWSER_URL;
+  try {
+    const context = await browser.newContext({ viewport: { width: 1500, height: 1100 } });
+    await context.addCookies([{ name: 'sessionid', value: process.env.ERP_TEST_SESSION, domain: new URL(ui).hostname, path: '/' }]);
+    const page = await context.newPage(), errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.route('**/api/pipecloud/**', async route => {
+      const url = new URL(route.request().url());
+      await route.fulfill({ response: await route.fetch({ url: `${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}` }) });
+    });
+    await page.goto(`${ui}/management/roles`);
+    const preset = page.getByRole('row').filter({ hasText: '全部应用（含新建应用）' }).first();
+    await preset.getByRole('button', { name: '配置权限', exact: true }).click();
+    let dialog = page.getByRole('dialog');
+    await dialog.locator('input[type=text]').first().fill('可编辑预设管理员');
+    await dialog.getByRole('checkbox', { name: '永久删除应用及所属数据', exact: true }).check();
+    const roleSaved = page.waitForResponse(r => r.url().includes('/accounts/roles/') && r.request().method() === 'POST');
+    await dialog.getByRole('button', { name: '保存权限', exact: true }).click();
+    assert.equal((await roleSaved).status(), 200);
+    await dialog.waitFor({ state: 'hidden' });
+    const defaults = page.getByRole('combobox', { name: '新用户默认角色', exact: true });
+    await defaults.locator('xpath=ancestor::*[contains(@class,"v-field")][1]').click();
+    await page.getByRole('option', { name: '可编辑预设管理员', exact: true }).click();
+    const defaultSaved = page.waitForResponse(r => r.url().includes('/accounts/roles/default/') && r.request().method() === 'POST');
+    await page.getByRole('button', { name: '保存默认角色', exact: true }).click();
+    assert.equal((await defaultSaved).status(), 200);
+    await page.goto(`${ui}/apps/${process.env.ERP_SOURCE_APP}/design?form=${process.env.ERP_SOURCE_TABLE}`);
+    await page.getByRole('button', { name: '保存为模板', exact: true }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: '模板名称', exact: true }).fill('Reusable Browser Template');
+    const templateSaved = page.waitForResponse(r => r.url().includes('/form-templates/') && r.request().method() === 'POST');
+    await dialog.getByRole('button', { name: '保存模板', exact: true }).click();
+    assert.equal((await templateSaved).status(), 200);
+    await dialog.waitFor({ state: 'hidden' });
+    await page.goto(`${ui}/apps/${process.env.ERP_TARGET_APP}/design`);
+    await page.getByRole('button', { name: '新建表单', exact: true }).click();
+    await page.locator('.form-choice').filter({ has: page.locator('strong', { hasText: /^模板$/ }) }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('Template-created browser form');
+    const picker = dialog.getByRole('combobox', { name: '表单模板', exact: true });
+    await picker.locator('xpath=ancestor::*[contains(@class,"v-field")][1]').click();
+    await page.getByRole('option', { name: 'Reusable Browser Template', exact: true }).click();
+    await dialog.getByRole('cell', { name: '数量', exact: true }).waitFor();
+    if (process.env.ERP_TEST_SCREENSHOT_DIR) {
+      const fs = require('node:fs/promises'), path = require('node:path');
+      await fs.mkdir(process.env.ERP_TEST_SCREENSHOT_DIR, { recursive: true });
+      await page.screenshot({ path: path.join(process.env.ERP_TEST_SCREENSHOT_DIR,'template-picker-desktop.png'), fullPage: true });
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+      assert.equal(await dialog.locator('.v-card-text').first().evaluate(element => element.scrollWidth <= element.clientWidth + 1), true, 'Template dialog must not crop content horizontally');
+      await page.screenshot({ path: path.join(process.env.ERP_TEST_SCREENSHOT_DIR,'template-picker-mobile.png'), fullPage: true });
+      await page.setViewportSize({ width: 1500, height: 1100 });
+    }
+    const created = page.waitForResponse(r => /form-templates\/\d+\/create\//.test(r.url()));
+    await dialog.getByRole('button', { name: '创建并设计', exact: true }).click();
+    assert.equal((await created).status(), 200);
+    await dialog.waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: '保存表结构', exact: true }).waitFor();
+    await page.getByRole('button', { name: '新增分组或表单', exact: true }).click();
+    await page.locator('.v-overlay--active .v-list-item').filter({ hasText: '新建模板' }).click();
+    dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: '模板名称', exact: true }).fill('Independently designed template');
+    const standaloneSaved = page.waitForResponse(r => r.url().includes('/form-templates/') && r.request().method() === 'POST');
+    await dialog.getByRole('button', { name: '保存模板', exact: true }).click();
+    assert.equal((await standaloneSaved).status(), 200);
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(errors, []);
+    await page.unrouteAll({ behavior: 'wait' });
+    await context.close();
+    console.log('Editable preset, registration default and template save/create workflows passed.');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

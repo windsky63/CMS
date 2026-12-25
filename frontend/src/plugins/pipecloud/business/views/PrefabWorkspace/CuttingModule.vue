@@ -6,7 +6,7 @@ import ScheduleCalendar from '../../components/ScheduleCalendar.vue'
 import ScheduleDashboardPanel from '../../components/ScheduleDashboardPanel.vue'
 import StagedPlanPreview from '../../components/StagedPlanPreview.vue'
 import { localizedActionName, localizedModuleDescription } from '../../services/navigationLabels'
-import { dashboardVisibility, displayDataPath, setDashboardVisibility, t } from '../../services/pipecloudState'
+import { dashboardVisibility, setDashboardVisibility, t } from '../../services/pipecloudState'
 
 const props = defineProps({
   activeModule: { type: Object, required: true },
@@ -17,7 +17,6 @@ const props = defineProps({
   dashboardLoading: { type: Boolean, default: false },
   dashboardError: { type: String, default: '' },
   preScheduleTitleKey: { type: String, default: 'cuttingPreSchedule' },
-  preSchedulePathFallbackKey: { type: String, default: 'preScheduleResultDefaultPath' },
   resultTitleKey: { type: String, default: 'preScheduleResult' },
   resultTipKey: { type: String, default: 'preScheduleResultTip' },
   showResultHeader: { type: Boolean, default: true },
@@ -139,11 +138,10 @@ onBeforeUnmount(() => {
       <div class="section-head">
         <div>
           <h2>{{ t(preScheduleTitleKey) }}</h2>
-          <span>{{ displayDataPath(preScheduleData.path, t(preSchedulePathFallbackKey)) }}</span>
         </div>
         <div class="module-actions pre-schedule-actions">
           <v-btn
-            v-if="cuttingPreScheduleAction"
+            v-if="cuttingPreScheduleAction" :data-tour="`workflow-${cuttingPreScheduleAction.key}`"
             color="primary"
             variant="tonal"
             :loading="runningKey === cuttingPreScheduleAction.key"
@@ -367,7 +365,7 @@ onBeforeUnmount(() => {
         <div class="module-actions">
           <v-btn
             v-for="action in cuttingOverviewActions"
-            :key="action.key"
+            :key="action.key" :data-tour="`workflow-${action.key}`"
             color="primary"
             variant="tonal"
             :loading="runningKey === action.key"

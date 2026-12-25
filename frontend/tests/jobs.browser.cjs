@@ -42,7 +42,7 @@ const assert = require('node:assert/strict');
     await scheduled.getByRole('button', { name: '删除', exact: true }).click();
     await page.getByText('暂无定时任务。', { exact: true }).waitFor();
     await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await page.getByText('任务中心', { exact: true }).last().isVisible(), true);
+    await page.getByRole('heading', { name: '任务中心', exact: true }).waitFor({ state: 'visible' });
     assert.deepEqual(errors, []);
     console.log('Real export job, subprocess worker, result download and schedule controls passed.');
   } finally {

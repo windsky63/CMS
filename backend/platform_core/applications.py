@@ -4,7 +4,7 @@ from datetime import date
 from hashlib import sha256
 
 from django.db import IntegrityError, transaction, connection
-from django.db.models import Q
+from django.db.models import Q, Max
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.utils.module_loading import import_string
 from pipecloud.models import Project
@@ -22,12 +22,13 @@ def ensure_applications(plugin_ids=None):
         if not plugin.default_application:
             continue
         from .models import ApplicationDeletion
-        if ApplicationDeletion.objects.filter(default_plugins__contains=[plugin.id]).exists():
+        if not plugin.singleton_application and ApplicationDeletion.objects.filter(default_plugins__contains=[plugin.id]).exists():
             continue
         if not PluginApplication.objects.filter(plugin_id=plugin.id).exists():
             try:
                 with transaction.atomic():
-                    project = Project.objects.create(project_name=plugin.default_application['name'])
+                    position = (Project.objects.aggregate(value=Max('sort_order'))['value'] or 0) + 1
+                    project = Project.objects.create(project_name=plugin.default_application['name'], sort_order=position)
                     PluginApplication.objects.create(plugin_id=plugin.id, project=project)
             except IntegrityError:
                 if not PluginApplication.objects.filter(plugin_id=plugin.id).exists():
@@ -86,7 +87,7 @@ def initialize_application(plugin, application):
 
 def application_types():
     return [{'id': plugin.id, 'name': plugin.default_application['name']}
-            for plugin in installed() if plugin.default_application]
+            for plugin in installed() if plugin.default_application and not plugin.singleton_application]
 
 
 def application_plugin(project):
@@ -133,6 +134,7 @@ def describe_application(project, permissions):
     result['enabled_plugins'] = [item['id'] for item in features if item['enabled']]
     result['plugin_entries'] = {item['id']: item['entry_path'] for item in features if item['entry_path']}
     plugin = application_plugin(project)
+    result['can_delete'] = not bool(plugin and plugin.singleton_application)
     if plugin:
         result['plugin_id'] = plugin.id
         if {'project.view', *plugin.application_permissions} <= permissions:
@@ -154,6 +156,34 @@ def application_catalog(actor):
         if not allows(actor, row, 'project.delete', whole=True): codes.discard('project.delete')
         result.append(describe_application(row, codes))
     return result
+
+
+@transaction.atomic
+def reorder_applications(actor, order, previous_order):
+    from .preset_roles import global_allows
+    if not actor.is_authenticated or not actor.is_active or not global_allows(actor, 'applications.manage'):
+        raise PermissionDenied('需要管理员权限调整应用顺序')
+    if any(not isinstance(value, list) or any(type(item) is not int or item <= 0 for item in value)
+           or len(value) != len(set(value)) for value in (order, previous_order)):
+        raise ValidationError('应用排序列表无效或包含重复编号')
+    # Lock in primary-key order so concurrent reorder requests serialize safely.
+    locked = list(Project.objects.select_for_update().order_by('pk'))
+    visible = list(visible_applications(Project.objects.all()).values_list('pk', flat=True))
+    if previous_order != visible:
+        raise ValidationError('应用列表或顺序已变化，请刷新后重新调整', code='conflict')
+    if set(order) != set(visible):
+        raise ValidationError('排序必须包含当前完整应用列表')
+    visible_ids = set(visible)
+    replacements = iter(order)
+    current = sorted(locked, key=lambda item: (item.sort_order, item.pk))
+    complete = [next(replacements) if item.pk in visible_ids else item.pk for item in current]
+    positions = {identity: position for position, identity in enumerate(complete, 1)}
+    for item in locked:
+        item.sort_order = positions[item.pk]
+    Project.objects.bulk_update(locked, ['sort_order'])
+    from .events import publish
+    publish('application.order_changed', actor_id=actor.pk, previous_order=previous_order, order=order)
+    return application_catalog(actor)
 
 
 def _name(value):
@@ -187,15 +217,19 @@ def _icon_background(value):
 
 
 def create_application(actor, name, plugin_id=None, *, start_date=None, icon='document', icon_background=''):
-    if not actor.is_active or not actor.is_superuser:
+    from .preset_roles import global_allows
+    if not actor.is_authenticated or not actor.is_active or not global_allows(actor, 'applications.manage'):
         raise PermissionDenied('需要管理员权限')
     plugin = None
     if plugin_id is not None:
         plugin = next((item for item in installed() if item.id == plugin_id and (item.default_application or item.application_extension)), None)
+        if plugin and plugin.singleton_application:
+            raise ValidationError('此插件使用自带的默认应用，不支持创建其他应用')
         if not plugin:
             raise ValidationError('应用插件不存在或未启用')
     with transaction.atomic():
-        project = Project.objects.create(project_name=_name(name), start_date=_start_date(start_date), icon=_icon(icon), icon_background=_icon_background(icon_background))
+        position = (Project.objects.aggregate(value=Max('sort_order'))['value'] or 0) + 1
+        project = Project.objects.create(project_name=_name(name), start_date=_start_date(start_date), icon=_icon(icon), icon_background=_icon_background(icon_background), sort_order=position)
         if plugin and not plugin.application_extension:
             instance = ApplicationInstance.objects.create(project=project, plugin_id=plugin.id)
     # MySQL DDL must run after the project transaction commits. Failed provisioning
@@ -233,10 +267,11 @@ def update_application(actor, project_id, changes):
 
 
 def visible_applications(queryset):
+    singleton_ids = [p.id for p in discover().values() if p.singleton_application]
     active = [p.id for p in validation_registry() if p.default_application]
     # An extension being disabled must never hide its host application's manual forms.
     active += [p.id for p in discover().values() if p.application_extension]
     return queryset.filter(
         Q(plugin_application__isnull=True) | Q(plugin_application__plugin_id__in=active),
         Q(application_instance__isnull=True) | Q(application_instance__plugin_id__in=active),
-    ).exclude(plugin_application__isnull=False, application_instance__isnull=False)
+    ).exclude(plugin_application__isnull=False, application_instance__isnull=False).exclude(application_instance__plugin_id__in=singleton_ids)

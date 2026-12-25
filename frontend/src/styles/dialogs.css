@@ -1,0 +1,109 @@
+/* Dialog chrome belongs to the platform, including content teleported by plugins. */
+.v-dialog {
+  --cms-dialog-radius: 8px;
+  --cms-dialog-padding: 24px;
+}
+.v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel) > .v-overlay__content {
+  max-height: calc(100dvh - 48px);
+}
+.v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel) > .v-overlay__content > .v-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: inherit;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--cms-dialog-radius) !important;
+  background: var(--panel);
+  color: var(--text);
+  overflow: hidden;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, .18);
+}
+.v-dialog > .v-overlay__content > .v-card > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.v-dialog:not(.assistant-drawer) > .v-overlay__content > .v-card > :is(.v-card-title, .v-card-item, .management-dialog-head, .application-editor-heading, .builder-dialog-head, .form-choice-heading, .initial-import-heading),
+.v-dialog:not(.assistant-drawer) > .v-overlay__content > .v-card > form > :is(.v-card-title, .v-card-item) {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 18px var(--cms-dialog-padding);
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--strong);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.v-dialog > .v-overlay__content > .v-card > .v-card-item .v-card-title,
+.v-dialog > .v-overlay__content > .v-card > .application-editor-heading h1,
+.v-dialog > .v-overlay__content > .v-card > :is(.builder-dialog-head, .form-choice-heading, .initial-import-heading) h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.v-dialog > .v-overlay__content > .v-card > .application-editor-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.v-dialog:not(.assistant-drawer) > .v-overlay__content > .v-card > .v-card-text,
+.v-dialog > .v-overlay__content > .v-card > form > .v-card-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 20px var(--cms-dialog-padding);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.v-dialog:not(.assistant-drawer) > .v-overlay__content > .v-card > .v-card-actions,
+.v-dialog > .v-overlay__content > .v-card > form > .v-card-actions {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 64px;
+  margin: 0;
+  padding: 12px var(--cms-dialog-padding);
+  border-top: 1px solid var(--line);
+  background: var(--panel-soft);
+}
+.v-dialog > .v-overlay__content > .v-card .v-card-actions > .v-btn ~ .v-btn {
+  margin-inline-start: 0;
+}
+.v-dialog:not(.assistant-drawer) > .v-overlay__content > .v-card .v-card-actions > .v-btn {
+  min-height: 34px;
+  letter-spacing: 0;
+  font-size: 13px;
+}
+@media (max-width: 600px) {
+  .v-dialog { --cms-dialog-padding: 16px; }
+  .v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel) > .v-overlay__content {
+    margin: 12px;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+}
+
+/* Keep label, icon and progress layers above tint/ripple layers. */
+.v-btn.v-btn { transition-property: box-shadow, transform, opacity; isolation: isolate; letter-spacing: 0; text-transform: none; font-weight: 600; }
+.v-btn > :is(.v-btn__content, .v-btn__prepend, .v-btn__append, .v-btn__loader) { position: relative; z-index: 1; }
+.v-btn > .v-btn__loader { position: absolute; }
+.v-btn > :is(.v-btn__overlay, .v-btn__underlay) { z-index: 0; pointer-events: none; }
+.v-btn:is(.v-btn--variant-elevated, .v-btn--variant-flat) { box-shadow: none; }
+.v-btn:is(.v-btn--variant-elevated, .v-btn--variant-flat):not([class*="bg-"]):not([style*="background"]) {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+}
+.v-btn:is(.v-btn--variant-text, .v-btn--variant-outlined, .v-btn--variant-tonal) { box-shadow: none; }
+.v-btn.v-btn--variant-tonal { --v-activated-opacity: .04; }
+.v-btn.v-btn--variant-text { border-color: transparent; }

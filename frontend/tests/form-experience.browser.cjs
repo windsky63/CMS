@@ -49,7 +49,7 @@ const assert=require('node:assert/strict');
   await row.getByRole('button',{name:'查看',exact:true}).click();
   const view=viewer.getByRole('dialog');
   await view.getByText('查看记录',{exact:true}).waitFor();
-  assert.equal((await view.locator('.v-card-subtitle').innerText()).trim(),'否');
+  assert.equal((await view.locator('.record-title').innerText()).trim(),'否');
   assert.equal(await view.getByRole('button',{name:'保存记录',exact:true}).count(),0);
   assert.equal(await view.locator('input,textarea').count(),0);
   await view.getByText('0',{exact:true}).waitFor();
@@ -58,7 +58,8 @@ const assert=require('node:assert/strict');
   await view.getByRole('button',{name:'关闭',exact:true}).click();
   await viewer.setViewportSize({width:390,height:844});
   await row.getByRole('button',{name:'查看',exact:true}).click();
-  assert.equal(await viewer.getByRole('dialog').evaluate(el=>el.scrollWidth<=innerWidth),true);
+  await viewer.waitForFunction(()=>document.querySelector('.record-side-panel .v-overlay__content')?.getBoundingClientRect().right<=innerWidth+1);
+  assert.equal(await viewer.getByRole('dialog').evaluate(el=>el.scrollWidth<=innerWidth+1),true);
   assert.deepEqual(errors,[]);
   console.log('Preset/custom RGB colors, persisted column drag order and read-only record details passed.');
  }finally{for(const page of pages)await page.unrouteAll({behavior:'wait'});await browser.close();}

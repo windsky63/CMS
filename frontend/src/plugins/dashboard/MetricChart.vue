@@ -1,9 +1,12 @@
 <script setup>
 import {ref,watch,onMounted,onBeforeUnmount} from 'vue'
 import * as echarts from 'echarts'
+import {chartOptions} from './chartOptions'
 const props=defineProps({kind:String,rows:Array,dimensions:Array,metrics:Array})
+const emit=defineEmits(['drill'])
 const element=ref(null);let chart,observer
-function draw(){if(!chart)return;const labels=(props.rows||[]).map(row=>props.dimensions.length?props.dimensions.map(key=>row[key]??'空值').join(' / '):'全部');const data=(props.rows||[]).map(row=>Number(row[props.metrics[0]?.name]||0));chart.setOption({color:['#699df4','#58c6b0','#f5bf68','#a293e2','#ec8f9d'],tooltip:{trigger:props.kind==='pie'?'item':'axis'},...(props.kind==='pie'?{}:{grid:{left:45,right:20,top:20,bottom:40},xAxis:{type:'category',data:labels},yAxis:{type:'value'}}),series:[props.kind==='pie'?{type:'pie',radius:['35%','68%'],data:data.map((value,index)=>({name:labels[index],value}))}:{type:props.kind==='line'?'line':'bar',smooth:true,barMaxWidth:40,data}]},true)}
-onMounted(()=>{chart=echarts.init(element.value);observer=new ResizeObserver(()=>chart.resize());observer.observe(element.value);draw()});watch(()=>[props.kind,props.rows,props.dimensions,props.metrics],draw,{deep:true});onBeforeUnmount(()=>{observer?.disconnect();chart?.dispose()})
+function draw(){chart?.setOption(chartOptions(props.kind,props.rows,props.dimensions,props.metrics),true)}
+onMounted(()=>{chart=echarts.init(element.value);observer=new ResizeObserver(()=>chart?.resize());observer.observe(element.value);chart.on('click',event=>{const row=props.rows?.[event.dataIndex];if(row)emit('drill',row)});draw()});watch(()=>[props.kind,props.rows,props.dimensions,props.metrics],draw,{deep:true});onBeforeUnmount(()=>{observer?.disconnect();chart?.dispose();chart=null})
 </script>
-<template><div ref="element" style="height:260px;width:100%" role="img" aria-label="业务指标图表"/></template>
+<template><div ref="element" class="metric-chart" role="img" :aria-label="$label(&quot;业务指标图表&quot;)"/></template>
+<style scoped>.metric-chart{min-height:260px;flex:1;width:100%}</style>

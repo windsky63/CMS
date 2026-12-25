@@ -29,11 +29,38 @@ def process_inventory():
         capture_output=True, encoding='utf-8', errors='replace', check=True,
         creationflags=subprocess.CREATE_NO_WINDOW)
     values = json.loads(result.stdout or '[]')
-    return values if isinstance(values, list) else [values]
+    items = values if isinstance(values, list) else [values]
+    for item in items:
+        if relative_frontend_command(item.get('CommandLine')):
+            item['NativeModules'] = native_modules(item['ProcessId'])
+    return items
 
 
 def normalized(value):
     return str(value or '').replace('\\', '/').casefold()
+
+
+def relative_frontend_command(command):
+    return bool(re.search(r'(?<![\w/:.\-])(?:\./)?node_modules/(?:\.bin/\.\./)?vite/bin/vite\.js(?:["\s]|$)',
+                          normalized(command)))
+
+
+def native_modules(process_id):
+    """A relative Node command alone cannot establish which project owns it."""
+    if type(process_id) is not int or process_id <= 0:
+        return []
+    command = ("[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); "
+               f"@(Get-Process -Id {process_id} -ErrorAction Stop | ForEach-Object {{$_.Modules}} | "
+               "Where-Object {$_.FileName -like '*.node'} | Select-Object -ExpandProperty FileName) | "
+               "ConvertTo-Json -Compress")
+    try:
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
+            capture_output=True, encoding='utf-8', errors='replace', check=True,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        paths = json.loads(result.stdout or '[]')
+        return paths if isinstance(paths, list) else [paths]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return []  # Unreadable processes are never assumed to belong to this project.
 
 
 def services():
@@ -46,12 +73,54 @@ def services():
     ]
 
 
+def is_project_frontend(item):
+    command = normalized(item.get('CommandLine'))
+    prefix = re.escape(normalized(ROOT / 'frontend/node_modules'))
+    if re.search(prefix + r'/(?:[^"\r\n]*/)?vite/bin/vite\.js(?:["\s]|$)', command):
+        return True
+    if not relative_frontend_command(command):
+        return False
+    module_prefix = normalized(ROOT / 'frontend/node_modules') + '/'
+    return any(isinstance(path, str) and normalized(path).startswith(module_prefix)
+               for path in item.get('NativeModules', []))
+
+
+def wait_frontend_exit(process_id):
+    if type(process_id) is not int or process_id <= 0:
+        raise RuntimeError('Invalid frontend process ID.')
+    # taskkill may return before Windows has finished unloading native modules.
+    command = (f'$frontendProcess = Get-Process -Id {process_id} -ErrorAction SilentlyContinue; '
+               'if ($frontendProcess -and -not $frontendProcess.WaitForExit(15000)) '
+               '{ throw "Frontend did not exit; native dependencies may still be in use." }; exit 0')
+    subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
+        creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+
+
+def stop_frontend_for_install():
+    # Windows keeps loaded native Node modules locked until Vite exits.
+    targets = [item for item in process_inventory() if is_project_frontend(item)]
+    for previous in targets:
+        current = next((item for item in process_inventory()
+                        if item['ProcessId'] == previous['ProcessId']), None)
+        if current is None:
+            continue
+        if not is_project_frontend(current) or current['CommandLine'] != previous['CommandLine']:
+            raise RuntimeError('Frontend process changed during dependency setup. Retry startup.')
+        print(f'[SETUP] Stopping project Vite PID {current["ProcessId"]} to release native dependencies; '
+              'normal startup will restart it.', flush=True)
+        subprocess.run(['taskkill.exe', '/PID', str(current['ProcessId']), '/T', '/F'], check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        wait_frontend_exit(current['ProcessId'])
+
+
 def existing(name, inventory):
     matches = []
     for item in inventory:
         command = normalized(item['CommandLine'])
         if name == 'frontend':
-            belongs = normalized(ROOT / 'frontend/node_modules') in command and '/vite/' in command and 'vite.js' in command
+            belongs = is_project_frontend(item)
             if belongs:
                 port = re.search(r'--port(?:=|\s+)(\d+)', command)
                 if port and port[1] != '5174':

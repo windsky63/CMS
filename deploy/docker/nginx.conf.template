@@ -1,0 +1,39 @@
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    client_max_body_size 0;
+    resolver 127.0.0.11 valid=30s ipv6=off;
+    set $application http://web:8000;
+
+    location ~ ^/(api/|admin/|health/$) {
+        proxy_pass $application;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto ${CMS_PUBLIC_SCHEME};
+        proxy_read_timeout 1200s;
+    }
+    location /static/ {
+        alias /srv/static/;
+    }
+    location ~ ^/(private_media|media)/ {
+        return 404;
+    }
+    location /assets/ {
+        try_files $uri =404;
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+    }
+    location = /index.html {
+        add_header Cache-Control "no-cache";
+    }
+    location = /plugin-contracts.json {
+        add_header Cache-Control "no-cache";
+    }
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

@@ -76,16 +76,18 @@ def capabilities(ctx, item):
             if getattr(reference.row, 'platform_metadata', None) and reference.row.platform_metadata.deleted_at: replace = False
         except (PermissionDenied, ObjectDoesNotExist, ValidationError): replace = False
     from .models import BooleanFieldUpgrade
+    from .role_access import allows
     return {'can_replace': bool(replace), 'can_restore': bool(writable and item.deleted_at),
-        'can_delete': bool(writable and not item.deleted_at and not item.references.exists() and not BooleanFieldUpgrade.objects.filter(backup=item).exists())}
+        'can_delete': bool(writable and allows(ctx.user,ctx.project,'files.delete',item.table) and not item.deleted_at and not item.references.exists() and not BooleanFieldUpgrade.objects.filter(backup=item).exists())}
 
 
-def payload(item, ctx=None):
-    current = item.versions.order_by('-number').first()
+def payload(item, ctx=None, policy=None):
+    current = None if hasattr(item,'_current_number') else item.versions.order_by('-number').first()
     return {'id': item.pk, 'name': item.name, 'revision': item.revision, 'table_id': item.table_id,
-            'size': current.size if current else 0, 'version': current.number if current else 0,
+            'folder_id': item.folder_id, 'location_revision': item.location_revision,
+            'size': (item._current_size or 0) if hasattr(item,'_current_size') else current.size if current else 0, 'version': (item._current_number or 0) if hasattr(item,'_current_number') else current.number if current else 0,
             'created_at': item.created_at, 'deleted_at': item.deleted_at,
-            'references': item.references.count(), **({'capabilities': capabilities(ctx, item)} if ctx else {})}
+            'references': (item._reference_count or 0) if hasattr(item,'_reference_count') else item.references.count(), **({'capabilities': policy(item) if policy else capabilities(ctx, item)} if ctx else {})}
 
 
 def audit(ctx, item, action, **detail):
@@ -95,7 +97,7 @@ def audit(ctx, item, action, **detail):
     publish('file.' + action, file_id=item.pk, project_id=item.project_id, actor_id=ctx.user.pk, **detail)
 
 
-def listing(ctx, page=1, table_id=None, deleted=False):
+def listing(ctx, page=1, table_id=None, deleted=False, *, folder_id=None, search='', extension='', order='recent'):
     if table_id:
         table = resolve(ctx.project, table_id)
         authorize(ctx.project, ctx.user, table)
@@ -104,27 +106,73 @@ def listing(ctx, page=1, table_id=None, deleted=False):
         require_permission(ctx.user, ctx.project, 'project.view')
         # Table files may be visible through stricter form permissions.
         items = StoredFile.objects.filter(project=ctx.project, table__isnull=True)
-    items = items.filter(deleted_at__isnull=not deleted).order_by('-id')
-    total = items.count(); page = max(1, int(page))
-    return {'files': [payload(item, ctx) for item in items[(page-1)*50:page*50]], 'total': total, 'page': page,
-            'max_size': settings.ERP_MAX_FILE_SIZE, 'extensions': sorted(settings.ERP_FILE_EXTENSIONS)}
+    items = items.filter(deleted_at__isnull=not deleted)
+    folders, ancestors, folder_total = None, [], 0
+    if folder_id is not None and not deleted:
+        from . import file_folders
+        from .models import FileFolder
+        owner, scoped_table = file_folders.scope(ctx, table_id)
+        folder = file_folders.get_in_scope(owner, scoped_table, folder_id)
+        folders = FileFolder.objects.filter(project_id=owner, table_id=scoped_table, parent=folder)
+        ancestors = file_folders.breadcrumbs(folder)
+        # Application attachments referenced by this form are visible at the form root.
+        items = items.filter(Q(folder=folder) | (Q(table__isnull=True) if scoped_table and folder is None else Q(pk__in=[])))
+        if search: folders = folders.filter(name__icontains=str(search)[:120])
+        if extension: folders = folders.none()
+        folders = folders.order_by('name', 'id')
+        folder_total = folders.count()
+    if search: items = items.filter(name__icontains=str(search)[:120])
+    if extension:
+        extension = str(extension).lower()
+        if extension not in settings.ERP_FILE_EXTENSIONS: raise ValidationError('文件类型无效')
+        items = items.filter(name__iendswith=extension)
+    items = items.order_by(*({'name': ['name', 'id'], 'oldest': ['id'], 'recent': ['-id']}.get(order, ['-id'])))
+    total = items.count() + folder_total; page = max(1, int(page))
+    start, end = (page-1)*50, page*50
+    from .file_listing import metadata,page_policy
+    page_items=list(metadata(items).select_related('table')[max(0,start-folder_total):max(0,end-folder_total)])
+    policy=page_policy(ctx,page_items)
+    return {'files': [payload(item, ctx, policy) for item in page_items], 'total': total, 'page': page,
+            'folders': [file_folders.payload(folder) for folder in folders[start:end]] if folders is not None else [], 'breadcrumbs': ancestors,
+            'max_size': None, 'extensions': sorted(settings.ERP_FILE_EXTENSIONS)}
 
 
-def validate_upload(content):
+def readable_listing(ctx, *, extensions=(), search='', page=1):
+    """Owned application files, including readable form attachments, without grants."""
+    require_permission(ctx.user, ctx.project, 'project.view')
+    from .form_access import accessible
+    tables = accessible(ctx.project, ctx.user).filter(project=ctx.project)
+    rows = StoredFile.objects.filter(project=ctx.project, deleted_at__isnull=True).filter(
+        Q(table__isnull=True) | Q(table__in=tables),
+    ).select_related('table').order_by('-id')
+    if extensions:
+        formats = Q(pk__in=[])
+        for extension in extensions:
+            formats |= Q(name__iendswith='.' + extension.lstrip('.'))
+        rows = rows.filter(formats)
+    if search:
+        rows = rows.filter(name__icontains=str(search)[:120])
+    page = max(1, int(page))
+    from .file_listing import metadata
+    return {'files': [{**payload(item), 'table_name': item.table.name if item.table_id else None}
+                      for item in metadata(rows)[(page - 1) * 50:page * 50]], 'total': rows.count(), 'page': page}
+
+
+def validate_upload(content, *, enforce_size_limit=True):
     if content is None:
         raise ValidationError('请选择文件')
-    if content.size > settings.ERP_MAX_FILE_SIZE:
+    if enforce_size_limit and content.size > settings.ERP_MAX_FILE_SIZE:
         raise ValidationError('文件超过大小限制')
     return filename(content.name)
 
 
-def inspect_upload(content, *, destination=None):
+def inspect_upload(content, *, destination=None, enforce_size_limit=True):
     """Check actual bytes before parsing or storing an upload. Never trust a supplied digest."""
-    name = validate_upload(content)
+    name = validate_upload(content, enforce_size_limit=enforce_size_limit)
     size, digest = 0, hashlib.sha256()
     for chunk in content.chunks():
         size += len(chunk)
-        if size > settings.ERP_MAX_FILE_SIZE:
+        if enforce_size_limit and size > settings.ERP_MAX_FILE_SIZE:
             raise ValidationError('文件超过大小限制')
         digest.update(chunk)
         if destination is not None:
@@ -136,8 +184,8 @@ def inspect_upload(content, *, destination=None):
     return name, size, digest.hexdigest()
 
 
-def upload(ctx, content, file_id=None, revision=None, table_id=None):
-    return _upload(ctx, content, file_id, revision, table_id)
+def upload(ctx, content, file_id=None, revision=None, table_id=None, *, enforce_size_limit=True, folder_id=None):
+    return _upload(ctx, content, file_id, revision, table_id, enforce_size_limit=enforce_size_limit, folder_id=folder_id)
 
 
 def generate(ctx, content, table_id):
@@ -146,12 +194,28 @@ def generate(ctx, content, table_id):
     return _upload(ctx, content, table_id=table_id, generated=True)
 
 
-def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=False):
+def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=False, *, enforce_size_limit=True, folder_id=None):
     key = None
     try:
         with SpooledTemporaryFile(max_size=1024*1024) as spool:
-            name, size, digest = inspect_upload(content, destination=spool)
+            name, size, digest = inspect_upload(content, destination=spool, enforce_size_limit=enforce_size_limit)
             spool.seek(0)
+            # Copy bytes before taking the application lock. Recheck authorization,
+            # revisions and directory existence inside the short metadata transaction.
+            if file_id:
+                destination = get(ctx, file_id, write=True)
+                if destination.revision != revision: raise ValidationError('文件版本已变化，请刷新')
+                owner = destination.project_id
+            else:
+                destination = resolve(ctx.project, table_id, write=not generated) if table_id else None
+                if destination:
+                    if generated: authorize(ctx.project, ctx.user, destination, 'read')
+                    else:
+                        try: authorize(ctx.project, ctx.user, destination, 'create')
+                        except PermissionDenied: authorize(ctx.project, ctx.user, destination, 'update')
+                else: require_permission(ctx.user, ctx.project, 'project.edit')
+                owner = destination.project_id if destination else ctx.project.pk
+            key = storage().save(f'files/{owner}/{uuid.uuid4().hex}', File(spool))
             with transaction.atomic():
                 if file_id:
                     item = get(ctx, file_id, write=True)
@@ -184,9 +248,10 @@ def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=
                     owner = table.project_id if table else ctx.project.pk
                     Project.objects.select_for_update().get(pk=owner)
                     if table: resolve(ctx.project, table.pk, write=not generated)
-                    item = StoredFile.objects.create(project_id=owner, table=table, name=name, created_by=ctx.user)
+                    from .file_folders import get_in_scope
+                    folder = get_in_scope(owner, table.pk if table else None, folder_id)
+                    item = StoredFile.objects.create(project_id=owner, table=table, folder=folder, name=name, created_by=ctx.user)
                     number = 1
-                key = storage().save(f'files/{item.project_id}/{uuid.uuid4().hex}', File(spool))
                 FileVersion.objects.create(file=item, number=number, storage_key=key, size=size,
                     sha256=digest, content_type=mimetypes.guess_type(name)[0] or 'application/octet-stream',
                     name=name, created_by=ctx.user)
@@ -199,6 +264,10 @@ def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=
 
 @transaction.atomic
 def change_deleted(ctx, file_id, revision, deleted=True):
+    if deleted:
+        from .role_access import require
+        item = get(ctx, file_id, write=True, include_deleted=True)
+        require(ctx.user, ctx.project, 'files.delete', item.table)
     item = get(ctx, file_id, write=True, include_deleted=True)
     Project.objects.select_for_update().get(pk=item.project_id)
     item = get(ctx, file_id, write=True, include_deleted=True)
@@ -267,14 +336,18 @@ def sync_record(project,table,row,previous):
 
 def cleanup(days=30, orphan_hours=24):
     """Delete expired, unreferenced trash and crash leftovers; never live versions."""
-    if days < 1 or orphan_hours < 1: raise ValidationError('清理保留时间至少为 1')
+    if type(days) is not int or not 1 <= days <= 3650 or orphan_hours < 1: raise ValidationError('清理保留天数须为 1 至 3650')
     count = 0
     ids = StoredFile.objects.filter(deleted_at__lt=timezone.now()-timedelta(days=days)).values_list('id', flat=True)
     for pk in list(ids):
         with transaction.atomic():
             item = StoredFile.objects.select_for_update().filter(pk=pk).first()
-            if not item or item.references.exists() or not item.deleted_at: continue
+            if not item or item.references.exists() or not item.deleted_at or item.deleted_at >= timezone.now()-timedelta(days=days): continue
+            from .models import BooleanFieldUpgrade
+            if BooleanFieldUpgrade.objects.filter(backup=item).exists(): continue
             keys = list(item.versions.values_list('storage_key', flat=True))
+            FileAudit.objects.create(file_id_value=item.pk, project_id_value=item.project_id,
+                                     actor=None, action='purge', detail={'retention_days': days, 'name': item.name})
             item.delete()
             for key in keys: transaction.on_commit(lambda key=key: storage().delete(key))
             count += 1

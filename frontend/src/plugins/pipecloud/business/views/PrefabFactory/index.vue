@@ -1624,7 +1624,7 @@ onBeforeUnmount(() => {
               />
             </span>
             <v-icon :icon="node.meshCount ? 'mdi-cube-outline' : 'mdi-folder-outline'" size="16" />
-            <span class="factory-tree-name" :title="node.name">{{ node.name }}</span>
+            <span class="factory-tree-name" v-tooltip:bottom="node.name">{{ node.name }}</span>
             <small v-if="node.meshCount">{{ node.meshCount }}</small>
           </button>
         </div>
@@ -1718,7 +1718,7 @@ onBeforeUnmount(() => {
       </template>
       <template v-else>
         <div class="factory-info-summary">
-          <strong :title="selectedNodeInfo.name">{{ selectedNodeInfo.name }}</strong>
+          <strong v-tooltip:bottom="selectedNodeInfo.name">{{ selectedNodeInfo.name }}</strong>
           <span>{{ t('meshCount') }} {{ selectedNodeInfo.meshCount }}</span>
         </div>
         <div class="factory-info-grid">

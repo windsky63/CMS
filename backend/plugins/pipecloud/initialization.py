@@ -10,9 +10,47 @@ from pipecloud.models import Project
 from pipecloud.services.rbac import require_permission
 from platform_core import files
 from .models import Workspace, InitializationArtifact
-from .services import Repository, role_spec
+from .services import Repository, role_spec, templates
 
 LIMIT = 50000
+INTERNAL_FIELDS = {'record_key', 'source_file', 'common_data', 'sheet_name', 'row_index', 'weld'}
+
+
+def import_specs():
+    roles = ['InitializationWeldRow', 'WeldCommonData']
+    roles.extend(role for role, spec in templates().items()
+                 if spec['relations'].get('weld') == 'InitializationWeldRow'
+                 and role != 'InitializationWeldExtraData')
+    return {role: role_spec(role) for role in roles}
+
+
+def business_fields(spec):
+    return [field for field in spec['fields'] if field['key'] not in INTERNAL_FIELDS]
+
+
+def table_previews(rows):
+    result = []
+    for role, spec in import_specs().items():
+        fields = business_fields(spec)
+        records = []
+        total = 0
+        for row in rows:
+            values = row if role == 'InitializationWeldRow' else row['_tables'].get(role, {})
+            if role not in {'InitializationWeldRow', 'WeldCommonData'} and not values:
+                continue
+            total += 1
+            if len(records) < 100:
+                records.append({'库序号': row['library_seq'], **{f['label']: values.get(f['key'], '') for f in fields}})
+        if total:
+            result.append({'role': role, 'name': spec['name'], 'columns': list(dict.fromkeys(['库序号', *[f['label'] for f in fields]])),
+                           'rows': records, 'total': total})
+    extra_rows = [row for row in rows if row['_extra']]
+    if extra_rows:
+        columns = list(dict.fromkeys(label for row in extra_rows for label in row['_extra']))
+        result.append({'role': 'InitializationWeldExtraData', 'name': role_spec('InitializationWeldExtraData')['name'],
+                       'columns': ['库序号', *columns], 'rows': [{'库序号': row['library_seq'], **row['_extra']} for row in extra_rows[:100]],
+                       'total': len(extra_rows)})
+    return result
 
 
 def assert_importable(ctx):
@@ -27,11 +65,19 @@ def assert_importable(ctx):
 
 def read_workbook(content):
     from .algorithms.initialization.init_config import COLUMN_ALIASES
-    fields = [f for f in role_spec('InitializationWeldRow')['fields'] if f['key'] not in {'record_key', 'source_file', 'common_data', 'sheet_name', 'row_index'}]
-    labels = {f['label']: f['key'] for f in fields}
-    aliases = {alias: labels[canonical] for canonical, values in COLUMN_ALIASES.items() if canonical in labels for alias in values}
+    labels = {}
+    for role, spec in import_specs().items():
+        for field in business_fields(spec):
+            labels.setdefault(field['label'], []).append((role, field['key']))
+    aliases = {}
+    for canonical, variants in COLUMN_ALIASES.items():
+        label = next((name for name in [canonical, *variants] if name in labels), None)
+        if label:
+            aliases.update({name: labels[label] for name in [canonical, *variants]})
     aliases.update(labels)
-    aliases.update({'焊口区域': 'weld_area', '材质代码': 'material_type', '材料类型': 'material_type', '连接类型': 'joint_type'})
+    aliases.update({alias: labels[canonical] for alias, canonical in {
+        '焊口区域': '焊接区域', '材质代码': '材质代号', '材料类型': '材质代号', '连接类型': '接头类型',
+    }.items()})
     workbook = open_workbook(content, max_bytes=256 * 1024 * 1024, data_only=True)
     sheets = {}; seen = set(); count = 0
     try:
@@ -47,9 +93,9 @@ def read_workbook(content):
             if len(named) != len(set(named)):
                 raise ValidationError(f'工作表 {sheet.title} 存在重复列名')
             keys = [aliases.get(item) for item in header]
-            mapped = [key for key in keys if key]
-            if 'library_seq' not in mapped:
-                raise ValidationError(f'工作表 {sheet.title} 缺少库序号字段')
+            mapped = [target for targets in keys if targets for target in targets]
+            if not mapped:
+                raise ValidationError(f'工作表 {sheet.title} 没有可识别的焊口字段')
             if len(mapped) != len(set(mapped)):
                 raise ValidationError(f'工作表 {sheet.title} 存在重复业务字段')
             rows = []
@@ -59,12 +105,21 @@ def read_workbook(content):
                 count += 1
                 if count > LIMIT:
                     raise ValidationError(f'初始化文件超过 {LIMIT} 行')
-                row = {key: value.isoformat() if isinstance(value, (date, datetime)) else str(value).strip() if value is not None else ''
-                       for key, value in zip(keys, values) if key}
+                tables = {}
+                row = {}
+                for targets, value in zip(keys, values):
+                    value = value.isoformat() if isinstance(value, (date, datetime)) else str(value).strip() if value is not None else ''
+                    for role, key in targets or []:
+                        if role == 'InitializationWeldRow':
+                            row[key] = value
+                        elif value:
+                            tables.setdefault(role, {})[key] = value
+                row['_tables'] = tables
                 sequence = row.get('library_seq')
-                if not sequence or sequence in seen:
-                    raise ValidationError(f'工作表 {sheet.title} 第 {index} 行库序号为空或重复')
-                seen.add(sequence)
+                if sequence:
+                    if sequence in seen:
+                        raise ValidationError(f'工作表 {sheet.title} 第 {index} 行库序号重复')
+                    seen.add(sequence)
                 row['_extra'] = {label: value.isoformat() if isinstance(value, (date, datetime)) else str(value) if value is not None else ''
                                  for label, key, value in zip(header, keys, values) if label and not key}
                 rows.append(dict(row, sheet_name=sheet.title, row_index=index - 2))
@@ -73,6 +128,23 @@ def read_workbook(content):
         workbook.close()
     if not count:
         raise ValidationError('初始化文件没有可导入的焊口记录')
+    # Reserve all supplied identifiers first, including those in later sheets.
+    # Stable traversal makes upload preview and confirmation produce the same IDs.
+    counter = 0
+    for rows in sheets.values():
+        for row in rows:
+            if row.get('library_seq'):
+                continue
+            while True:
+                counter += 1
+                sequence = f'INIT-{counter:06d}'
+                if sequence not in seen:
+                    break
+            row['library_seq'] = sequence
+            seen.add(sequence)
+    for rows in sheets.values():
+        for row in rows:
+            row['_tables'].setdefault('WeldCommonData', {})['library_seq'] = row['library_seq']
     return sheets
 
 
@@ -100,6 +172,7 @@ def preview(ctx, item, sheet=None):
             'source': 'upload', 'fileType': 'xlsx', 'confirmed': bool(item.confirmed_at),
             'totalRows': sum(len(rows) for rows in sheets.values()),
             'preview': {'sheet': selected, 'sheets': list(sheets), 'columns': columns + extras, 'rows': rows,
+                        'tables': table_previews(sheets[selected]), 'total': len(sheets[selected]),
                         'fixedColumns': columns, 'fixedRows': rows, 'extraColumns': extras, 'extraRows': rows},
             'normalization': {'canImport': True}}
 
@@ -136,6 +209,7 @@ def confirm(ctx, body):
         source = Repository(ctx.project, ctx.user, 'DataSourceFile')
         welds = Repository(ctx.project, ctx.user, 'InitializationWeldRow')
         extra = Repository(ctx.project, ctx.user, 'InitializationWeldExtraData')
+        related = {}
         source_key = uuid4().hex
         source_row = source.save({'record_key': source_key, 'source_type': 'initialization', 'source_key': 'welds',
                      'display_name': item.file.name, 'relative_path': f'erp://files/{item.file_id}',
@@ -145,8 +219,20 @@ def confirm(ctx, body):
             for row in rows:
                 values = dict(row)
                 custom = values.pop('_extra')
+                tables = values.pop('_tables')
                 key = uuid4().hex
+                common_key = uuid4().hex
+                if 'WeldCommonData' not in related:
+                    related['WeldCommonData'] = Repository(ctx.project, ctx.user, 'WeldCommonData')
+                common = related['WeldCommonData']
+                common.save(dict(tables.pop('WeldCommonData'), record_key=common_key), schema_revision=common.table.revision)
+                values['common_data'] = common_key
                 welds.save(dict(values, record_key=key, source_file=source_key), schema_revision=welds.table.revision)
+                for role, data in tables.items():
+                    if role not in related:
+                        related[role] = Repository(ctx.project, ctx.user, role)
+                    repo = related[role]
+                    repo.save(dict(data, weld=key), schema_revision=repo.table.revision)
                 if custom:
                     extra.save({'weld': key, 'library_seq': row['library_seq'], 'custom_fields': custom}, schema_revision=extra.table.revision)
         now = timezone.now()

@@ -362,11 +362,11 @@ body:has(.v-menu.v-overlay--active) .v-tooltip {
 
 .v-overlay-container .v-overlay__content > .v-card {
 
-  border: 1px solid #dbe3ee;
+  border: 1px solid var(--line);
 
   border-radius: 8px;
 
-  background: #fff;
+  background: var(--panel);
 
   box-shadow: 0 18px 42px rgba(15, 23, 42, .14);
 
@@ -394,7 +394,7 @@ body:has(.v-menu.v-overlay--active) .v-tooltip {
 
   border-radius: 6px;
 
-  color: #334155;
+  color: var(--text);
 
   font-size: 13px;
 
@@ -406,9 +406,9 @@ body:has(.v-menu.v-overlay--active) .v-tooltip {
 
 .v-overlay-container .v-list-item:hover {
 
-  background: #f4f7fb;
+  background: var(--panel-soft);
 
-  color: #1f2a3d;
+  color: var(--strong);
 
 }
 
@@ -418,9 +418,9 @@ body:has(.v-menu.v-overlay--active) .v-tooltip {
 
 .v-overlay-container .v-list-item[aria-selected="true"] {
 
-  background: #eaf1ff;
+  background: rgba(var(--v-theme-primary), .08);
 
-  color: #1d4ed8;
+  color: rgb(var(--v-theme-primary));
 
 }
 
@@ -452,101 +452,13 @@ body:has(.v-menu.v-overlay--active) .v-tooltip {
 
   padding-inline: 10px;
 
-  color: #64748b;
+  color: var(--muted);
 
   font-size: 12px;
 
   font-weight: 700;
 
   letter-spacing: 0;
-
-}
-
-
-
-.v-btn {
-
-  border-radius: 6px;
-
-  letter-spacing: 0;
-
-  text-transform: none;
-
-  font-weight: 700;
-
-}
-
-
-
-.v-btn.v-btn--variant-elevated,
-
-.v-btn.v-btn--variant-flat {
-
-  border: 1px solid transparent;
-
-  box-shadow: 0 8px 18px rgba(15, 23, 42, .08);
-
-}
-
-
-
-.v-btn.v-btn--variant-text,
-
-.v-btn.v-btn--variant-outlined {
-
-  box-shadow: none;
-
-}
-
-
-
-html[data-theme="light"] .v-btn.v-btn--variant-elevated,
-
-html[data-theme="light"] .v-btn.v-btn--variant-flat {
-
-  border-color: color-mix(in srgb, var(--line) 78%, #94a3b8);
-
-}
-
-
-
-html[data-theme="light"] .v-btn.v-btn--variant-elevated:not([class*="bg-"]),
-
-html[data-theme="light"] .v-btn.v-btn--variant-flat:not([class*="bg-"]) {
-
-  background: linear-gradient(180deg, #fff, #f8fafc);
-
-}
-
-
-
-html[data-theme="dark"] .v-btn.v-btn--variant-elevated,
-
-html[data-theme="dark"] .v-btn.v-btn--variant-flat {
-
-  border-color: color-mix(in srgb, var(--line) 72%, #64748b);
-
-}
-
-
-
-html[data-theme="dark"] .v-btn.v-btn--variant-elevated:not([class*="bg-"]),
-
-html[data-theme="dark"] .v-btn.v-btn--variant-flat:not([class*="bg-"]) {
-
-  background: linear-gradient(180deg, #1f2937, #172033);
-
-  color: #e5edf7;
-
-  box-shadow: 0 8px 18px rgba(0, 0, 0, .22);
-
-}
-
-
-
-html[data-theme="dark"] .v-btn.v-btn--variant-text {
-
-  border: 1px solid color-mix(in srgb, var(--line) 64%, #64748b);
 
 }
 
@@ -578,7 +490,7 @@ html[data-theme="dark"] .v-btn.v-btn--variant-text {
 
   border-radius: 6px 6px 0 0;
 
-  color: #64748b;
+  color: var(--muted);
 
   font-size: 13px;
 
@@ -594,9 +506,9 @@ html[data-theme="dark"] .v-btn.v-btn--variant-text {
 
 .v-tab:hover {
 
-  background: #f4f7fb;
+  background: var(--panel-soft);
 
-  color: #25324a;
+  color: var(--strong);
 
 }
 
@@ -648,9 +560,9 @@ html[data-theme="dark"] .v-overlay-container .v-overlay__content > .v-list,
 
 html[data-theme="dark"] .v-overlay-container .v-overlay__content > .v-card {
 
-  border-color: #374151;
+  border-color: var(--line);
 
-  background: #1f2937;
+  background: var(--panel);
 
   box-shadow: 0 18px 42px rgba(0, 0, 0, .34);
 
@@ -664,7 +576,7 @@ html[data-theme="gray"] .v-overlay-container .v-overlay__content > .v-card {
 
   border-color: #c4ced8;
 
-  background: #f4f6f8;
+  background: var(--panel);
 
   box-shadow: 0 18px 42px rgba(55, 65, 81, .18);
 
@@ -704,7 +616,7 @@ html[data-theme="gray"] .v-overlay-container .v-list-item[aria-selected="true"] 
 
 html[data-theme="dark"] .v-overlay-container .v-list-item {
 
-  color: #e5e7eb;
+  color: var(--text);
 
 }
 
@@ -712,9 +624,9 @@ html[data-theme="dark"] .v-overlay-container .v-list-item {
 
 html[data-theme="dark"] .v-overlay-container .v-list-item:hover {
 
-  background: #273142;
+  background: var(--panel-soft);
 
-  color: #f8fafc;
+  color: var(--strong);
 
 }
 
@@ -732,7 +644,9 @@ html[data-theme="dark"] .v-overlay-container .v-list-item[aria-selected="true"] 
 
 
 
-.v-application .section-head span {
+.v-application .section-head > span,
+.v-application .section-head .builder-count,
+.v-application .section-head .management-count {
 
   margin: 0;
 
@@ -1212,7 +1126,7 @@ html[data-theme="dark"] .v-overlay-container .v-list-item[aria-selected="true"] 
 
   border-radius: 8px;
 
-  background: #f8fafc;
+  background: var(--panel-soft);
 
   box-shadow: 0 14px 34px rgba(15, 23, 42, .08);
 
@@ -1224,9 +1138,9 @@ html[data-theme="dark"] .project-vtable-host,
 
 html[data-theme="dark"] .vtable-host {
 
-  border-color: #374151;
+  border-color: var(--line);
 
-  background: #111827;
+  background: var(--soft);
 
   box-shadow: 0 14px 34px rgba(0, 0, 0, .18);
 
@@ -1240,7 +1154,7 @@ html[data-theme="gray"] .vtable-host {
 
   border-color: #c4ced8;
 
-  background: #eef1f4;
+  background: var(--panel);
 
   box-shadow: 0 14px 34px rgba(55, 65, 81, .08);
 
@@ -1749,9 +1663,9 @@ html[data-theme="gray"] .project-form-field .required-mark {
 
 html[data-theme="dark"] .cutting-vtable-host {
 
-  border-color: #374151;
+  border-color: var(--line);
 
-  background: #111827;
+  background: var(--soft);
 
 }
 
@@ -1761,7 +1675,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   border-color: #c4ced8;
 
-  background: #eef1f4;
+  background: var(--panel);
 
 }
 
@@ -1779,7 +1693,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   padding: 10px 12px;
 
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--line);
 
   border-radius: 6px;
 
@@ -1899,7 +1813,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   overflow: hidden;
 
-  color: #475569;
+  color: var(--muted);
 
   font-size: 12px;
 
@@ -2005,7 +1919,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .plan-file-item.is-active {
   border-color: #93b4ff;
-  background: #eaf1ff;
+  background: rgba(var(--v-theme-primary), .08);
 }
 
 .plan-file-item.is-dirty {
@@ -2054,7 +1968,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   margin-bottom: 5px;
 
-  color: #25324a;
+  color: var(--strong);
 
   font-size: 13px;
 
@@ -2070,7 +1984,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   overflow: hidden;
 
-  color: #64748b;
+  color: var(--muted);
 
   font-size: 12px;
 
@@ -2138,9 +2052,9 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   padding: 0 12px;
 
-  background: #f8fafc;
+  background: var(--panel-soft);
 
-  color: #25324a;
+  color: var(--strong);
 
   font-size: 13px;
 
@@ -2176,9 +2090,9 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   border-radius: 4px;
 
-  background: #2563eb;
+  background: rgb(var(--v-theme-primary));
 
-  color: #fff;
+  color: rgb(var(--v-theme-on-primary));
 
   font-size: 12px;
 
@@ -2190,11 +2104,11 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .plan-timeline-cell.is-empty {
 
-  border: 1px solid #dbe3ee;
+  border: 1px solid var(--line);
 
-  background: #f8fafc;
+  background: var(--panel-soft);
 
-  color: #94a3b8;
+  color: var(--muted);
 
 }
 
@@ -2270,7 +2184,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .calendar-plan-nav strong {
 
-  color: #25324a;
+  color: var(--strong);
 
   font-size: 17px;
 
@@ -2344,7 +2258,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .vuetify-plan-calendar .v-calendar-weekly__head-weekday {
 
-  color: #64748b;
+  color: var(--muted);
 
   font-size: 12px;
 
@@ -2356,7 +2270,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .vuetify-plan-calendar .v-calendar-weekly__day-label {
 
-  color: #25324a;
+  color: var(--strong);
 
   font-weight: 700;
 
@@ -2562,7 +2476,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   background: var(--panel-soft);
 
-  color: #64748b;
+  color: var(--muted);
 
   font-size: 12px;
 
@@ -2608,7 +2522,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   background: var(--panel-soft);
 
-  color: #94a3b8;
+  color: var(--muted);
 
 }
 
@@ -2658,7 +2572,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .calendar-day-top strong {
 
-  color: #25324a;
+  color: var(--strong);
 
   font-size: 18px;
 
@@ -2668,7 +2582,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .calendar-day-top small {
 
-  color: #94a3b8;
+  color: var(--muted);
 
   font-size: 11px;
 
@@ -2718,7 +2632,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .calendar-plan-tag.is-cutting {
 
-  background: #2563eb;
+  background: rgb(var(--v-theme-primary));
 
 }
 
@@ -2734,11 +2648,11 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .calendar-plan-tag.is-empty {
 
-  border: 1px solid #dbe3ee;
+  border: 1px solid var(--line);
 
-  background: #f8fafc;
+  background: var(--panel-soft);
 
-  color: #94a3b8;
+  color: var(--muted);
 
   font-weight: 500;
 
@@ -2794,7 +2708,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .plan-browser-section > strong {
 
-  color: #334155;
+  color: var(--text);
 
   font-size: 13px;
 
@@ -2824,7 +2738,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   background: var(--panel);
 
-  color: #334155;
+  color: var(--text);
 
   cursor: pointer;
 
@@ -2876,7 +2790,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .plan-section-toggle .v-icon {
 
-  color: #64748b;
+  color: var(--muted);
 
 }
 
@@ -2938,7 +2852,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   background: var(--panel);
 
-  color: #334155;
+  color: var(--text);
 
   cursor: pointer;
 
@@ -3062,7 +2976,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   grid-row: 1;
 
-  color: #25324a;
+  color: var(--strong);
 
   font-size: 13px;
 
@@ -3102,9 +3016,9 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   border-color: #93b4ff;
 
-  background: #eaf1ff;
+  background: rgba(var(--v-theme-primary), .08);
 
-  color: #1d4ed8;
+  color: rgb(var(--v-theme-primary));
 
 }
 
@@ -3122,7 +3036,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   margin-top: 1px;
 
-  color: #64748b;
+  color: var(--muted);
 
 }
 
@@ -3380,7 +3294,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
 .plan-gantt-bar.is-cutting {
 
-  background: #2563eb;
+  background: rgb(var(--v-theme-primary));
 
 }
 
@@ -3416,7 +3330,7 @@ html[data-theme="gray"] .cutting-vtable-host {
 
   margin: 0 0 4px;
 
-  color: #25324a;
+  color: var(--strong);
 
   font-size: 16px;
 
@@ -3508,7 +3422,7 @@ html[data-theme="dark"] .plan-edit-table-wrap,
 
 html[data-theme="dark"] .plan-edit-empty {
 
-  background: #111827;
+  background: var(--soft);
 
 }
 
@@ -3564,7 +3478,7 @@ html[data-theme="dark"] .plan-edit-empty {
 
 .daily-item span {
 
-  color: #475569;
+  color: var(--muted);
 
   font-size: 13px;
 
@@ -3580,9 +3494,9 @@ html[data-theme="dark"] .plan-edit-empty {
 
   border-radius: 999px;
 
-  background: #e0ecff;
+  background: rgba(var(--v-theme-primary), .1);
 
-  color: #1d4ed8;
+  color: rgb(var(--v-theme-primary));
 
   font-size: 13px;
 
@@ -3650,9 +3564,9 @@ html[data-theme="dark"] .plan-edit-empty {
 
   align-items: center;
 
-  background: #f8fafc;
+  background: var(--panel-soft);
 
-  color: #334155;
+  color: var(--text);
 
   font-size: 12px;
 
@@ -3700,9 +3614,9 @@ html[data-theme="dark"] .plan-edit-empty {
 
   align-items: center;
 
-  background: #fff;
+  background: var(--panel);
 
-  color: #25324a;
+  color: var(--strong);
 
   font-size: 13px;
 
@@ -3742,9 +3656,9 @@ html[data-theme="dark"] .plan-edit-empty {
 
   border-radius: 4px;
 
-  background: #2563eb;
+  background: rgb(var(--v-theme-primary));
 
-  color: #fff;
+  color: rgb(var(--v-theme-on-primary));
 
   font-size: 12px;
 
@@ -3772,7 +3686,7 @@ html[data-theme="dark"] .plan-edit-empty {
 
   border-radius: 8px;
 
-  background: #f8fafc;
+  background: var(--panel-soft);
 
   box-shadow: 0 14px 34px rgba(15, 23, 42, .08);
 
@@ -3826,7 +3740,7 @@ html[data-theme="dark"] .plan-edit-empty {
 
   margin-bottom: 14px;
 
-  color: #475569;
+  color: var(--muted);
 
   font-size: 13px;
 
@@ -4766,14 +4680,14 @@ html[data-theme="dark"] .plan-edit-empty {
 }
 
 .v-input .v-field:hover {
-  border-color: rgba(37, 99, 235, .28);
-  background: #fff;
+  border-color: rgba(var(--v-theme-primary), .28);
+  background: var(--panel);
 }
 
 .v-input .v-field--focused {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, .12);
-  background: #fff;
+  box-shadow: 0 0 0 3px rgba(var(--v-theme-primary), .12);
+  background: var(--panel);
 }
 
 .v-input .v-field__overlay,
@@ -4796,7 +4710,7 @@ html[data-theme="dark"] .plan-edit-empty {
 
 .v-input input::placeholder,
 .v-input textarea::placeholder {
-  color: #94a3b8;
+  color: var(--muted);
   opacity: 1;
 }
 
@@ -4806,7 +4720,7 @@ html[data-theme="dark"] .plan-edit-empty {
 }
 
 .v-select .v-field__append-inner .v-icon {
-  color: #64748b;
+  color: var(--muted);
   opacity: 1;
 }
 
@@ -4821,7 +4735,7 @@ html[data-theme="dark"] .v-input .v-field {
 
 html[data-theme="gray"] .v-input .v-field {
   border-color: var(--line);
-  background: #f4f6f8;
+  background: var(--panel);
 }
 
 html[data-theme="gray"] .v-input .v-field:hover,
@@ -4831,7 +4745,7 @@ html[data-theme="gray"] .v-input .v-field--focused {
 
 html[data-theme="dark"] .v-input .v-field:hover,
 html[data-theme="dark"] .v-input .v-field--focused {
-  background: #1f2937;
+  background: var(--panel);
 }
 
 .navigation-tree-row .v-input {

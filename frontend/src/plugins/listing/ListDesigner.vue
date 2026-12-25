@@ -23,20 +23,20 @@ function all(){if(!disabled.value)props.draft.columns=props.active.fields.map(fi
 function resetOrder(){if(!disabled.value){const selected=new Set(props.draft.columns);props.draft.columns=props.active.fields.filter(field=>selected.has(field.key)).map(field=>field.key)}}
 </script>
 <template>
- <v-card class="list-designer" title="列表设计" elevation="0"><v-card-text>
-  <p class="designer-description">选择显示字段，拖动调整顺序。</p>
-  <v-autocomplete v-model="draft.columns" :items="active.fields" item-title="label" item-value="key" multiple chips closable-chips label="显示字段" :disabled="disabled"/>
-  <div class="columns-heading"><strong>已选 {{draft.columns.length}} 个字段</strong><v-btn variant="text" size="small" :disabled="disabled" @click="all">全部显示</v-btn><v-btn variant="text" size="small" :disabled="disabled" @click="resetOrder">恢复字段顺序</v-btn></div>
-  <v-alert v-if="!draft.columns.length" type="info" variant="tonal" class="mb-3">至少选择一个显示字段。</v-alert>
-  <v-list class="column-order" aria-label="列表字段顺序">
+ <v-card class="list-designer" :title="$label(&quot;列表设计&quot;)" elevation="0"><v-card-text>
+  <p class="designer-description">{{ $label("选择显示字段，拖动调整顺序。") }}</p>
+  <v-autocomplete v-model="draft.columns" :items="active.fields" item-title="label" item-value="key" multiple chips closable-chips :label="$label(&quot;显示字段&quot;)" :disabled="disabled"/>
+  <div class="columns-heading"><strong>{{ $label("已选") }} {{draft.columns.length}} {{ $label("个字段") }}</strong><v-btn variant="text" size="small" :disabled="disabled" @click="all">{{ $label("全部显示") }}</v-btn><v-btn variant="text" size="small" :disabled="disabled" @click="resetOrder">{{ $label("恢复字段顺序") }}</v-btn></div>
+  <v-alert v-if="!draft.columns.length" type="info" variant="tonal" class="mb-3">{{ $label("至少选择一个显示字段。") }}</v-alert>
+  <v-list class="column-order" :aria-label="$label(&quot;列表字段顺序&quot;)">
    <v-list-item v-for="(key,index) in draft.columns" :key="key" :data-column-key="key" :draggable="!disabled" :class="{'is-dragging':dragging===key}" @dragstart="start($event,key)" @dragend="dragging=null" @dragover.prevent @drop.stop="drop($event,key)">
     <template #prepend><v-icon icon="mdi-drag" size="20"/><span class="column-number">{{index+1}}</span></template>
     <template #title><MenuLabel :text="fieldName(key)"/></template>
-    <template #append><v-btn icon="mdi-arrow-up" :aria-label="`上移列 ${fieldName(key)}`" variant="text" size="small" :disabled="disabled||index===0" @click="move(index,-1)"/><v-btn icon="mdi-arrow-down" :aria-label="`下移列 ${fieldName(key)}`" variant="text" size="small" :disabled="disabled||index===draft.columns.length-1" @click="move(index,1)"/><v-btn icon="mdi-close" :aria-label="`移除显示字段 ${fieldName(key)}`" variant="text" size="small" :disabled="disabled||draft.columns.length===1" @click="remove(index)"/></template>
+    <template #append><v-btn icon="mdi-arrow-up" :aria-label="$label(&quot;上移列 {p0}&quot;,{p0:(fieldName(key))})" variant="text" size="small" :disabled="disabled||index===0" @click="move(index,-1)"/><v-btn icon="mdi-arrow-down" :aria-label="$label(&quot;下移列 {p0}&quot;,{p0:(fieldName(key))})" variant="text" size="small" :disabled="disabled||index===draft.columns.length-1" @click="move(index,1)"/><v-btn icon="mdi-close" :aria-label="$label(&quot;移除显示字段 {p0}&quot;,{p0:(fieldName(key))})" variant="text" size="small" :disabled="disabled||draft.columns.length===1" @click="remove(index)"/></template>
    </v-list-item>
   </v-list>
-  <div v-if="draft.columns.length" class="list-preview"><h3>列顺序预览</h3><v-table density="compact"><thead><tr><th v-for="key in draft.columns" :key="key">{{fieldName(key)}}</th></tr></thead><tbody><tr><td v-for="key in draft.columns" :key="key">—</td></tr></tbody></v-table></div>
-  <v-btn color="primary" :loading="busy" :disabled="disabled||!draft.columns.length" @click="emit('save')">保存列表设计</v-btn>
+  <div v-if="draft.columns.length" class="list-preview"><h3>{{ $label("列顺序预览") }}</h3><v-table density="compact"><thead><tr><th v-for="key in draft.columns" :key="key">{{fieldName(key)}}</th></tr></thead><tbody><tr><td v-for="key in draft.columns" :key="key">—</td></tr></tbody></v-table></div>
+  <v-btn color="primary" :loading="busy" :disabled="disabled||!draft.columns.length" @click="emit('save')">{{ $label("保存列表设计") }}</v-btn>
  </v-card-text></v-card>
 </template>
 <style scoped>

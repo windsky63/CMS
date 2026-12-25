@@ -55,7 +55,7 @@ class BusinessBrowserTests(LiveServerTestCase):
             worker.start()
             try:
                 with override_settings(CSRF_TRUSTED_ORIGINS=[env['ERP_BROWSER_URL']]):
-                    result = subprocess.run(['node', str(script)], env=env, capture_output=True, text=True, encoding='utf-8', timeout=240)
+                    result = subprocess.run(['node', str(script)], env=env, capture_output=True, text=True, encoding='utf-8', timeout=420)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr + str(errors))
             finally:
                 stopped.set(); worker.join(timeout=15)

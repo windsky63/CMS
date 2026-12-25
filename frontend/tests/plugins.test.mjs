@@ -7,6 +7,26 @@ for(const name of await readdir(new URL('../src/plugins/',import.meta.url),{with
 const remote=items=>({api_version:1,plugins:items.map(p=>({id:p.id,version:p.version,apiVersion:p.apiVersion,requires:p.requires||[],fieldControls:(p.fieldControls||[]).map(c=>({id:c.id,baseType:c.baseType}))}))})
 test('all production manifests are valid',()=>assert.ok(validateManifests(manifests).length>=5))
 
+test('management links require plugin-scoped IDs, declared routes and explicit visibility',()=>{
+ const plugin={id:'example',version:'1.0.0',apiVersion:1,routes:[{path:'/management/example'}]}
+ const link={id:'example.manage',title:'Manage',icon:'mdi-key',to:'/management/example',adminOnly:true}
+ assert.ok(validateManifests([{...plugin,managementLinks:[link]}]))
+ for(const change of [{id:'other.manage'},{to:'/management/roles'},{adminOnly:undefined},{icon:undefined}])assert.throws(()=>validateManifests([{...plugin,managementLinks:[{...link,...change}]}]))
+ assert.throws(()=>validateManifests([{...plugin,managementLinks:[link,link]}]))
+ const api=manifests.find(item=>item.id==='open_api')
+ assert.equal(api.managementLinks[0].adminOnly,true)
+ assert.equal(api.managementLinks[0].to,'/management/open-api')
+})
+
+test('form importers are scoped, permission checked and separate from design tabs',()=>{
+ const listing=manifests.find(item=>item.id==='listing')
+ assert.equal(listing.formImporters[0].id,'listing.excel')
+ assert.ok(!listing.designTabs.some(tab=>tab.id==='excel-form'))
+ const plugin={id:'example',version:'1.0.0',apiVersion:1},item={id:'example.excel',title:'Import',permissions:['form.design'],load:()=>{}}
+ assert.ok(validateManifests([{...plugin,formImporters:[item]}]))
+ for(const invalid of [[item,item],[{...item,id:'other.excel'}],[{...item,load:null}],[{...item,permissions:'form.design'}]])assert.throws(()=>validateManifests([{...plugin,formImporters:invalid}]))
+})
+
 test('application feature panels require scoped IDs and executable loaders',()=>{
  const plugin={id:'example',version:'1.0.0',apiVersion:1},panel={id:'example.enable',load:()=>{}}
  assert.ok(validateManifests([{...plugin,applicationFeatures:[panel]}]))
@@ -72,4 +92,11 @@ test('PipeCloud exposes settings only through the central settings extension',()
  const plugin=manifests.find(item=>item.id==='pipecloud')
  assert.equal(plugin.routes[0].children.some(route=>route.path==='settings'||route.name==='pipecloud-settings'),false)
  assert.equal(plugin.settingsPanels[0].id,'pipecloud.preferences')
+})
+
+test('PCF/IDF parsing has an application workspace instead of a design tab',()=>{
+ const plugin=manifests.find(item=>item.id==='pcf_idf')
+ assert.equal(plugin.designTabs,undefined)
+ assert.equal(plugin.routes[0].path,'/pcf_idf')
+ assert.equal(plugin.routes[0].meta.applicationShell,true)
 })

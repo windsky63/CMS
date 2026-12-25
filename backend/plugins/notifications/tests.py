@@ -3,6 +3,52 @@ from django.test import TestCase
 from .handlers import changed
 from .models import Notification
 
+
+class MessageCenterTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from pipecloud.models import Project,AccessRole,UserProjectRole
+        self.user=get_user_model().objects.create_user('message-owner')
+        self.foreign=get_user_model().objects.create_user('message-other')
+        self.app=Project.objects.create(project_name='消息应用')
+        self.other=Project.objects.create(project_name='另一个消息应用')
+        self.role=AccessRole.objects.create(name='消息成员',permissions=['project.view'])
+        for app in [self.app,self.other]:UserProjectRole.objects.create(user=self.user,project=app,role=self.role)
+        self.own=[]
+        for index in range(25):self.own.append(Notification.objects.create(project=self.app,user=self.user,key=f'own.{index}',title=f'通知 {index}',resource={'type':'application'},read=index<2))
+        Notification.objects.create(project=self.other,user=self.user,key='other-app',title='其他应用消息',resource={'type':'application'})
+        self.private=Notification.objects.create(project=self.app,user=self.foreign,key='private',title='其他用户私信',resource={'type':'application'})
+        Notification.objects.create(project=self.app,user=self.user,key='invisible',title='无权访问的记录',resource={'type':'record','table_id':999999,'id':1})
+        self.client.force_login(self.user)
+        self.url='/api/pipecloud/platform/notifications/inbox/'
+
+    def test_global_pagination_and_read_filters_exclude_invisible_and_foreign_messages(self):
+        data=self.client.get(self.url).json()
+        self.assertEqual(data['total'],26);self.assertEqual(data['unread'],24);self.assertEqual(len(data['rows']),20)
+        self.assertNotIn('其他用户私信',[row['title'] for row in data['rows']])
+        self.assertEqual(len(self.client.get(self.url,{'page':2}).json()['rows']),6)
+        read=self.client.get(self.url,{'project_id':self.app.pk,'status':'read','category':'application'}).json()
+        self.assertEqual(read['total'],2)
+        searched=self.client.get(self.url,{'search':'通知 24'}).json()
+        self.assertEqual(searched['total'],1)
+
+    def test_bulk_read_is_atomic_and_supports_unread(self):
+        row=self.own[-1]
+        result=self.client.patch(self.url,{'ids':[row.pk,self.private.pk]},content_type='application/json')
+        self.assertEqual(result.status_code,404);row.refresh_from_db();self.assertFalse(row.read)
+        self.assertEqual(self.client.patch(self.url,{'ids':[row.pk],'read':True},content_type='application/json').status_code,200)
+        row.refresh_from_db();self.assertTrue(row.read)
+        self.assertEqual(self.client.patch(self.url,{'id':row.pk,'read':False},content_type='application/json').status_code,200)
+        row.refresh_from_db();self.assertFalse(row.read)
+
+    def test_revoked_application_and_guest_access(self):
+        from pipecloud.models import UserProjectRole
+        UserProjectRole.objects.filter(user=self.user,project=self.other).delete()
+        self.assertEqual(self.client.get(self.url).json()['total'],25)
+        self.assertEqual(self.client.get(self.url,{'project_id':self.other.pk}).status_code,403)
+        self.assertEqual(self.client.get(self.url,{'page':0}).status_code,400)
+        self.client.logout();self.assertEqual(self.client.get(self.url).status_code,401)
+
 class NotificationTests(WorkflowTests):
     def setUp(self):
         super().setUp()

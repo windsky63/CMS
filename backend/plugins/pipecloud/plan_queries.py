@@ -23,11 +23,12 @@ def date_text(value):
     raise ValidationError('业务日期无效')
 
 
-def rows(ctx, role):
-    repo = Repository(ctx.project, ctx.user, role)
-    if repo.table.rows.count() > 50000:
+def rows(ctx, role, *, filters=None, repo=None):
+    repo = repo or Repository(ctx.project, ctx.user, role)
+    records = repo.rows(limit=50001, filters=filters)
+    if len(records) > 50000:
         raise ValidationError('计划数据超过单次处理上限，请缩小数据范围')
-    return repo, repo.rows(limit=50001)
+    return repo, records
 
 
 def plan_payload(row):
@@ -44,10 +45,12 @@ def listing(ctx, key, selected=None):
         raise ValidationError('未知计划类型')
     _, records = rows(ctx, 'PlanRecord')
     today = timezone.localdate().strftime('%Y%m%d')
-    sources = []
+    sources, records_by_date = [], {}
     for plan_key in PLAN_LABELS if key == 'all' else (key,):
         plans = [plan_payload(row) for row in records if row['values'].get('plan_key') == plan_key]
         plans.sort(key=lambda plan: (date_text(plan['planDate']), plan['id']))
+        by_date = records_by_date[plan_key] = {}
+        for plan in plans: by_date.setdefault(plan['planDate'],[]).append(plan)
         dates = sorted({plan['planDate'] for plan in plans}, reverse=True)
         selected_date = date_text(selected) if selected else (dates[0] if dates else '')
         source = {'key': plan_key, 'name': PLAN_LABELS[plan_key], 'dates': dates, 'selectedDate': selected_date,
@@ -61,17 +64,17 @@ def listing(ctx, key, selected=None):
     return {'key': key, 'name': '排产计划' if key == 'all' else PLAN_LABELS[key], 'dates': dates,
             'selectedDate': date_text(selected) if selected else (dates[0] if dates else ''), 'sources': sources,
             'timeline': [{'date': day, 'plans': [{'planKey': source['key'], 'planName': source['name'],
-                'available': day in source['dates'], 'fileCount': len(records_on_day := [plan for group in
-                    ('todayPlans', 'futurePlans', 'historyPlans') for plan in source[group] if plan['planDate'] == day]),
+                'available': day in source['dates'], 'fileCount': len(records_on_day := records_by_date[source['key']].get(day,[])),
                 'records': records_on_day} for source in sources]} for day in dates]}
 
 
-def resolve_file(ctx, key, params, sheet=None):
+def prepare_file(ctx, key, params):
     if key not in PLAN_LABELS:
         raise ValidationError('未知计划类型')
     folder = params.get('planFolder') or params.get('folder') or params.get('date')
     day = date_text(folder)
-    plan_repo, records = rows(ctx, 'PlanRecord')
+    formats = [day, datetime.strptime(day,'%Y%m%d').strftime('%Y-%m-%d')]
+    plan_repo, records = rows(ctx, 'PlanRecord', filters={'plan_key':key,'plan_folder__in':formats})
     matches = [row for row in records if row['values'].get('plan_key') == key
                and date_text(row['values']['plan_folder']) == day]
     if len(matches) != 1:
@@ -81,17 +84,26 @@ def resolve_file(ctx, key, params, sheet=None):
     file = next((item for item in plan['values'].get('files', []) if item['name'] == name), None)
     if file is None:
         raise ValidationError('文件不属于当前计划')
-    source_repo, sources = rows(ctx, 'DataSourceFile')
+    source_repo, sources = rows(ctx, 'DataSourceFile', filters={'source_type':'plan','source_key':file['sourceKey']})
     source = next((row for row in sources if row['values'].get('source_type') == 'plan'
                    and row['values'].get('source_key') == file['sourceKey']), None)
     if not source:
         raise ValidationError('计划来源不存在')
     role = 'AntiCorrosionMaterialOrderRow' if key == 'anti-corrosion' and name == '防腐材料单.xlsx' else 'WeldingPlanRow'
-    repo, records = rows(ctx, role)
+    repo = Repository(ctx.project, ctx.user, role)
+    return {'plan_repo':plan_repo,'plan':plan,'file':file,'source_repo':source_repo,'source':source,'repo':repo,'role':role}
+
+
+def resolve_file(ctx, key, params, sheet=None, *, prepared=None):
+    prepared = prepared or prepare_file(ctx,key,params)
+    plan_repo,plan,file,source_repo,source,repo,role = (prepared[name] for name in ('plan_repo','plan','file','source_repo','source','repo','role'))
+    name = file['name']
     sheets = file.get('sheets') or []
     selected = sheet or params.get('sheet') or (sheets[0] if sheets else '')
     if selected not in sheets:
         raise ValidationError('计划工作表不存在')
+    if 'records_by_sheet' in prepared: records = prepared['records_by_sheet'].get(selected,[])
+    else: _,records = rows(ctx,role,repo=repo,filters={'source_file':source['values']['record_key'],'sheet_name':selected})
     selected_rows = sorted([row for row in records if row['values'].get('source_file') == source['values']['record_key']
                             and row['values'].get('sheet_name') == selected], key=lambda row: (row['values'].get('row_index') or 0, row['id']))
     signature = {'project': ctx.project.pk, 'key': key, 'file': file['sourceKey'], 'sheet': selected,

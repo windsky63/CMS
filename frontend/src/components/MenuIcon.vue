@@ -1,5 +1,6 @@
 <script setup>
-import { coloredMenuIcons } from '../platform/coloredMenuIcons'
+import PlatformIcon from '../platform/icons/PlatformIcon.vue'
+import { coloredMenuIcons } from '../platform/icons/catalog.js'
 defineProps({name:String,color:String})
 </script>
-<template><svg viewBox="0 0 24 24" width="22" height="22" style="flex-shrink:0" aria-hidden="true" v-html="coloredMenuIcons[name] || coloredMenuIcons.document"/></template>
+<template><PlatformIcon :name="`menu/${coloredMenuIcons[name]?name:'document'}`" :size="22"/></template>

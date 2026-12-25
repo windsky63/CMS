@@ -29,3 +29,5 @@ def initialize(project):
             _persist_binding(project, None, role, binding, {}, origin='plugin_first_enable')
     from .menus import provision_menu
     provision_menu(project)
+    from .dashboard import provision
+    provision(project)

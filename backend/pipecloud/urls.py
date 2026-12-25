@@ -9,6 +9,7 @@ urlpatterns = [
     path('accounts/session/', account_views.session, name='account-session'),
     path('accounts/register/', account_views.register, name='account-register'),
     path('accounts/csrf/', account_views.csrf_token, name='account-csrf'),
+    path('accounts/roles/default/', account_views.registration_default),
     path('accounts/roles/', account_views.roles),
     path('accounts/me/', account_views.account),
     path('accounts/users/', account_views.users),
@@ -19,6 +20,7 @@ urlpatterns = [
     path('business-tables/<int:table_id>/rows/<int:row_id>/', business_table_views.row_detail, name='pipecloud-business-table-row'),
     path('business-tables/<int:table_id>/rows/<int:row_id>/links/', business_table_views.linked_records, name='pipecloud-business-table-links'),
     path('projects/', core.spaces),
+    path('projects/order/', core.order_spaces),
     path('projects/<int:project_id>/', core.space),
     path('projects/<int:project_id>/deletion/', core.deletion_preview),
 ]

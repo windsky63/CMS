@@ -30,7 +30,7 @@ def definitions(r,p,b):
     if r.method=='POST':service.publish(p,r.user,b)
     from platform_core.models import Department
     from platform_core.form_access import accessible
-    return dict(definitions=list(WorkflowDefinition.objects.filter(table__in=accessible(p,r.user),table__project=p).values('id','table_id','name','nodes','version','enabled')),members=list(service.members(p).values('id','username')),departments=list(Department.objects.filter(project=p).values('code','name')),permissions=sorted(permissions_for(r.user,p)))
+    return dict(definitions=list(WorkflowDefinition.objects.filter(table__in=accessible(p,r.user),table__project=p).values('id','table_id','name','nodes','version','enabled')),members=list(service.members(p).values('id','username')),departments=list(Department.objects.values('code','name')),permissions=sorted(permissions_for(r.user,p)))
 
 @api({'GET','POST'})
 def instances(r,p,b):

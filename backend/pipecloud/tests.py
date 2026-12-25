@@ -139,7 +139,10 @@ class InitializationTests(TransactionTestCase):
         self.path.write_text('{"format_version":1,"project":"Default","tables":[]}', encoding='utf-8')
         for _ in range(2):
             call_command('init_erp', config=self.path, project='Override', stdout=StringIO())
-        self.assertEqual(list(Project.objects.values_list('project_name', flat=True)), ['Override'])
+        self.assertEqual(Project.objects.filter(project_name='Override').count(), 1)
+        from platform_core.registry import installed
+        self.assertEqual(set(Project.objects.values_list('project_name', flat=True)),
+                         {'Override', *(plugin.default_application['name'] for plugin in installed() if plugin.default_application)})
 
 class FoundationTests(TransactionTestCase):
     def tearDown(self):

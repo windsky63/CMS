@@ -2,7 +2,7 @@ import { requestJson, postJson } from './http'
 import { selectedProjectParams } from '../services/projectState'
 
 const path = (suffix = '', params = {}) => `/business-tables/${suffix}?${selectedProjectParams(params)}`
-export const fetchBusinessTables = () => requestJson(path())
+export const fetchBusinessTables = (params = {}) => requestJson(path('',params))
 export const saveBusinessTable = (table, id) => postJson(path(id ? `${id}/` : ''), table, { method: id ? 'PATCH' : 'POST' })
 export const deleteBusinessTable = table => postJson(path(`${table.id}/`), { revision: table.revision }, { method: 'DELETE' })
 export const fetchBusinessRows = (id, page = 1) => requestJson(path(`${id}/rows/`, { page }))

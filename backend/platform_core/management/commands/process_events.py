@@ -27,6 +27,8 @@ class Command(BaseCommand):
             while True:
                 if options['watch']:WorkerHeartbeat.objects.update_or_create(worker_id=worker_id,defaults={'last_seen':timezone.now(),'processed':processed})
                 count=process();processed+=count
+                from platform_core.file_retention import maintain
+                maintain()
                 self.stdout.write(f'Delivered: {count}')
                 if not options['watch']: break
                 time.sleep(options['interval'])
