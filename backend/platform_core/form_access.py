@@ -18,18 +18,35 @@ def private_form_query():
     return private
 
 
-def accessible(project, actor=None):
+def accessible(project, actor=None, *, write=False):
     from .applications import visible_applications
     owners = visible_applications(Project.objects.all())
     tables = BusinessTable.objects.filter(
         Q(project=project) | Q(shared_access__project=project, shared_access__project__in=owners,
-                               shared_access__mode__in=['read', 'write']),
+                               shared_access__mode__in=['write'] if write else ['read', 'write']),
         project__in=owners,
     ).exclude(~Q(project=project) & private_form_query()).select_related('presentation').distinct()
     if actor is not None:
         from .role_access import visible_ids
         tables = tables.filter(pk__in=visible_ids(actor, project, tables))
     return tables
+
+
+def catalogs_by_project(projects):
+    """Owned and readable shared form names for an already authorized application list."""
+    from .applications import visible_applications
+    project_ids = {project.pk for project in projects}
+    result = {pk: {} for pk in project_ids}
+    if not project_ids:return {}
+    owners = visible_applications(Project.objects.all())
+    owned = BusinessTable.objects.filter(project_id__in=project_ids, project__in=owners)
+    for table in owned.values('id', 'name', 'project_id'):
+        result[table['project_id']][table['id']] = {'id':table['id'], 'name':table['name']}
+    shared = BusinessTable.objects.filter(project__in=owners, shared_access__project_id__in=project_ids, shared_access__project__in=owners,
+                                         shared_access__mode__in=['read', 'write']).exclude(private_form_query())
+    for table in shared.values('id', 'name', 'shared_access__project_id'):
+        result[table['shared_access__project_id']][table['id']] = {'id':table['id'], 'name':table['name']}
+    return {pk: [tables[identity] for identity in sorted(tables)] for pk, tables in result.items()}
 
 
 def resolve(project, table_id, write=False):

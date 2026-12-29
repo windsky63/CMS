@@ -1,4 +1,5 @@
 <script setup>
+import LoadFailure from '../../../../platform/LoadFailure.vue'
 import { computed, ref, watch } from 'vue'
 import { useDisplay } from 'vuetify'
 import DataVTable from './DataVTable.vue'
@@ -55,6 +56,12 @@ const fileGroups = computed(() => {
 
 const selectedPath = computed(() => props.preview?.file?.path || '')
 const expandedDates = ref([])
+
+function toggleDate(key) {
+  expandedDates.value = expandedDates.value.includes(key)
+    ? expandedDates.value.filter(value => value !== key)
+    : [...expandedDates.value, key]
+}
 
 watch(fileGroups, (groups) => {
   const keys = groups.map((group) => group.key)
@@ -119,15 +126,16 @@ const previewKey = computed(() => [
       </button>
 
       <div v-show="!isMobile || mobileFilePickerOpen" class="preview-files">
-        <v-expansion-panels v-if="fileGroups.length" v-model="expandedDates" multiple variant="accordion" class="date-panels">
-          <v-expansion-panel v-for="group in fileGroups" :key="group.key" :value="group.key">
-            <v-expansion-panel-title>
+        <div v-if="fileGroups.length" class="date-panels">
+          <section v-for="group in fileGroups" :key="group.key">
+            <button type="button" class="date-toggle" :aria-expanded="expandedDates.includes(group.key)" @click="toggleDate(group.key)">
+              <v-icon :icon="expandedDates.includes(group.key)?'mdi-chevron-down':'mdi-chevron-right'" size="18"/>
               <div class="date-title">
                 <strong>{{ group.date }}</strong>
                 <span>{{ t('pendingStagedFiles', { count: group.files.length }) }}</span>
               </div>
-            </v-expansion-panel-title>
-            <v-expansion-panel-text>
+            </button>
+            <div v-if="expandedDates.includes(group.key)">
               <div class="date-files">
                 <section
                   v-for="(typeGroup, typeIndex) in group.typeGroups"
@@ -155,9 +163,9 @@ const previewKey = computed(() => [
                   </button>
                 </section>
               </div>
-            </v-expansion-panel-text>
-          </v-expansion-panel>
-        </v-expansion-panels>
+            </div>
+          </section>
+        </div>
         <div v-else class="preview-empty">{{ t('noPendingStagedPlans') }}</div>
       </div>
 
@@ -180,8 +188,9 @@ const previewKey = computed(() => [
             <span>{{ t('columnCount') }}：{{ preview.columns?.length || 0 }}</span>
           </template>
         </div>
+        <LoadFailure v-if="error" :message="error" :retry="() => emit('change-sheet', preview.sheet)" />
         <DataVTable
-          v-if="preview.file"
+          v-else-if="preview.file"
           :key="previewKey"
           :records="preview.rows || []"
           :columns="columns"
@@ -299,31 +308,9 @@ const previewKey = computed(() => [
   width: 100%;
 }
 
-.date-panels :deep(.v-expansion-panel) {
-  width: 100%;
-  margin-inline: 0;
-  border: 1px solid var(--line);
-  border-radius: 9px !important;
-  background: var(--panel);
-  color: var(--text);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, .04);
-  overflow: hidden;
-}
-
-.date-panels :deep(.v-expansion-panel-title) {
-  min-height: 58px;
-  padding: 10px 13px;
-}
-
-.date-panels :deep(.v-expansion-panel-title--active) {
-  color: rgb(var(--v-theme-primary));
-  background: color-mix(in srgb, #2563eb 7%, var(--panel));
-}
-
-.date-panels :deep(.v-expansion-panel-text__wrapper) {
-  padding: 10px;
-  border-top: 1px solid var(--line);
-}
+.date-toggle{width:100%;display:flex;align-items:center;gap:8px;text-align:left;border-radius:6px;padding:10px}
+.date-toggle:hover,.date-toggle[aria-expanded=true]{background:var(--panel-soft);color:rgb(var(--v-theme-primary))}
+.date-files{padding:10px}
 
 .date-title,
 .date-files,

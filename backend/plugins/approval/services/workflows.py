@@ -2,7 +2,7 @@
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 from pipecloud.models import Project, BusinessTable, BusinessTableRow, WorkflowDefinition, WorkflowInstance, WorkflowTask, WorkflowEvent
 from pipecloud.services.rbac import require_permission, permissions_for
@@ -20,11 +20,12 @@ def diagram_point(value):
     return {key: round(value[key], 2) for key in ('x', 'y')}
 
 
-def validate_nodes(p,nodes,starter=None,table=None,publisher=None,_depth=0,_budget=None):
+def validate_nodes(p,nodes,starter=None,table=None,publisher=None,_depth=0,_budget=None,_context=None):
     if _depth>3: raise ValidationError('子流程最多支持三层嵌套')
     if _budget is None: _budget=[0]
     if not isinstance(nodes,list) or not 1<=len(nodes)<=20:raise ValidationError('请配置1至20个节点')
-    allowed=set(members(p).values_list('id',flat=True));result=[]
+    if _context is None:_context={'allowed':set(members(p).values_list('id',flat=True))}
+    allowed=_context['allowed'];result=[]
     for n in nodes:
         if not isinstance(n,dict):raise ValidationError('节点格式无效')
         _budget[0]+=1
@@ -35,7 +36,7 @@ def validate_nodes(p,nodes,starter=None,table=None,publisher=None,_depth=0,_budg
             children=n.get('children')
             if n['kind']=='join' and (not isinstance(children,list) or not 2<=len(children)<=10 or any(not isinstance(child,dict) or child.get('kind')!='approval' for child in children)):
                 raise ValidationError('汇合点须配置2至10个并行审批节点')
-            children=validate_nodes(p,children,starter,table,publisher,_depth+1,_budget)
+            children=validate_nodes(p,children,starter,table,publisher,_depth+1,_budget,_context)
             item={'name':name.strip(),'kind':n['kind'],'children':children}
             if 'diagram' in n: item['diagram']=diagram_point(n['diagram'])
             if 'canvas' in n:
@@ -51,11 +52,19 @@ def validate_nodes(p,nodes,starter=None,table=None,publisher=None,_depth=0,_budg
             if assignee['type']=='department_manager':
                 code=assignee.get('department_code')
                 if not isinstance(code,str):raise ValidationError('请选择部门')
-                department=Department.objects.filter(code=code).first()
+                if 'departments' not in _context:
+                    _context['departments']={item.code:item for item in Department.objects.only('code','manager_id')}
+                if code not in _context['departments']:
+                    # Preserve MySQL collation matching for noncanonical input (for
+                    # example an uppercase department code), including missing codes.
+                    _context['departments'][code]=Department.objects.filter(code=code).first()
+                department=_context['departments'].get(code)
                 if not department:raise ValidationError('审批部门不存在')
                 assignee={**assignee,'department_code':department.code}
             elif starter:
-                person=ApplicationPerson.objects.select_related('department').filter(user=starter).first()
+                if 'starter_person' not in _context:
+                    _context['starter_person']=ApplicationPerson.objects.select_related('department').filter(user=starter).first()
+                person=_context['starter_person']
                 department=person.department if person else None
                 if not department:raise ValidationError('发起人尚未分配部门')
             if department:
@@ -66,6 +75,12 @@ def validate_nodes(p,nodes,starter=None,table=None,publisher=None,_depth=0,_budg
         if not isinstance(users,list) or (not users and not (assignee['type']=='starter_manager' and starter is None)) or len(users)>50 or any(type(u)is not int or u not in allowed for u in users):raise ValidationError('节点人员必须是有效应用成员')
         if n.get('kind') not in ('approval','cc') or n.get('mode') not in ('all','any'):raise ValidationError('节点规则无效')
         result.append(dict(name=name.strip(),users=list(dict.fromkeys(users)),kind=n['kind'],mode=n['mode']))
+        substitutes=n.get('substitutes',[])
+        if (not isinstance(substitutes,list) or len(substitutes)>50
+                or any(type(pk) is not int or pk not in allowed for pk in substitutes)):
+            raise ValidationError('转交人员必须是有效应用成员')
+        if substitutes and n['kind']=='approval':
+            result[-1]['substitutes']=list(dict.fromkeys(substitutes))
         if 'diagram' in n: result[-1]['diagram'] = diagram_point(n['diagram'])
         if 'canvas' in n:
             if len(result) != 1 or not isinstance(n['canvas'], dict) or set(n['canvas']) != {'start','end'}:
@@ -125,6 +140,7 @@ def active_positions(i):
 def advance(i):
     from .rules import matches
     from datetime import timedelta
+    tasks=[]
     while i.position<len(i.nodes):
         end=stage_end(i)
         waiting=False
@@ -132,10 +148,13 @@ def advance(i):
             node=i.nodes[position]
             if not matches(node,i.snapshot): continue
             deadline=timezone.now()+timedelta(hours=node['timeout_hours']) if node.get('timeout_hours') else None
-            WorkflowTask.objects.bulk_create([WorkflowTask(instance=i,user_id=user,position=position,kind=node['kind'],due_at=deadline) for user in node['users']])
+            tasks.extend(WorkflowTask(instance=i,user_id=user,position=position,kind=node['kind'],due_at=deadline) for user in node['users'])
             waiting |= node['kind']=='approval'
-        if waiting:return
+        if waiting:
+            WorkflowTask.objects.bulk_create(tasks)
+            return
         i.position=end
+    WorkflowTask.objects.bulk_create(tasks)
     i.status='approved'
 
 @transaction.atomic
@@ -158,9 +177,11 @@ def start(p,u,b):
 def visible(p,u):
     q=WorkflowInstance.objects.filter(row__table__project=p)
     from platform_core.form_access import accessible
-    q=q.filter(row__table__in=accessible(p,u))
-    from platform_core.role_access import allows
-    managed = [table.pk for table in accessible(p,u) if allows(u,p,'workflow.manage',table)]
+    tables=list(accessible(p,u))
+    q=q.filter(row__table_id__in=[table.pk for table in tables])
+    from platform_core.role_access import grants, allowed_codes
+    snapshot=grants(u,p);groups={}
+    managed = [table.pk for table in tables if allowed_codes(u,p,{'workflow.manage'},table,snapshot=snapshot,group_cache=groups)]
     return q.filter(Q(row__table_id__in=managed)|Q(starter=u)|Q(tasks__user=u)).distinct()
 
 @transaction.atomic
@@ -178,6 +199,25 @@ def act(p,u,instance_id,b):
         if action=='withdraw':
             if i.starter_id!=u.pk:raise PermissionDenied('仅发起人可撤回')
             i.status='withdrawn'
+        elif action=='transfer':
+            target=b.get('target')
+            if type(target) is not int or type(b.get('task_id')) is not int or not comment.strip():
+                raise ValidationError('请选择待办、接收人并填写转交原因')
+            task=i.tasks.select_for_update().filter(pk=b['task_id'],user=u,kind='approval',
+                    status='pending',position__in=active_positions(i)).first()
+            if not task or target not in i.nodes[task.position].get('substitutes',[]):
+                raise PermissionDenied('无权转交此待办或接收人不在允许范围')
+            recipient=members(p).filter(pk=target).first()
+            if not recipient or i.tasks.filter(position=task.position,user_id=target).exists():
+                raise ValidationError('接收人不可用或已参与该节点')
+            from platform_core.role_access import require
+            require(recipient,p,'form.view',i.row.table)
+            task.status='transferred'
+            task.completed_at=timezone.now()
+            task.save(update_fields=['status','completed_at'])
+            WorkflowTask.objects.create(instance=i,user=recipient,position=task.position,kind='approval',due_at=task.due_at)
+            node_name=i.nodes[task.position]['name']
+            comment=f'转交给 {recipient.get_username()} · {comment}'
         elif action in ('approve','reject'):
             query=i.tasks.filter(user=u,position__in=active_positions(i),kind='approval',status='pending')
             if 'task_id' in b: query=query.filter(pk=b['task_id'])
@@ -185,6 +225,9 @@ def act(p,u,instance_id,b):
             if not task:raise PermissionDenied('您不是当前待办人')
             if action=='reject' and not comment.strip():raise ValidationError('请填写驳回原因')
             n=i.nodes[task.position];node_name=n['name'];task.status='approved' if action=='approve' else 'rejected';task.completed_at=timezone.now();task.save()
+            if action=='approve' and n.get('supplement'):
+                from .rules import supplement
+                supplement(i,n,u,b)
             pending=i.tasks.filter(position=task.position,kind='approval',status='pending')
             if action=='reject':i.status='rejected'
             elif n['mode']=='any' or not pending.exists():
@@ -198,10 +241,22 @@ def act(p,u,instance_id,b):
         if i.status!='running':i.tasks.filter(kind='approval',status='pending').update(status='cancelled',completed_at=timezone.now())
     i.revision+=1;i.save();WorkflowEvent.objects.create(instance=i,actor=u,action=action,node_name=node_name,comment=comment.strip());emit_change(i);return i
 
+def list_payloads(query,u):
+    tasks=WorkflowTask.objects.filter(user=u,status='pending').only('id','instance_id','position','kind').order_by('position','id')
+    query=query.select_related('starter').prefetch_related(Prefetch('tasks',queryset=tasks,to_attr='_viewer_pending_tasks'))
+    return [payload(i,u) for i in query]
+
+
 def payload(i,u,detail=False):
-    result=dict(id=i.pk,title=i.title,status=i.status,revision=i.revision,starter=i.starter.username,created_at=i.created_at.isoformat(),node=i.nodes[i.position]['name'] if i.status=='running' else '',canWithdraw=i.status=='running' and i.starter_id==u.pk,canApprove=i.status=='running' and i.tasks.filter(user=u,position__in=active_positions(i),kind='approval',status='pending').exists(),canRead=i.tasks.filter(user=u,kind='cc',status='pending').exists())
-    result['pending_tasks']=[{'id':task.pk,'name':i.nodes[task.position]['name']} for task in i.tasks.filter(
-        user=u,position__in=active_positions(i),kind='approval',status='pending').order_by('position','id')]
+    tasks=getattr(i,'_viewer_pending_tasks',None)
+    if tasks is None:
+        tasks=list(i.tasks.filter(user=u,status='pending').only('id','position','kind').order_by('position','id'))
+    pending=[task for task in tasks if task.kind=='approval' and task.position in active_positions(i)]
+    result=dict(id=i.pk,title=i.title,status=i.status,revision=i.revision,starter=i.starter.username,created_at=i.created_at.isoformat(),node=i.nodes[i.position]['name'] if i.status=='running' else '',canWithdraw=i.status=='running' and i.starter_id==u.pk,canApprove=bool(pending),canRead=any(task.kind=='cc' for task in tasks))
+    result['pending_tasks']=[{'id':task.pk,'name':i.nodes[task.position]['name']} for task in pending]
+    if detail and pending:
+        result['row_revision']=i.row.revision
+        result['schema_revision']=i.row.table.revision
     if detail:result.update(snapshot=i.snapshot,nodes=i.nodes,definition_version=i.definition_version,tasks=list(i.tasks.values('id','user__username','position','kind','status','due_at','reminded_at')),events=list(i.events.order_by('id').values('actor__username','action','node_name','comment','created_at')))
     return result
 

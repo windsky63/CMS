@@ -78,6 +78,31 @@ def write_row(table, row):
     table_model(table).objects.update_or_create(pk=row.pk, defaults=values)
 
 
+def create_rows(table, rows):
+    """Insert mirrors for newly allocated records; never upsert existing data."""
+    from datetime import datetime
+    model = table_model(table)
+    records = [model(pk=row.pk, **{
+        field['key']: datetime.fromisoformat(row.values[field['key']])
+        if field['type'] == 'datetime' and row.values.get(field['key']) else row.values.get(field['key'])
+        for field in table.fields
+    }) for row in rows]
+    model.objects.bulk_create(records, batch_size=500)
+
+
+def update_rows(table, rows):
+    from datetime import datetime
+    model = table_model(table)
+    records = [model(pk=row.pk, **{
+        field['key']: datetime.fromisoformat(row.values[field['key']])
+        if field['type'] == 'datetime' and row.values.get(field['key']) else row.values.get(field['key'])
+        for field in table.fields
+    }) for row in rows]
+    if model.objects.filter(pk__in=[row.pk for row in rows]).count() != len(rows):
+        raise ValueError('业务物理表与记录不一致，已停止批量更新')
+    model.objects.bulk_update(records, [field['key'] for field in table.fields], batch_size=200)
+
+
 def delete_row(table, row):
     table_model(table).objects.filter(pk=row.pk).delete()
 

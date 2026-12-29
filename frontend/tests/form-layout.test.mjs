@@ -36,3 +36,23 @@ test('group headings are draggable separators and never contain fields',()=>{
  assert.equal(added[0].type,'description')
  assert.deepEqual(layout.map(node=>node.id),['heading','field:a','field:b','field:c'])
 })
+
+import {visibleFields} from '../src/platform/forms/conditions.js'
+test('条件显示和必填保留长整数精度并正确区分否与空值',()=>{
+ const fields=[{key:'size',type:'integer'},{key:'approved',type:'boolean'},
+  {key:'reason',visible_if:{field:'approved',op:'eq',value:false},required_if:{field:'size',op:'gt',value:'9007199254740992'}}]
+ assert.equal(visibleFields(fields,{}).length,2)
+ assert.equal(visibleFields(fields,{approved:false,size:'9007199254740993'})[2].required,true)
+ assert.equal(visibleFields(fields,{approved:false,size:'9007199254740992'})[2].required,false)
+})
+
+import {parseCells,decimalTotal} from '../src/platform/forms/pasteRows.js'
+test('粘贴明细校验容量、列数和是非，精确合计金额',()=>{
+ const fields=[{type:'money',key:'cost'},{type:'boolean',key:'ok'}]
+ const rows=parseCells('0.12\t是\r\n0.19\t否\n',fields,2)
+ assert.equal(rows[1].ok,false)
+ assert.equal(decimalTotal(rows.map(values=>({values})),'cost'),'0.31')
+ assert.throws(()=>parseCells('A\t否\tB',fields,2))
+ assert.throws(()=>parseCells('A\t未知',fields,2))
+ assert.throws(()=>parseCells('A\nB',fields,1))
+})

@@ -31,7 +31,6 @@ import {
 import { selectedProjectId, selectedProjectParams } from '../../../../../services/projectState'
 import { getBasicVTableTheme, vTableThemeKey } from '../../services/vtableTheme'
 import { attachVTableColumnSelectionCount, createVTableSelectionLayout } from '../../services/vtableSelectionCount'
-import { watchUiMessageSources } from '../../services/uiMessages'
 
 const { smAndDown: isMobile } = useDisplay()
 const { app: selectedProject, hasPermission } = useApplication()
@@ -66,15 +65,6 @@ const arrivalDashboardError = ref('')
 const weldTableContainer = ref(null)
 const weldPage = ref(1)
 const weldPageSize = ref(isMobile.value ? 50 : 100)
-watchUiMessageSources([
-  ['home-project-error', 'error', errorMessage],
-  ['home-weld-error', 'error', weldErrorMessage],
-  ['home-initialization-dashboard-error', 'error', initializationDashboardError],
-  ['home-welding-dashboard-error', 'error', weldingDashboardError],
-  ['home-anti-corrosion-dashboard-error', 'error', antiCorrosionDashboardError],
-  ['home-cutting-dashboard-error', 'error', cuttingDashboardError],
-  ['home-arrival-dashboard-error', 'error', arrivalDashboardError],
-])
 const initializationDashboardCollapsed = ref(false)
 const weldingDashboardCollapsed = ref(false)
 const antiCorrosionDashboardCollapsed = ref(false)

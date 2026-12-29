@@ -65,6 +65,24 @@ class ParserSourceTests(TransactionTestCase):
         self.assertTrue(StoredFile.objects.filter(project=self.target).exists())
         self.assertEqual(item.result['summary']['source_project_name'], self.source.project_name)
 
+    def test_missing_result_content_returns_actionable_error_instead_of_500(self):
+        response = self.submit()
+        self.assertEqual(response.status_code, 200, response.content)
+        item = jobs.claim()
+        jobs.execute(item.pk, item.lease_token)
+        item.refresh_from_db()
+        self.assertEqual(item.status, 'succeeded', item.error)
+        reference = next(row for row in item.result['files'] if row['name'] == 'result.json')
+        version = StoredFile.objects.get(pk=reference['id']).versions.get(number=reference['revision'])
+        files.storage().delete(version.storage_key)
+
+        response = self.client.get(f'/api/pipecloud/pcf_idf/jobs/{item.pk}/result/',
+                                   {'project_id': self.target.pk})
+
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertIn('结果文件缺失', response.json()['error'])
+        self.assertIn('重新解析', response.json()['error'])
+
     def test_other_application_and_revoked_read_permission_are_rejected(self):
         denied = self.client.get('/api/pipecloud/pcf_idf/sources/files/',
                                 {'project_id': self.target.pk, 'source_project_id': self.other.pk})

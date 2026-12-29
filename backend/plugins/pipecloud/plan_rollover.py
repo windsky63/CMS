@@ -176,7 +176,8 @@ def run(job, payload):
     business_day = query.date_text(payload.get('businessDate') or timezone.localdate().strftime('%Y%m%d'))
     key = payload['planKey']; task_name = f'rollover_incomplete_{key}_plan'
     job.checkpoint(5, '检查工序关联和排产产能')
-    with job.atomic():
+    from .write_preparation import prepared_business_writes
+    with job.atomic(), prepared_business_writes(ctx):
         Project.objects.select_for_update().get(pk=ctx.project.pk)
         runs, records = query.rows(ctx, 'ScheduledTaskRun')
         previous = next((row for row in records if row['values'].get('task_name') == task_name

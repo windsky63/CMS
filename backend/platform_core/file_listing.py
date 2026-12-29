@@ -1,11 +1,10 @@
 """Batch metadata and capability checks for one authorized file page."""
-from django.core.exceptions import ObjectDoesNotExist,PermissionDenied
 from django.db.models import OuterRef,Subquery,Count,Q
 from pipecloud.models import BusinessTable
-from pipecloud.services.rbac import permissions_for
+from pipecloud.services.rbac import permissions_for,permissions_by_project
 from .models import FileVersion,FileReference,BooleanFieldUpgrade,FormBehavior
 from .role_access import grants,allowed_codes
-from .data_access import authorize
+from .form_access import accessible
 from .record_context import current
 
 
@@ -22,14 +21,18 @@ def page_policy(ctx,items):
     for file_id,table_id in references.values_list('file_id','row__table_id').distinct():
         by_file.setdefault(file_id,set()).add(table_id)
     table_ids=set().union(*by_file.values()) if by_file else set()
+    table_ids.update(item.table_id for item in items if item.table_id)
     tables={table.pk:table for table in BusinessTable.objects.filter(pk__in=table_ids)}
     backups=set(BooleanFieldUpgrade.objects.filter(backup_id__in=ids).values_list('backup_id',flat=True))
-    available=permissions_for(ctx.user,ctx.project);snapshot=grants(ctx.user,ctx.project) if not ctx.user.is_superuser else []
+    snapshot=grants(ctx.user,ctx.project) if not ctx.user.is_superuser else []
+    available=(permissions_for(ctx.user,ctx.project) if ctx.user.is_superuser else
+               permissions_by_project(ctx.user,ctx.project,snapshot={ctx.project.pk:snapshot}).get(ctx.project.pk,set()))
     writable={};group_cache={};context=current()
+    write_ids=set(accessible(ctx.project,write=True).filter(pk__in=table_ids).values_list('pk',flat=True))
     def table_write(table):
         if table.pk not in writable:
-            try:authorize(ctx.project,ctx.user,table,'update');writable[table.pk]=True
-            except (PermissionDenied,ObjectDoesNotExist):writable[table.pk]=False
+            writable[table.pk]=(table.pk in write_ids and 'form.record.edit' in allowed_codes(
+                ctx.user,ctx.project,{'form.record.edit'},table,snapshot=snapshot,group_cache=group_cache))
         return writable[table.pk]
     denied={pk for pk,table in tables.items() if not table_write(table)}
     blocked=Q(row__table_id__in=denied)|Q(row__platform_metadata__deleted_at__isnull=False)

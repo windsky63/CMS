@@ -34,7 +34,7 @@ class ApplicationFeatureBrowserTests(LiveServerTestCase):
                 result = subprocess.run(['node', str(script)], env=env, capture_output=True, text=True, encoding='utf-8', timeout=150)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(table.rows.get(pk=row.pk).values['code'], 'KEEP-001')
-            self.assertEqual(project.business_tables.count(), 46)
+            self.assertEqual(project.business_tables.count(), 45)
         finally:
             for item in BusinessTable.objects.all():
                 storage.drop_table(item)

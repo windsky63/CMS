@@ -11,6 +11,7 @@ from platform_core.form_access import resolve
 
 from . import plan_queries
 from .services import Repository, role_spec, process_sequence
+from .write_preparation import prepared_operation
 
 STATUS_FIELDS = {'cutting': 'material_cutting_status', 'welding': 'completed_flag',
                  'anti-corrosion': 'material_anti_corrosion_status'}
@@ -52,14 +53,16 @@ def ledger(ctx, repo, row, source_file, amount, kind, operation):
 def sync_status(ctx, key, completed):
     field = STATUS_FIELDS[key]
     for role in ('WeldStatusRow', 'WeldLibraryRow', 'MasterScheduleRow'):
-        repo, records = plan_queries.rows(ctx, role)
+        repo, records = plan_queries.rows(ctx, role, filters={'library_seq__in': list(completed)})
         existing = {row['values'].get('library_seq'): row for row in records}
+        pending = []
         for seq in completed:
             row = existing.get(seq)
             if row and row['values'].get(field) is not True:
-                save(repo, row, {field: True})
+                pending.append({'id':row['id'], 'revision':row['revision'], 'values':{field:True}})
             elif not row and role == 'WeldStatusRow':
-                repo.save({'library_seq': seq, field: True}, schema_revision=repo.table.revision, source='pipecloud.execution')
+                pending.append({'values':{'library_seq':seq, field:True}})
+        for _ in repo.save_batches(pending, schema_revision=repo.table.revision, source='pipecloud.execution'): pass
 
 
 def consume(ctx, completed, operation):
@@ -129,10 +132,14 @@ def coat(ctx, row, operation):
         raise ValidationError('防腐材料类型无效')
     field = 'pipe_no' if role == 'PipeMaterialRow' else 'material_code'
     identity = str(values.get('matched_resource') if field == 'pipe_no' else values.get('material_code'))
-    repo, stocks = plan_queries.rows(ctx, role)
-    _, sources = plan_queries.rows(ctx, 'DataSourceFile')
+    from pipecloud.services.business_tables import normalize
+    repo = Repository(ctx.project, ctx.user, role)
+    target_field = next(item for item in repo.table.fields if item['key'] == repo.binding['fields'][field])
+    _, sources = plan_queries.rows(ctx, 'DataSourceFile', filters={'source_key':
+        'anti-pipe-library' if field == 'pipe_no' else 'anti-fitting-library'})
     allowed = {source['values']['record_key'] for source in sources if source['values'].get('source_key') ==
                ('anti-pipe-library' if field == 'pipe_no' else 'anti-fitting-library')}
+    _, stocks = plan_queries.rows(ctx, role, repo=repo, filters={field: normalize(target_field, identity), 'source_file__in': list(allowed)})
     matches = [stock for stock in stocks if str(stock['values'].get(field)) == identity and stock['values'].get('source_file') in allowed]
     if len(matches) != 1:
         raise ValidationError('防腐材料对应库存不存在或不唯一')
@@ -152,6 +159,7 @@ def coat(ctx, row, operation):
 
 
 @transaction.atomic
+@prepared_operation
 def save_file(ctx, key, params, body, *, business_day=None):
     Project.objects.select_for_update().get(pk=ctx.project.pk)
     authorize(ctx)
@@ -171,6 +179,7 @@ def save_file(ctx, key, params, body, *, business_day=None):
     label = next(item['label'] for item in role_spec(repo.role)['fields'] if item['key'] == field)
     completed = set()
     anti_changed = []
+    pending = []
     for old, display, new in zip(records, payload['rows'], incoming):
         if not isinstance(new, dict) or set(new) != set(display) or any(new[column] != display[column] for column in display if column != label):
             raise ValidationError('只能修改当前工序完成字段，不能修改其他列、排序或替换计划行')
@@ -197,7 +206,8 @@ def save_file(ctx, key, params, body, *, business_day=None):
             elif seq := str(old['values'].get('library_seq') or '').strip():
                 completed.add(seq)
         if value != previous:
-            save(repo, old, {field: value})
+            pending.append({'id':old['id'],'revision':old['revision'],'values':{field:value}})
+    for _ in repo.save_batches(pending, schema_revision=repo.table.revision, source='pipecloud.execution'): pass
     if key == 'welding':
         _, welds = plan_queries.rows(ctx, 'WeldLibraryRow')
         state = {row['values']['library_seq']: row['values'] for row in welds}

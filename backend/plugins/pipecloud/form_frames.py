@@ -78,6 +78,8 @@ class _Transactions:
             from pipecloud.models import BusinessTable
             owners.update(BusinessTable.objects.filter(pk__in=current.snapshots).values_list('project_id', flat=True))
             list(Project.objects.select_for_update().filter(pk__in=owners).order_by('pk'))
+            from .write_preparation import prepared_business_writes
+            current.stack.enter_context(prepared_business_writes(current.ctx))
             for target in targets:
                 if repo(target.role).table.pk != target.table.pk: raise ValidationError('表单绑定已变化，请刷新后重试')
             for role, (table_id, mapping) in current.bindings.items():
@@ -125,7 +127,7 @@ def _source_dataframe(project, source_type, source_key, role, sheet_name=None):
 
 def _source(source_type, source_key, name, path):
     target = repo('DataSourceFile')
-    sources = target.rows(limit=50001)
+    sources = target.rows(limit=50001, filters={'source_type': source_type, 'source_key': source_key})
     found = next((row for row in sources if row['values'].get('source_type') == source_type and row['values'].get('source_key') == source_key), None)
     if found: return found['values']['record_key']
     key = f'computed:{uuid4().hex}'
@@ -142,9 +144,10 @@ def _write_frame(role, source_key, sheet, frame, remove_stale=True):
     target = repo(role); current = state()
     fields = {field['label']: field['key'] for field in role_spec(role)['fields'] if field['key'] not in INTERNAL}
     identity = {'PipeMaterialRow': 'pipe_no', 'FittingMaterialRow': 'material_code', 'WeldLibraryRow': 'library_seq', 'WeldPreScheduleRow': 'library_seq'}.get(role, 'row_index')
-    existing = [row for row in target.rows(limit=50001) if row['values'].get('source_file') == source_key and (row['values'].get('sheet_name') or 'Sheet1') == (sheet or 'Sheet1')]
+    existing = [row for row in target.rows(limit=50001, filters={'source_file': source_key}) if (row['values'].get('sheet_name') or 'Sheet1') == (sheet or 'Sheet1')]
     by_key = {_identifier(row['values'].get(identity)): row for row in existing}
     used = set()
+    pending, old_rows = [], []
     for index, record in enumerate(json.loads(frame.to_json(orient='records'))):
         values = {fields[label]: value for label, value in record.items() if label in fields}
         values.update(source_file=source_key, sheet_name=sheet, row_index=index)
@@ -153,8 +156,11 @@ def _write_frame(role, source_key, sheet, frame, remove_stale=True):
         used.add(key); old = by_key.get(key)
         if role in ('PipeMaterialRow', 'FittingMaterialRow') and not old:
             raise ValidationError('计算引用的库存记录已变化，不能重新创建库存')
-        row = target.save(values, row_id=old['id'] if old else None, revision=old['revision'] if old else None,
-                          schema_revision=target.table.revision, source='pipecloud.inventory' if role in ('PipeMaterialRow', 'FittingMaterialRow') else 'pipecloud.compute')
+        pending.append({'values': values, 'id': old['id'] if old else None, 'revision': old['revision'] if old else None})
+        old_rows.append(old)
+    source = 'pipecloud.inventory' if role in ('PipeMaterialRow', 'FittingMaterialRow') else 'pipecloud.compute'
+    for row, item, old in zip(target.save_batches(pending, schema_revision=target.table.revision, source=source), pending, old_rows):
+        values = item['values']
         if role in ('PipeMaterialRow', 'FittingMaterialRow'):
             quantity_field = 'remaining_length' if role == 'PipeMaterialRow' else 'stock_qty'
             delta = decimal(values.get(quantity_field)) - decimal(old['values'].get(quantity_field))
@@ -172,7 +178,7 @@ def _sync_library_dataframe(project, source_key, display_name, dataframe, differ
     with transaction.atomic():
         role = LIBRARIES[source_key]
         source_identity = _source('library', source_key, display_name, f'erp://library/{source_key}')
-        existing = [row for row in repo(role).rows(limit=50001) if row['values'].get('source_file') == source_identity]
+        existing = repo(role).rows(limit=50001, filters={'source_file': source_identity})
         sheet = existing[0]['values'].get('sheet_name') if existing else 'Sheet1'
         _write_frame(role, source_identity, sheet or 'Sheet1', dataframe, remove_stale=role == 'WeldLibraryRow')
 
@@ -193,10 +199,12 @@ def _sync_weld_status_values(project, rows):
         combined.setdefault(values['library_seq'], {}).update(values)
     for role in ('WeldStatusRow', 'WeldLibraryRow', 'MasterScheduleRow'):
         target = repo(role); existing = {row['values'].get('library_seq'): row for row in target.rows(limit=50001)}
+        pending = []
         for values in combined.values():
             old = existing.get(values['library_seq'])
             if not old and role != 'WeldStatusRow': continue
-            target.save(values, row_id=old['id'] if old else None, revision=old['revision'] if old else None, schema_revision=target.table.revision)
+            pending.append({'values': values, 'id': old['id'] if old else None, 'revision': old['revision'] if old else None})
+        for _ in target.save_batches(pending, schema_revision=target.table.revision): pass
 
 
 def _completed_anti_corrosion_resources(project):
@@ -212,8 +220,11 @@ def _completed_anti_corrosion_resources(project):
 
 def _set_no_anti_corrosion_placeholders(project, library_seqs):
     ensure_project_tables(project); target = repo('MasterScheduleRow'); count = 0
-    for row in target.rows(limit=50001):
+    pending = []
+    for row in target.rows(limit=50001, filters={'library_seq__in': list(library_seqs)}):
         if row['values'].get('library_seq') in library_seqs:
-            target.save({'anti_corrosion_order_no': '/', 'anti_corrosion_date': '/'}, row_id=row['id'], revision=row['revision'], schema_revision=target.table.revision)
+            pending.append({'id': row['id'], 'revision': row['revision'],
+                            'values': {'anti_corrosion_order_no': '/', 'anti_corrosion_date': '/'}})
             count += 1
+    for _ in target.save_batches(pending, schema_revision=target.table.revision): pass
     return count

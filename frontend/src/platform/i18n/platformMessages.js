@@ -1,6 +1,13 @@
 export const platformMessages = {
   'zh-CN': {
     logoutAction:'退出登录', userLabel:'用户', accountLabel:'账号', systemAdministrator:'系统管理员', ordinaryUser:'普通用户', personalMenu:'个人菜单', personalInfo:'个人信息', personalActions:'个人操作', applicationsLabel:'应用',
+    boardSaved: '看板已保存', refreshAfterSave: '保存已完成，数据刷新失败。请刷新查看，勿重复提交。',
+    taskFailed: '操作未完成，请检查任务记录', materialsReleased: '已释放所选材料', plansSavedReview: '计划已保存，部分数据未能同步',
+    importIssues: '整批未入库，请核对以下文件', offlineNotice: '网络连接已断开，等待恢复', preferenceFailed: '浏览器无法保存偏好设置，本次更改已撤销。',
+    operationDone: '操作已完成', taskCancelled: '任务已取消', pollingFailed: '任务已提交，暂时无法获取进度，请到任务中心核实。',
+    apiInvalidResponse: '服务返回的数据不完整，请刷新后重试。',
+    writeUnconfirmed: '无法确认操作结果，请先刷新核实，避免重复提交。',
+    requestReference: '请求编号 {id}',
     apiNetworkError: '网络连接失败，请重试', apiStatusError: '请求失败（{status}）', projectRequired: '请先选择应用', moreInfo: '更多信息',
     platformSettings: '系统设置', management: '后台管理', accountSettings: '账号设置', fileCenter: '文件中心', taskCenter: '任务中心',
     directoryCenter: '组织与字典', applicationManagement: '应用管理', pluginManagement: '插件管理', userManagement: '用户管理',
@@ -17,6 +24,13 @@ export const platformMessages = {
   },
   'en-US': {
     logoutAction:'Sign out', userLabel:'User', accountLabel:'Account', systemAdministrator:'System administrator', ordinaryUser:'User', personalMenu:'Account menu', personalInfo:'Account information', personalActions:'Account actions', applicationsLabel:'Applications',
+    boardSaved: 'Dashboard saved', refreshAfterSave: 'Saved, but refresh failed. Refresh the page without submitting again.',
+    taskFailed: 'Operation incomplete. Check the task history.', materialsReleased: 'Selected materials released', plansSavedReview: 'Plans saved with synchronization warnings',
+    importIssues: 'Batch not imported. Check the following files.', offlineNotice: 'Offline. Waiting for the connection to recover.', preferenceFailed: 'Browser preferences could not be saved. Change reverted.',
+    operationDone: 'Operation completed', taskCancelled: 'Task cancelled', pollingFailed: 'Job submitted. Progress unavailable. Check the task center.',
+    apiInvalidResponse: 'Incomplete response. Refresh and try again.',
+    writeUnconfirmed: 'Result unknown. Refresh to verify before submitting again.',
+    requestReference: 'Request ID {id}',
     apiNetworkError: 'Network connection failed. Please try again.', apiStatusError: 'Request failed ({status})', projectRequired: 'Please select an application', moreInfo: 'More information',
     platformSettings: 'System settings', management: 'Administration', accountSettings: 'Account settings', fileCenter: 'File center', taskCenter: 'Task center',
     directoryCenter: 'Organization & dictionaries', applicationManagement: 'Applications', pluginManagement: 'Plugins', userManagement: 'Users',

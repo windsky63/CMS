@@ -7,6 +7,7 @@ import {
 } from './business/services/pipecloudState'
 import { moduleKeys, localizedModuleTitle } from './business/services/navigationLabels'
 
+const section=ref('home')
 const expanded = ref([])
 const navigation = computed(() => [
   {key:'home',title:t('prefabHome'),route:'/pipecloud/home'},
@@ -45,34 +46,52 @@ function toggle(key) { expanded.value = expanded.value.includes(key) ? expanded.
   <v-card class="pipecloud-preferences" elevation="0">
     <div class="preferences-head"><v-icon icon="mdi-pipe" color="primary"/><div><h2>PipeCloud</h2><p>{{ $label("适用于当前浏览器中的 PipeCloud 应用。") }}</p></div></div>
     <div class="preference-row"><span>{{ $label("业务侧栏") }}</span><v-switch :model-value="sidebarCollapsed" :label="$label(&quot;折叠 PipeCloud 侧栏&quot;)" color="primary" hide-details @update:model-value="setSidebarCollapsed"/></div>
-    <v-expansion-panels multiple variant="accordion" class="preferences-sections">
-      <v-expansion-panel :title="$label(&quot;组件&quot;)"><v-expansion-panel-text>
-        <div class="component-tree">
-          <details v-for="group in componentGroups" :key="group.key" class="component-branch">
-            <summary><v-icon :icon="group.icon" size="20"/><span>{{ group.title }}</span><small>{{ componentItems(group).length }} {{ $label("项") }}</small><v-checkbox-btn :model-value="componentChecked(group)" :indeterminate="componentPartial(group)" :aria-label="$label(&quot;显示全部{p0}组件&quot;,{p0:(group.title)})" color="primary" @click.stop @update:model-value="value=>changeComponent(group,value)"/></summary>
-            <div class="component-children"><template v-for="node in group.children" :key="node.key">
-              <div v-if="node.kind" class="component-leaf"><span>{{node.title}}</span><v-switch :model-value="componentChecked(node)" :aria-label="node.title" color="primary" hide-details density="compact" @update:model-value="value=>changeComponent(node,value)"/></div>
-              <details v-else class="component-branch"><summary><span>{{node.title}}</span><v-checkbox-btn :model-value="componentChecked(node)" :indeterminate="componentPartial(node)" :aria-label="$label(&quot;显示全部{p0}组件&quot;,{p0:(node.title)})" color="primary" @click.stop @update:model-value="value=>changeComponent(node,value)"/></summary><div class="component-children"><div v-for="leaf in node.children" :key="leaf.key" class="component-leaf"><span>{{leaf.title}}</span><v-switch :model-value="componentChecked(leaf)" :aria-label="`${node.title} ${leaf.title}`" color="primary" hide-details density="compact" @update:model-value="value=>changeComponent(leaf,value)"/></div></div></details>
-            </template></div>
-          </details>
+    <v-tabs v-model="section" density="comfortable" color="primary" class="preferences-tabs">
+      <v-tab value="home">{{ $label('首页组件') }}</v-tab>
+      <v-tab value="business">{{ $label('业务看板') }}</v-tab>
+      <v-tab value="navigation">{{ $label('业务导航') }}</v-tab>
+    </v-tabs>
+    <div v-for="group in componentGroups" v-show="section===group.key" :key="group.key" class="component-tree">
+      <div class="component-heading">
+        <v-icon :icon="group.icon" size="18"/><span>{{ componentItems(group).filter(componentChecked).length }} / {{ componentItems(group).length }}</span>
+        <v-checkbox-btn class="group-toggle" :model-value="componentChecked(group)" :indeterminate="componentPartial(group)"
+          :label="$label('显示全部{p0}组件',{p0:$label(group.title)})" color="primary" @update:model-value="changeComponent(group,$event)"/>
+      </div>
+      <div class="component-grid">
+        <div v-for="node in group.children" :key="node.key" :class="node.kind?'component-leaf':'component-group'">
+          <template v-if="node.kind">
+            <span>{{node.title}}</span><v-switch :model-value="componentChecked(node)" :aria-label="node.title" color="primary" hide-details density="compact" @update:model-value="changeComponent(node,$event)"/>
+          </template>
+          <template v-else>
+            <div class="component-heading"><strong>{{node.title}}</strong>
+              <v-checkbox-btn class="group-toggle" :model-value="componentChecked(node)" :indeterminate="componentPartial(node)" :aria-label="$label('显示全部{p0}组件',{p0:node.title})" color="primary" @update:model-value="changeComponent(node,$event)"/>
+            </div>
+            <div v-for="leaf in node.children" :key="leaf.key" class="component-leaf">
+              <span>{{leaf.title}}</span><v-switch :model-value="componentChecked(leaf)" :aria-label="node.title+' '+leaf.title" color="primary" hide-details density="compact" @update:model-value="changeComponent(leaf,$event)"/>
+            </div>
+          </template>
         </div>
-      </v-expansion-panel-text></v-expansion-panel>
-      <v-expansion-panel :title="$label(&quot;业务导航&quot;)"><v-expansion-panel-text>
+      </div>
+    </div>
+    <div v-if="section==='navigation'">
         <div v-for="item in navigation" :key="item.key" class="navigation-preference">
           <div class="navigation-preference-row"><v-btn v-if="item.children" :icon="expanded.includes(item.key)?'mdi-chevron-down':'mdi-chevron-right'" size="x-small" variant="text" :aria-label="$label(&quot;展开或收起 {p0}&quot;,{p0:(item.title)})" @click="toggle(item.key)"/><v-switch :model-value="visible(item)" :label="item.title" color="primary" hide-details @update:model-value="value=>changeNavigation(item,value)"/></div>
           <div v-if="item.children&&expanded.includes(item.key)" class="navigation-preference-children"><v-switch v-for="child in item.children" :key="child.route" :model-value="isNavigationRouteVisible(child.route)" :label="child.title" :disabled="!visible(item)" color="primary" hide-details @update:model-value="value=>setNavigationRouteVisibility(child.route,value)"/></div>
         </div>
-      </v-expansion-panel-text></v-expansion-panel>
-    </v-expansion-panels>
+    </div>
   </v-card>
 </template>
 
 <style scoped>
-.pipecloud-preferences{padding:24px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
+.pipecloud-preferences{padding:18px 22px;border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--text)}
 .preferences-head{display:flex;gap:12px;align-items:center;margin-bottom:8px}.preferences-head h2{font-size:17px;margin:0}.preferences-head p{font-size:13px;color:var(--muted);margin-top:6px}
-.preference-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,300px);gap:24px;align-items:center;padding:20px 0;border-bottom:1px solid var(--line);font-size:14px}
-.preferences-sections{margin-top:20px}.preferences-sections :deep(.v-expansion-panel){background:var(--panel);color:var(--text)}
-.component-tree{border:1px solid var(--line);border-radius:12px;overflow:hidden}.component-branch>summary{display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;list-style:none}.component-branch>summary:before{content:"›";font-size:20px;color:var(--muted);transition:transform .15s}.component-branch[open]>summary:before{transform:rotate(90deg)}.component-branch>summary>span{flex:1;font-weight:600;font-size:14px}.component-branch>summary>small{color:var(--muted)}.component-branch+.component-branch,.component-leaf+.component-leaf{border-top:1px solid var(--line)}.component-children{margin-left:23px;padding-left:12px;border-left:1px solid var(--line)}.component-leaf{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 14px;font-size:13px}.component-leaf .v-switch{flex:0 0 auto}
+.preference-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,300px);gap:24px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.preferences-tabs :deep(.v-tab){min-width:0;padding-inline:12px}.preferences-tabs{margin:12px 0;border-bottom:1px solid var(--line)}
+.component-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:0 28px}
+.component-heading,.component-leaf{display:flex;align-items:center;gap:10px;font-size:14px;min-height:46px}
+.component-heading{color:var(--muted);font-size:13px}.component-heading strong{color:var(--strong)}
+.component-group,.component-leaf{border-top:1px solid var(--line)}
+.component-leaf{justify-content:space-between}.component-leaf .v-switch,.group-toggle{flex:0 0 auto;margin-left:auto}
 .navigation-preference-row{display:flex;align-items:center;gap:8px}.navigation-preference-children{padding-left:36px}.navigation-preference+.navigation-preference{border-top:1px solid var(--line)}
 @media(max-width:600px){.pipecloud-preferences{padding:18px}.preference-row{grid-template-columns:minmax(0,1fr);gap:12px}.navigation-preference-children{padding-left:20px}}
 </style>

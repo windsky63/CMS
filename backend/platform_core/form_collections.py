@@ -30,10 +30,11 @@ def managed_table(ctx, table_id):
 def fields_for(table):
     behavior=record_rules.behavior(table)
     calculated=set(behavior.formulas) if behavior else set()
+    from .registry import field_control
     fields=[]
     for field in table.fields:
-        if field.get('lookup') or field['key'] in calculated: continue
-        if field['type'] not in SUPPORTED or field.get('reference'):
+        if field.get('lookup') or field.get('serial') or field['key'] in calculated: continue
+        if field['type'] not in SUPPORTED or field.get('reference') or (field_control(field.get('control')) or {}).get('internal_only'):
             if field.get('required'): raise ValidationError('必填的关联、成员或附件字段暂不支持外链收集')
             continue
         fields.append(field)
@@ -112,7 +113,7 @@ def describe(token):
     link=active_link(token);table=link.table
     fields=[]
     for field in fields_for(table):
-        public={key:field[key] for key in ('key','label','type','required','options','layout') if key in field}
+        public={key:field[key] for key in ('key','label','type','required','options','layout','initial','visible_if','required_if') if key in field}
         public['multiline']=field.get('control')=='listing.multiline'
         if field['type']=='dictionary':
             from .directory import dictionary
@@ -120,7 +121,7 @@ def describe(token):
         fields.append(public)
     presentation=getattr(table,'presentation',None)
     return {'name':link.name,'form_name':table.name,'schemaRevision':table.revision,'fields':fields,
-            'layout':presentation.layout if presentation else [],'description':presentation.description if presentation else ''}
+            'layout':[node for node in presentation.layout if node['type'] != 'detail'] if presentation else [],'description':presentation.description if presentation else ''}
 
 
 @transaction.atomic

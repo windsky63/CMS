@@ -1,4 +1,5 @@
 <script setup>
+import LoadFailure from '../../../../../platform/LoadFailure.vue'
 import {language as uiLocale} from '../../../../../i18n'
 import { computed, ref, watch } from 'vue'
 import { useDisplay } from 'vuetify'
@@ -7,8 +8,7 @@ import DataVTable from '../../components/DataVTable.vue'
 import FileUploadDropzone from '../../components/FileUploadDropzone.vue'
 import InfoTooltip from '../../components/InfoTooltip.vue'
 import { localizedModuleDescription } from '../../services/navigationLabels'
-import { dashboardVisibility, displayDataPath, formatTime, setDashboardVisibility, t } from '../../services/pipecloudState'
-import { watchUiMessageSources } from '../../services/uiMessages'
+import { dashboardVisibility, displayDataPath, formatTime, setDashboardVisibility, t, tooltipsEnabled } from '../../services/pipecloudState'
 import { useApplication } from '../../../../../platform/applications'
 
 const { hasPermission } = useApplication()
@@ -19,6 +19,9 @@ const props = defineProps({
   activeModuleTitle: { type: String, required: true },
   arrivalActiveTab: { type: String, required: true },
   arrivalLoading: { type: Boolean, default: false },
+  withdrawing: Boolean,
+  withdrawalError: String,
+  todayError: String,
   arrivalError: { type: String, default: '' },
   arrivalDashboard: { type: Object, required: true },
   arrivalDashboardLoading: { type: Boolean, default: false },
@@ -36,7 +39,7 @@ const props = defineProps({
   arrivalFiles: { type: Object, required: true },
   arrivalFileRows: { type: Array, default: () => [] },
   arrivalFileTableColumns: { type: Array, default: () => [] },
-  arrivalImportCompleteKey: { type: Number, default: 0 },
+  arrivalImportFeedback: Object,
 })
 
 const emit = defineEmits([
@@ -48,6 +51,7 @@ const emit = defineEmits([
   'change-arrival-file',
   'change-arrival-sheet',
   'withdraw-arrival',
+  'clear-withdrawal-error',
 ])
 const mobileArrivalTabs = computed(() => [
   { title: t('arrivalManagement'), value: 'overview' },
@@ -58,12 +62,14 @@ const mobileArrivalTabs = computed(() => [
 const selectedArrivalUploadFiles = ref([])
 const dashboardCollapsed = ref(false)
 const withdrawalOpen = ref(false)
+watch(() => props.withdrawing, busy => {
+  if (!busy && !props.withdrawalError) withdrawalOpen.value = false
+})
 const arrivalImportResults = ref([])
 const arrivalImportActiveIndex = ref(0)
 const arrivalImportError = ref('')
-watchUiMessageSources([
-  ['arrival-import-error', 'error', arrivalImportError],
-])
+const feedback = ref(null)
+const previewLimit = 20
 const previewLoading = ref(false)
 const activeArrivalImportResult = computed(() => arrivalImportResults.value[arrivalImportActiveIndex.value] || null)
 const arrivalImportPreview = computed(() => {
@@ -120,6 +126,7 @@ async function setArrivalUploadFiles(files) {
 }
 
 async function previewArrivalFiles(files) {
+  feedback.value = null
   arrivalImportError.value = ''
   arrivalImportResults.value = []
   arrivalImportActiveIndex.value = 0
@@ -149,7 +156,6 @@ async function previewArrivalFiles(files) {
         id: `${file.name}-${file.size}-${file.lastModified}-${index}`,
         filename: file.name,
         sourceName: file.name,
-        confirmed: false,
         activeSheet,
         sheets,
         previews,
@@ -170,8 +176,6 @@ function buildArrivalSheetPreview(sheet) {
   const columns = Array.from({ length: columnCount }, (_, columnIndex) => {
     return stringifyExcelValue(headerRow.getCell(columnIndex + 1).value) || `${t('columnCount')} ${columnIndex + 1}`
   })
-  const previewLimit = 20
-  const rowCount = Math.max((sheet.rowCount || 1) - 1, 0)
   const rows = []
   for (let rowNumber = 2; rowNumber <= Math.min(sheet.rowCount, previewLimit + 1); rowNumber += 1) {
     const row = sheet.getRow(rowNumber)
@@ -184,10 +188,8 @@ function buildArrivalSheetPreview(sheet) {
   return {
     sheet: sheet.name,
     sheets: [],
-    total: rowCount,
     columns,
     rows,
-    previewLimit,
   }
 }
 
@@ -196,17 +198,14 @@ function buildEmptyArrivalPreview(file, index) {
     id: `${file.name}-${file.size}-${file.lastModified}-${index}`,
     filename: file.name,
     sourceName: file.name,
-    confirmed: false,
     activeSheet: '',
     sheets: [],
     previews: {},
     preview: {
       sheet: '',
       sheets: [],
-      total: 0,
       columns: [],
       rows: [],
-      previewLimit: 20,
     },
   }
 }
@@ -239,18 +238,26 @@ function changeArrivalImportSheet(sheet) {
 }
 
 function confirmArrivalImport() {
+  feedback.value = null
   emit('confirm-arrival-import', selectedArrivalUploadFiles.value)
 }
 
 function clearArrivalImport() {
+  feedback.value = null
   selectedArrivalUploadFiles.value = []
   arrivalImportResults.value = []
   arrivalImportActiveIndex.value = 0
   arrivalImportError.value = ''
 }
 
-watch(() => props.arrivalImportCompleteKey, () => {
-  clearArrivalImport()
+watch(() => props.arrivalImportFeedback, (result) => {
+  if (result?.type === 'success') clearArrivalImport()
+  feedback.value = result
+})
+watch(feedback, (result, _, onCleanup) => {
+  if (result?.type !== 'success') return
+  const timer = setTimeout(() => { feedback.value = null }, 3000)
+  onCleanup(() => clearTimeout(timer))
 })
 </script>
 
@@ -305,7 +312,8 @@ watch(() => props.arrivalImportCompleteKey, () => {
     </v-tabs>
     <v-window :model-value="arrivalActiveTab" @update:model-value="$emit('change-tab', $event)">
       <v-window-item value="overview">
-        <div class="arrival-tab-content">
+        <LoadFailure v-if="todayError" :message="todayError" :retry="() => $emit('refresh-today-arrival')" />
+        <div v-else class="arrival-tab-content">
           <section class="arrival-date-chart-panel">
             <div class="section-head arrival-date-chart-head">
               <div>
@@ -373,7 +381,8 @@ watch(() => props.arrivalImportCompleteKey, () => {
       </v-window-item>
 
       <v-window-item value="arrivalFiles">
-        <div class="arrival-tab-content">
+        <LoadFailure v-if="arrivalError" :message="arrivalError" :retry="() => $emit('refresh-arrival-files')" />
+        <div v-else class="arrival-tab-content">
           <div class="arrival-file-controls">
             <v-select
               :model-value="selectedArrivalFile"
@@ -396,7 +405,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
               @update:model-value="$emit('change-arrival-sheet', $event)"
             />
             <div class="arrival-file-meta">
-              <v-btn v-if="arrivalFileDetail.file?.receiptId && hasPermission('pipecloud.run')" color="warning" variant="tonal" :disabled="arrivalLoading" @click="withdrawalOpen=true">{{ $label("撤销到货单") }}</v-btn>
+              <v-btn v-if="arrivalFileDetail.file?.receiptId && hasPermission('pipecloud.run')" color="warning" variant="tonal" :disabled="arrivalLoading" @click="$emit('clear-withdrawal-error'); withdrawalOpen=true">{{ $label("撤销到货单") }}</v-btn>
               <span v-if="displayDataPath(arrivalFileDetail.file?.path)">{{ t('fileMetaPath', { value: displayDataPath(arrivalFileDetail.file?.path) }) }}</span>
               <span>{{ t('fileMetaRows', { value: arrivalFileDetail.total }) }}</span>
               <span>{{ t('fileMetaUpdatedAt', { value: formatTime(arrivalFileDetail.file?.updatedAt) }) }}</span>
@@ -450,15 +459,30 @@ watch(() => props.arrivalImportCompleteKey, () => {
                 @files-selected="setArrivalUploadFiles"
               />
               <div class="arrival-import-button-row">
-                <v-btn
-                  color="success"
-                  prepend-icon="mdi-file-sync-outline"
-                  :loading="arrivalLoading"
-                  :disabled="!hasPendingArrivalImport || previewLoading || Boolean(arrivalImportError)"
-                  data-tour="arrival-confirm" @click="confirmArrivalImport"
-                >
-                  {{ t('confirmImportAndUpdateStock') }}
-                </v-btn>
+                <div class="arrival-confirm-group">
+                  <v-tooltip v-if="tooltipsEnabled && hasPendingArrivalImport && !previewLoading" location="top" content-class="bg-primary">
+                    <template #activator="{ props: tooltipProps }">
+                      <v-btn
+                        v-bind="tooltipProps"
+                        icon="mdi-information"
+                        color="primary"
+                        variant="text"
+                        size="small"
+                        :aria-label="t('arrivalPreviewLimit', { count: previewLimit })"
+                      />
+                    </template>
+                    {{ t('arrivalPreviewLimit', { count: previewLimit }) }}
+                  </v-tooltip>
+                  <v-btn
+                    color="success"
+                    prepend-icon="mdi-file-sync-outline"
+                    :loading="arrivalLoading"
+                    :disabled="!hasPendingArrivalImport || previewLoading || Boolean(arrivalImportError)"
+                    data-tour="arrival-confirm" @click="confirmArrivalImport"
+                  >
+                    {{ t('confirmImportAndUpdateStock') }}
+                  </v-btn>
+                </div>
                 <v-btn
                   :loading="previewLoading"
                   :disabled="!selectedArrivalUploadFiles.length || arrivalLoading"
@@ -470,6 +494,14 @@ watch(() => props.arrivalImportCompleteKey, () => {
                 <v-btn :disabled="arrivalLoading || previewLoading || !selectedArrivalUploadFiles.length" @click="clearArrivalImport">{{ t('clear') }}</v-btn>
               </div>
             </div>
+            <v-alert v-if="feedback" :type="feedback.type" density="compact" class="arrival-import-alert"
+              role="alert" variant="tonal" closable @click:close="feedback = null">
+              <details v-if="feedback.errors?.length">
+                <summary>{{ t('importIssues') }} · {{ $label('查看详情') }}</summary>
+                <div v-for="(issue, index) in feedback.errors" :key="index">{{ issue }}</div>
+              </details>
+              <template v-else>{{ feedback.text }}</template>
+            </v-alert>
             <v-alert v-if="arrivalImportError" :text="arrivalImportError" type="error" density="compact" class="arrival-import-alert" />
             <div v-if="arrivalImportResults.length" class="arrival-import-preview">
               <div class="arrival-import-preview-layout">
@@ -522,20 +554,10 @@ watch(() => props.arrivalImportCompleteKey, () => {
                     </v-tabs>
                   </div>
 
-                  <v-alert
-                    v-if="activeArrivalImportResult"
-                    :type="activeArrivalImportResult.confirmed ? 'success' : 'warning'"
-                    variant="tonal"
-                    density="compact"
-                    class="arrival-import-alert"
-                  >
-                    {{ activeArrivalImportResult.confirmed ? t('confirmedImported') : t('waitingConfirm') }}：{{ activeArrivalImportResult.filename }}
-                    <span v-if="arrivalImportPreview.total">（{{ t('previewRowsSummary', { shown: arrivalImportPreviewRows.length, total: arrivalImportPreview.total }) }}）</span>
-                  </v-alert>
                   <DataVTable
                     :records="arrivalImportPreviewRows"
                     :columns="arrivalImportPreviewColumns.map((column) => ({ field: column, title: column, width: 150 }))"
-                    :height="360"
+                    height="100%"
                     :empty-text="t('noPreviewData')"
                   />
                 </div>
@@ -546,7 +568,7 @@ watch(() => props.arrivalImportCompleteKey, () => {
       </v-window-item>
     </v-window>
   </v-card>
-  <v-dialog v-model="withdrawalOpen" max-width="480"><v-card :title="$label(&quot;撤销到货单&quot;)"><v-card-text>{{ $label("确认撤销“") }}{{ arrivalFileDetail.file?.name }}{{ $label("”？未占用的库存将按入库流水扣回，原单据和流水保留；已有材料占用、使用或切割记录时无法撤销。") }}</v-card-text><v-card-actions><v-spacer/><v-btn @click="withdrawalOpen=false">{{ $label("取消") }}</v-btn><v-btn color="warning" @click="withdrawalOpen=false; $emit('withdraw-arrival', arrivalFileDetail.file.receiptId)">{{ $label("确认撤销") }}</v-btn></v-card-actions></v-card></v-dialog>
+  <v-dialog v-model="withdrawalOpen" max-width="480" :persistent="withdrawing"><v-card :title="$label(&quot;撤销到货单&quot;)"><v-card-text><v-alert v-if="withdrawalError" type="error" variant="tonal" class="mb-3">{{ withdrawalError }}</v-alert>{{ $label("确认撤销“") }}{{ arrivalFileDetail.file?.name }}{{ $label("”？未占用的库存将按入库流水扣回，原单据和流水保留；已有材料占用、使用或切割记录时无法撤销。") }}</v-card-text><v-card-actions><v-spacer/><v-btn :disabled="withdrawing" @click="withdrawalOpen=false">{{ $label("取消") }}</v-btn><v-btn color="warning" :loading="withdrawing" @click="$emit('withdraw-arrival', arrivalFileDetail.file.receiptId)">{{ $label("确认撤销") }}</v-btn></v-card-actions></v-card></v-dialog>
 </template>
 
 <style scoped>
@@ -767,7 +789,8 @@ watch(() => props.arrivalImportCompleteKey, () => {
   grid-template-columns: 280px minmax(0, 1fr);
   gap: 12px;
   align-items: stretch;
-  max-height: min(62vh, 560px);
+  height: clamp(260px, 62vh, 560px);
+  grid-template-rows: minmax(0, 1fr);
   overflow: hidden;
 }
 
@@ -877,16 +900,33 @@ watch(() => props.arrivalImportCompleteKey, () => {
 }
 
 .arrival-import-preview-main {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  max-height: 100%;
-  overflow: auto;
   gap: 12px;
 }
 
+.arrival-import-preview-main .library-toolbar {
+  flex: none;
+  margin-bottom: 0;
+}
+
+.arrival-import-preview-main .data-vtable-wrap {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 .arrival-import-alert {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   margin: 0;
+}
+
+.arrival-confirm-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .arrival-import-button-row {
@@ -899,9 +939,22 @@ watch(() => props.arrivalImportCompleteKey, () => {
 @media (max-width: 1100px) {
   .arrival-today-layout,
   .arrival-file-detail,
-  .arrival-file-controls,
-  .arrival-import-preview-layout {
+  .arrival-file-controls {
     grid-template-columns: 1fr;
+  }
+
+  .arrival-import-preview-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    height: auto;
+  }
+
+  .arrival-import-file-list {
+    max-height: 200px;
+  }
+
+  .arrival-import-preview-main {
+    height: clamp(260px, 55vh, 420px);
   }
 }
 </style>

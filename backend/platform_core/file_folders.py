@@ -2,9 +2,11 @@
 import re
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from pipecloud.models import Project
 from pipecloud.services.rbac import require_permission
+from .pagination import page_number
 from .data_access import authorize
 from .form_access import resolve
 from .models import FileFolder, StoredFile, FileUploadSession
@@ -59,7 +61,7 @@ def listing(ctx, *, table_id=None, parent_id=None, page=1):
     owner, table_id = scope(ctx, table_id)
     parent = get_in_scope(owner, table_id, parent_id)
     rows = FileFolder.objects.filter(project_id=owner, table_id=table_id, parent=parent).order_by('name', 'id')
-    page = max(1, int(page))
+    page = page_number(page)
     return {'folders': [payload(folder) for folder in rows[(page-1)*50:page*50]],
             'total': rows.count(), 'page': page, 'breadcrumbs': breadcrumbs(parent)}
 
@@ -140,10 +142,14 @@ def move_files(ctx, body):
     roots = [item for item in directories if not inside_selection(item.parent_id)]
     direct_files = [item for item in items if not inside_selection(item.folder_id)]
     names = set()
+    conflicts = Q(pk__in=[])
     for item in roots:
-        if item.name.casefold() in names or FileFolder.objects.filter(project_id=owner, table_id=table_id, parent=folder, name__iexact=item.name).exclude(pk=item.pk).exists():
+        if item.name.casefold() in names:
             raise ValidationError('目标位置已存在同名文件夹，整批移动未执行')
         names.add(item.name.casefold())
+        conflicts |= Q(name__iexact=item.name) & ~Q(pk=item.pk)
+    if roots and FileFolder.objects.filter(project_id=owner, table_id=table_id, parent=folder).filter(conflicts).exists():
+        raise ValidationError('目标位置已存在同名文件夹，整批移动未执行')
     target_id = folder.pk if folder else None
     moved_directories = [item for item in roots if item.parent_id != target_id]
     for item in moved_directories:

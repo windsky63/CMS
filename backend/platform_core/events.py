@@ -14,12 +14,31 @@ def publish(event, **payload):
     from .models import Event, Delivery
     with transaction.atomic():
         record = Event.objects.create(name=event, payload=payload)
-        Delivery.objects.bulk_create([Delivery(event=record, subscriber=key) for key in _handlers.get(event, {})])
+        deliveries = [Delivery(event=record, subscriber=key) for key in _handlers.get(event, {})]
+        Delivery.objects.bulk_create(deliveries)
         def dispatch():
             try: process(event_id=record.pk)
             except Exception: logging.getLogger(__name__).exception('Outbox fast delivery failed; worker will retry')
-        transaction.on_commit(dispatch)
+        if deliveries:
+            transaction.on_commit(dispatch)
     return record.pk
+
+
+def publish_many(event, payloads):
+    """Persist a bounded batch; subscribed events retain normal per-event dispatch.
+
+    Unlike publish(), this operation does not return event IDs. MySQL need not
+    return generated IDs for the unsubscribed bulk insert.
+    """
+    from .models import Event
+    if not isinstance(payloads, list) or not 1 <= len(payloads) <= 500:
+        raise ValueError('Event batches require 1 to 500 payloads')
+    with transaction.atomic():
+        if _handlers.get(event):
+            for payload in payloads:
+                publish(event, **payload)
+        else:
+            Event.objects.bulk_create([Event(name=event, payload=payload) for payload in payloads], batch_size=500)
 
 
 def process(event_id=None, limit=100):

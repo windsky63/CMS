@@ -21,6 +21,7 @@ import { setSelectedProjectId } from '../services/projectState'
 
 const route=useRoute(), router=useRouter(), {apps,reload}=inject('erpApps')
 const designPanel=computed(()=>visibleDesignExtensions.value.find(item=>item.id===tab.value)?.component)
+const designHeaderOpen=inject('designHeaderOpen',ref(false))
 const appId=computed(()=>Number(route.params.appId)), designing=computed(()=>route.params.mode==='design')
 const appName=computed(()=>apps.value.find(app=>app.id===appId.value)?.project_name||'应用')
 const formSearch=ref('')
@@ -40,11 +41,16 @@ const catalogSnapshot=ref(null)
 const tables=ref([]),nodes=ref([]),revision=ref(0),presentations=ref([]),permissions=ref([]),selected=ref(null),tab=ref('form')
 const error=ref(''),success=ref(''),loading=ref(false),busy=ref(false),builder=ref(null),workflow=ref(null),nodeEditor=ref(null),createKind=ref('')
 const deleteOpen=ref(false)
-const draft=ref({columns:[],description:'',title_field:'',revision:0}),savedDraft=ref('')
+const draft=ref({views:{},columns:[],description:'',title_field:'',revision:0}),savedDraft=ref('')
 const pageKind=computed(()=>flat.value.find(n=>n.id===selected.value)?.kind==='dashboard'?'dashboard':'form')
 const active=computed(()=>tables.value.find(t=>t.id===selected.value))
 const canDesign=computed(()=>permissions.value.includes('form.design'))
-const visibleDesignExtensions=computed(()=>designExtensions.value.filter(item=>(item.pageTypes||['form']).includes(pageKind.value)&&(!item.applicationPlugin||isPluginEnabled(apps.value.find(app=>app.id===appId.value),item.applicationPlugin))&&(!item.permissions||item.permissions.every(code=>permissions.value.includes(code)))))
+const visibleDesignExtensions=computed(()=>designExtensions.value.filter(item=>
+ (item.pageTypes||['form']).includes(pageKind.value)
+ &&(!item.applicationPlugin||isPluginEnabled(apps.value.find(app=>app.id===appId.value),item.applicationPlugin))
+ &&(!item.permissions||item.permissions.every(code=>permissions.value.includes(code)))
+ &&(!item.visibleFor||item.visibleFor(active.value))
+))
 const topDesignExtensions=computed(()=>visibleDesignExtensions.value.filter(item=>!item.featureMenu))
 const applicationPanel=computed(()=>tab.value==='application-features'||pageKind.value==='dashboard'||visibleDesignExtensions.value.find(item=>item.id===tab.value)?.scope==='application')
 const config=computed(()=>presentations.value.find(p=>p.table_id===selected.value))
@@ -73,7 +79,7 @@ function normalized(items){
  for(const t of tables.value)if(!used.has(t.id))result.push({id:`form-${t.id}`,name:t.name,kind:'form',table_id:t.id})
  return result
 }
-function setDraft(){draft.value={columns:config.value?.columns?.filter(k=>active.value?.fields.some(f=>f.key===k))||active.value?.fields.map(f=>f.key)||[],description:config.value?.description||'',title_field:config.value?.title_field||'',revision:config.value?.revision||0};savedDraft.value=JSON.stringify(draft.value)}
+function setDraft(){draft.value={views:JSON.parse(JSON.stringify(config.value?.views||{})),columns:config.value?.columns?.filter(k=>active.value?.fields.some(f=>f.key===k))||active.value?.fields.map(f=>f.key)||[],description:config.value?.description||'',title_field:config.value?.title_field||'',revision:config.value?.revision||0};savedDraft.value=JSON.stringify(draft.value)}
 async function discard(){
  if(isDiscardingPreview())return true
  if(await builder.value?.discard?.()===false)return false
@@ -211,7 +217,11 @@ async function savePresentation(){
  try{await postJson(`/projects/${appId.value}/forms/${selected.value}/presentation/`,draft.value,{method:'PATCH'});await load(selected.value);success.value='设置已保存'}catch(e){error.value=e.message}finally{busy.value=false}
 }
 function moveColumn(index,delta){const next=[...draft.value.columns];[next[index],next[index+delta]]=[next[index+delta],next[index]];draft.value.columns=next}
-async function changeFeature(){if(!await discard())return false;setDraft();return true}
+async function changeFeature(item){
+ const failure=await router.replace({path:route.path,query:{...route.query,feature:item.id}})
+ if(!failure)setDraft()
+ return !failure
+}
 async function changeTab(next){if(loading.value||next===tab.value)return;if(next==='form'&&pageKind.value!=='form')return;if(await discard()){success.value='';tab.value=next;setDraft();router.replace({path:route.path,query:{...route.query,tab:next,feature:next==='application-features'?route.query.feature:undefined}})}}
 watch(visibleDesignExtensions,items=>{if(route.query.tab&&items.some(item=>item.id===route.query.tab)&&loading.value)tab.value=route.query.tab})
 onBeforeRouteLeave(discard)
@@ -223,7 +233,11 @@ onBeforeUnmount(()=>{generation++;window.removeEventListener('beforeunload',befo
 <template>
  <div class="application-shell" :class="{'designing':designing}">
   <aside class="application-sidebar">
-   <div class="application-identity"><v-btn to="/home" icon="mdi-arrow-left" variant="text" size="small" :aria-label="$label(&quot;返回首页&quot;)" v-tooltip:bottom="$label(&quot;返回首页&quot;)"/><div class="application-name"><h2>{{appName}}</h2><small>{{ designing ? $label("应用设计") : $label("表单应用") }}</small></div></div>
+   <div class="application-identity">
+    <v-btn v-if="designing && !designHeaderOpen" :to="{path:`/apps/${appId}`,query:route.query}" icon="mdi-arrow-left" size="small" variant="text" :aria-label="$label('返回应用')" v-tooltip:bottom="$label('返回应用')"/>
+    <v-btn v-else to="/home" icon="mdi-arrow-left" variant="text" size="small" :aria-label="$label(&quot;返回首页&quot;)" v-tooltip:bottom="$label(&quot;返回首页&quot;)"/><div class="application-name"><h2>{{appName}}</h2><small>{{ designing ? $label("应用设计") : $label("表单应用") }}</small></div>
+    <v-btn v-if="designing" class="ml-auto" size="small" variant="text" :icon="designHeaderOpen?'mdi-chevron-up':'mdi-chevron-down'" :aria-expanded="designHeaderOpen" :aria-label="$label(designHeaderOpen?'收起顶部工具栏':'展开顶部工具栏')" v-tooltip:bottom="$label(designHeaderOpen?'收起顶部工具栏':'展开顶部工具栏')" @click="designHeaderOpen=!designHeaderOpen"/>
+   </div>
    <div class="application-menu-scroll" :aria-label="$label(&quot;应用表单导航&quot;)">
    <div class="menu-tools">
     <v-text-field v-model="formSearch" :placeholder="$label(&quot;搜索表单&quot;)" :aria-label="$label(&quot;搜索本应用表单&quot;)" prepend-inner-icon="mdi-magnify" density="compact" variant="outlined" hide-details clearable @click:clear="formSearch=''"/>
@@ -247,7 +261,7 @@ onBeforeUnmount(()=>{generation++;window.removeEventListener('beforeunload',befo
    <div v-if="!active&&!loading&&!applicationPanel" class="application-empty"><v-icon icon="mdi-file-document-plus-outline" size="60"/><h2>{{ designing ? $label("为应用创建第一张表单") : $label("应用暂无表单") }}</h2><p>{{ designing ? $label("在左侧菜单创建分组和表单，并配置层级。") : $label("点击右上角“设计”，配置表单、流程和菜单层级。") }}</p><v-btn v-if="designing && canDesign" color="primary" data-tour="create-form" @click="createForm"> {{ $label("新建表单") }} </v-btn></div>
    <div v-if="(active||applicationPanel)&&!loading" class="application-panel">
     <ApplicationFeatures v-if="designing&&tab==='application-features'" ref="workflow" :project-id="appId" :active="active" :tables="tables" :draft="draft" :busy="busy" :can-design="canDesign" :extensions="visibleDesignExtensions" :before-change="changeFeature" @changed="reloadApplication" @save="savePresentation" @create="createForm"/>
-    <component :is="designPanel" v-else-if="pageKind==='dashboard'&&(!designing||tab==='dashboard')" ref="workflow" :key="selected" :page-id="selected" :design-only="designing"/><TableBuilder v-else-if="!designing||tab==='form'" ref="builder" :key="`${appId}-${selected}-${designing}`" embedded :designer="designing" :catalog="catalogSnapshot" :table-id="selected" :columns="config?.columns" :description="config?.description" :title-field="config?.title_field" @changed="load"/>
+    <component :is="designPanel" v-else-if="pageKind==='dashboard'&&(!designing||tab==='dashboard')" ref="workflow" :key="selected" :page-id="selected" :design-only="designing"/><TableBuilder v-else-if="!designing||tab==='form'" ref="builder" :key="`${appId}-${selected}-${designing}`" embedded :designer="designing" :catalog="catalogSnapshot" :table-id="selected" :views="config?.views" :columns="config?.columns" :description="config?.description" :title-field="config?.title_field" @changed="load"/>
     <component v-else-if="designPanel" :is="designPanel" ref="workflow" :key="`${tab}-${selected}`" design-only :project-id="appId" :table-id="selected" :active="active" :draft="draft" :busy="busy" :can-design="canDesign&&!active?.shared" @save="savePresentation" @created="formCreated"/>
    </div>
   </section>
@@ -289,8 +303,8 @@ onBeforeUnmount(()=>{generation++;window.removeEventListener('beforeunload',befo
 <style scoped>.menu-tools :deep(.v-field__input){min-height:30px;padding-block:3px}.menu-tools :deep(.v-field__prepend-inner),.menu-tools :deep(.v-field__append-inner){padding-top:4px}.menu-icon-picker{display:grid;grid-template-columns:repeat(8,1fr);gap:6px;margin-bottom:16px}.menu-icon-picker button{display:grid;place-items:center;padding:8px;border:1px solid var(--line);border-radius:6px}.menu-icon-picker .chosen{border-color:var(--primary);background:var(--sidebar-active)}</style>
 
 <style scoped>
-.designing{height:calc(100dvh - var(--app-header-height) - env(safe-area-inset-top));min-height:0;overflow:hidden}
-.designing .application-content{height:100%;display:flex;flex-direction:column;overflow:hidden}
+.designing{height:calc(100dvh - var(--design-header-height, var(--app-header-height)) - env(safe-area-inset-top));min-height:0;overflow:hidden}
+.designing .application-content{height:100%;padding-top:8px;display:flex;flex-direction:column;overflow:hidden}
 .designing .design-tabs{flex-shrink:0}
 .designing .application-panel{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .designing .application-panel>:deep(.v-card){height:100%;display:flex;flex-direction:column;min-height:0}

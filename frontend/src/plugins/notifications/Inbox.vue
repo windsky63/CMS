@@ -1,4 +1,5 @@
 <script setup>
+import SearchPopover from '../../components/SearchPopover.vue'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { language } from '../../i18n'
@@ -39,7 +40,7 @@ onBeforeUnmount(()=>{alive=false;generation++;clearTimeout(searchTimer)})
   <main class="notification-main">
   <div v-if="!compact" class="notification-toolbar">
    <v-select v-model="status" :items="[{title:$label('未读消息'),value:'unread'},{title:$label('已读消息'),value:'read'},{title:$label('全部消息'),value:'all'}]" :label="$label('消息状态')" hide-details density="compact"/>
-   <template v-if="!compact"><v-select v-model="project" :items="[{title:$label('全部应用'),value:null},...apps.map(app=>({title:app.project_name,value:app.id}))]" :label="$label('所属应用')" hide-details density="compact"/><v-text-field v-model="search" :label="$label('搜索消息')" prepend-inner-icon="mdi-magnify" hide-details density="compact" clearable @keyup.enter="applySearch" @click:clear="search=''"/></template>
+   <template v-if="!compact"><v-select v-model="project" :items="[{title:$label('全部应用'),value:null},...apps.map(app=>({title:app.project_name,value:app.id}))]" :label="$label('所属应用')" hide-details density="compact"/><SearchPopover v-model="search" :label="$label('搜索消息')"/></template>
    <v-btn variant="text" :loading="loading" :disabled="marking" @click="load">{{ $label('刷新') }}</v-btn>
   </div>
   <div v-if="!compact" class="notification-summary"><span>{{ $label('未读 {count} 条',{count:unread}) }}<template v-if="!compact"> · {{ $label('符合筛选 {count} 条',{count:total}) }}</template></span><v-btn v-if="rows.some(item=>!item.read)" variant="text" size="small" :loading="marking" :disabled="loading" @click="mark(rows.filter(item=>!item.read))">{{ $label('本页标为已读') }}</v-btn></div>

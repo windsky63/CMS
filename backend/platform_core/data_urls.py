@@ -8,6 +8,7 @@ urlpatterns=[
     path('tables/<int:table_id>/query/',views.records),
     path('tables/<int:table_id>/batch/',views.batch_records),
     path('tables/<int:table_id>/batch-delete/',views.batch_delete),
+    path('tables/<int:table_id>/formula-preview/',views.preview_formulas),
     path('tables/<int:table_id>/capabilities/',views.capabilities),
     path('tables/<int:table_id>/behavior/',views.behavior),
     path('tables/<int:table_id>/trash/',views.trash),

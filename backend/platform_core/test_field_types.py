@@ -75,6 +75,8 @@ class NativeFieldsTests(TransactionTestCase):
         self.assertFalse(self.table.rows.exists());self.assertFalse(storage.table_model(self.table).objects.exists())
 
     def test_record_trash_restore_preserves_attachment_references(self):
+        self.table.recycle_bin_enabled = True
+        self.table.save(update_fields=['recycle_bin_enabled'])
         item=self.upload();row=self.write({'code':'A','attachment':[item['id']]})
         delete(self.project,self.actor,self.table.pk,row['id'],row['revision'])
         self.assertTrue(FileReference.objects.filter(row_id=row['id']).exists())

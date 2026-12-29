@@ -5,6 +5,7 @@ from django.db import connection
 from django.db.models import Q
 from django.db.models.expressions import RawSQL
 from pipecloud.services.rbac import require_permission
+from .pagination import page_number
 from . import files, file_folders
 from .data_access import authorize
 from .form_access import accessible
@@ -70,7 +71,7 @@ def listing(ctx, params, *, extensions=('pcf', 'idf')):
     directories = FileFolder.objects.filter(project=ctx.project, table_id=table_id, parent=folder).order_by('name', 'id')
     if search: directories = directories.filter(name__icontains=search)
     folder_total, file_total = directories.count(), rows.count()
-    page = max(1, int(params.get('page', 1)))
+    page = page_number(params.get('page', 1), PAGE_SIZE)
     start, end = (page-1)*PAGE_SIZE, page*PAGE_SIZE
     breadcrumbs=file_folders.breadcrumbs(folder)
     return {'folders': [file_folders.payload(item) for item in directories[start:end]],

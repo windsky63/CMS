@@ -6,6 +6,12 @@ const manifests=[]
 for(const name of await readdir(new URL('../src/plugins/',import.meta.url),{withFileTypes:true}))if(name.isDirectory())manifests.push((await import(`../src/plugins/${name.name}/manifest.js`)).default)
 const remote=items=>({api_version:1,plugins:items.map(p=>({id:p.id,version:p.version,apiVersion:p.apiVersion,requires:p.requires||[],fieldControls:(p.fieldControls||[]).map(c=>({id:c.id,baseType:c.baseType}))}))})
 test('all production manifests are valid',()=>assert.ok(validateManifests(manifests).length>=5))
+test('业务规则只在规则由插件接管时隐藏',()=>{
+ const tab=manifests.find(p=>p.id==='listing').designTabs.find(t=>t.id==='behavior')
+ assert.equal(tab.visibleFor({design_policy:{behavior_locked:true}}),false)
+ assert.equal(tab.visibleFor({design_policy:{schema_locked:true}}),true)
+ assert.equal(tab.visibleFor({}),true)
+})
 
 test('management links require plugin-scoped IDs, declared routes and explicit visibility',()=>{
  const plugin={id:'example',version:'1.0.0',apiVersion:1,routes:[{path:'/management/example'}]}

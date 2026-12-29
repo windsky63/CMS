@@ -47,7 +47,7 @@ class PipeCloudMenuProvisioningTests(TransactionTestCase):
         bound_ids = set(FormBinding.objects.filter(workspace__project=self.project).values_list('table_id', flat=True))
         placed = [node['table_id'] for node in flatten(root['children']) if node['kind'] == 'form']
         self.assertEqual(set(placed), bound_ids)
-        self.assertEqual(len(placed), 45)
+        self.assertEqual(len(placed), 44)
         self.assertEqual(manual.rows.get(pk=record.pk).values['code'], 'KEEP-1')
 
     def test_repeated_enable_does_not_duplicate_or_reorder_menu(self):
@@ -58,8 +58,8 @@ class PipeCloudMenuProvisioningTests(TransactionTestCase):
         after = ApplicationMenu.objects.get(project=self.project)
         self.assertEqual(after.nodes, before.nodes)
         self.assertEqual(after.revision, before.revision)
-        self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 45)
-        self.assertEqual(BindingAudit.objects.filter(workspace__project=self.project).count(), 45)
+        self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 44)
+        self.assertEqual(BindingAudit.objects.filter(workspace__project=self.project).count(), 44)
 
     def test_default_dashboard_uses_public_queries_and_preserves_customization(self):
         from platform_core.context import Context
@@ -92,7 +92,7 @@ class PipeCloudMenuProvisioningTests(TransactionTestCase):
         menu = ApplicationMenu.objects.get(project=self.project)
         self.assertEqual(menu.nodes[0], nodes[0])
         root = next(item for item in menu.nodes if item['id'] == 'pipecloud')
-        self.assertEqual(len([item for item in flatten(root['children']) if item['kind'] == 'form']), 44)
+        self.assertEqual(len([item for item in flatten(root['children']) if item['kind'] == 'form']), 43)
         self.assertEqual(len([item for item in flatten(menu.nodes) if item.get('table_id') == customized.table_id]), 1)
         from .models import MenuProvisioningAudit
         self.assertTrue(MenuProvisioningAudit.objects.filter(project=self.project, previous=nodes).exists())
@@ -120,6 +120,6 @@ class PipeCloudMenuProvisioningTests(TransactionTestCase):
                 self.enable()
         before = dict(BusinessTable.objects.filter(project=self.project).values_list('name', 'pk'))
         self.enable()
-        self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 45)
+        self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 44)
         for name, pk in before.items():
             self.assertEqual(BusinessTable.objects.get(project=self.project, name=name).pk, pk)

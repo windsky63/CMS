@@ -6,11 +6,12 @@ import uuid
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, RequestDataTooBig, ValidationError
 from django.db import DatabaseError
+from django.db.models import Prefetch
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 
 from . import services
-from .models import APIAudit, APIKey
+from .models import APIAudit, APIKey, APIKeyGrant
 from .schema import document
 
 
@@ -60,7 +61,10 @@ def keys(request, payload):
     if request.method == 'POST':
         key, token = services.create_key(request.user, payload)
         return {'key': services.serialize(key), 'secret': token}
-    return {'keys': [services.serialize(key) for key in APIKey.objects.select_related('actor').order_by('-created_at')]}
+    grants = APIKeyGrant.objects.select_related('project', 'table').order_by('project_id', 'table_id')
+    keys = APIKey.objects.select_related('actor').prefetch_related(
+        Prefetch('grants', queryset=grants, to_attr='serialized_grants')).order_by('-created_at')
+    return {'keys': [services.serialize(key) for key in keys]}
 
 
 @management(['PATCH'])

@@ -23,6 +23,13 @@ NATIVE_TYPES = {'pipecloud.json': 'json', 'pipecloud.datetime': 'datetime',
 
 
 @lru_cache(maxsize=1)
+def retired_specs():
+    root = Path(settings.BASE_DIR) / 'initial_data/pipecloud'
+    retired = json.loads((root / 'v4/role_policy.json').read_text(encoding='utf-8'))['retired_roles']
+    return {role['id']: role for role in json.loads((root / 'v1/catalog.json').read_text(encoding='utf-8'))['roles'] if role['id'] in retired}
+
+
+@lru_cache(maxsize=1)
 def templates():
     source = Path(settings.BASE_DIR) / 'initial_data/pipecloud/v1/catalog.json'
     roles = json.loads(source.read_text(encoding='utf-8'))['roles']
@@ -42,7 +49,7 @@ def templates():
             if correction:
                 field['type'] = correction['type']
                 role['metadata'][field['key']]['default'] = correction['default']
-    return {role['id']: role for role in roles}
+    return {role['id']: role for role in roles if role['id'] not in retired_specs()}
 
 
 def role_spec(role):
@@ -75,6 +82,11 @@ def check_table(project, role, binding):
     table = resolve_private(project, binding['table_id'])
     if table.schema_busy:
         raise ValidationError('绑定表单结构正在更新')
+    from .write_preparation import state, for_role
+    prepared = state(project)
+    signature = (role, table.pk, table.revision, tuple(sorted(binding['fields'].items())))
+    if prepared is not None and signature in prepared['checked']:
+        return table
     fields = {f['key']: f for f in table.fields}
     spec = role_spec(role)
     for field in spec['fields']:
@@ -85,19 +97,27 @@ def check_table(project, role, binding):
         if field['required'] and not target['required'] or field['unique'] and not target['unique']:
             raise ValidationError(f'{field["label"]}的必填或唯一约束不匹配')
     for key, target_role in role_spec(role)['relations'].items():
-        target_binding = FormBinding.objects.filter(workspace__project=project, role=target_role).first()
+        target_binding = for_role(project, target_role)
         if not target_binding:
             raise ValidationError(f'请先绑定关联表单：{role_spec(target_role)["name"]}')
         expected = {'table': f'custom:{target_binding.table_id}', 'field': target_binding.fields['record_key']}
         if fields[binding['fields'][key]].get('reference') != expected:
             raise ValidationError(f'{key}须在 CMS 表单设计中关联到{role_spec(target_role)["name"]}的记录标识')
+    if prepared is not None:
+        prepared['checked'].add(signature)
     return table
 
 
 def config(project, actor):
     require_application(project, actor, 'pipecloud')
+    from .write_preparation import state
+    prepared = state(project)
+    if prepared is not None:
+        return {'revision': prepared['revision'], 'values': {'bindings': {
+            role: {'table_id': item.table_id, 'fields': item.fields}
+            for role, item in prepared['roles'].items() if role not in retired_specs()}}}
     workspace = Workspace.objects.filter(project=project).first()
-    bindings = {b.role: {'table_id': b.table_id, 'fields': b.fields} for b in workspace.bindings.all()} if workspace else {}
+    bindings = {b.role: {'table_id': b.table_id, 'fields': b.fields} for b in workspace.bindings.all() if b.role not in retired_specs()} if workspace else {}
     return {'revision': workspace.revision if workspace else 0, 'values': {'bindings': bindings}}
 
 
@@ -219,21 +239,15 @@ class Repository:
             values[key] = value
         return values
 
-    def save(self, values, *, row_id=None, revision=None, schema_revision=None, source='pipecloud'):
+    def _authorize_write(self, updating=False):
         resolve(self.project, self.table.pk, write=True)
-        require_permission(self.actor, self.project, 'form.record.edit' if row_id else 'form.record.create')
+        require_permission(self.actor, self.project, 'form.record.edit' if updating else 'form.record.create')
         from platform_core.role_access import require
-        require(self.actor, self.project, 'form.record.edit' if row_id else 'form.record.create', self.table)
+        require(self.actor, self.project, 'form.record.edit' if updating else 'form.record.create', self.table)
+
+    def _record_values(self, values, record=None):
         if not isinstance(values, dict) or set(values) - self.binding['fields'].keys():
             raise ValidationError('业务记录字段无效')
-        # Client schema revisions are mandatory: stale forms must not silently write a new structure.
-        if schema_revision != self.table.revision:
-            raise ValidationError('表结构已更新，请刷新后重试')
-        record = None
-        if row_id:
-            record = self.table.rows.filter(pk=row_id).first()
-            if not record:
-                raise ValidationError('记录不存在或不属于绑定表单')
         raw = deepcopy(record.values) if record else {self.binding['fields'][key]: meta['default'] for key, meta in role_spec(self.role)['metadata'].items() if meta.get('default') is not None}
         for key, value in values.items():
             meta = role_spec(self.role)['metadata'].get(key, {})
@@ -248,9 +262,74 @@ class Repository:
             raise ValidationError('已有记录的标识不能修改')
         if not record and not raw.get(identity):
             raw[identity] = uuid4().hex
+        return raw
+
+    def save(self, values, *, row_id=None, revision=None, schema_revision=None, source='pipecloud'):
+        self._authorize_write(updating=bool(row_id))
+        # Client schema revisions are mandatory: stale forms must not silently write a new structure.
+        if schema_revision != self.table.revision:
+            raise ValidationError('表结构已更新，请刷新后重试')
+        record = None
+        if row_id:
+            record = self.table.rows.filter(pk=row_id).first()
+            if not record:
+                raise ValidationError('记录不存在或不属于绑定表单')
+        raw = self._record_values(values, record)
         with mutation(self.actor,self.project,source=source):
             return forms.save_row(self.project, self.table.pk,
                                   {'schemaRevision': schema_revision, 'revision': revision, 'values': raw}, row_id)
+
+    def create_many(self, records, *, schema_revision, source='pipecloud'):
+        """Create a bounded batch using the same repository mapping and CMS service."""
+        if not isinstance(records, list) or not 1 <= len(records) <= 500:
+            raise ValidationError('每批接受 1 至 500 条记录')
+        if schema_revision != self.table.revision:
+            raise ValidationError('表结构已更新，请刷新后重试')
+        payloads = []
+        for values in records:
+            self._authorize_write()
+            payloads.append({'schemaRevision': schema_revision, 'values': self._record_values(values)})
+        with mutation(self.actor, self.project, source=source):
+            return forms.create_rows(self.project, self.table.pk, payloads)
+
+    @transaction.atomic
+    def save_many(self, records, *, schema_revision, source='pipecloud'):
+        from itertools import groupby
+        from platform_core.record_rules import supports_batch_creation
+        if not isinstance(records, list) or not 1 <= len(records) <= 500:
+            raise ValidationError('每批接受 1 至 500 条记录')
+        if any(not isinstance(item, dict) or set(item) - {'id', 'revision', 'values'}
+               or not isinstance(item.get('values'), dict) for item in records):
+            raise ValidationError('批量业务记录格式无效')
+        if schema_revision != self.table.revision:
+            raise ValidationError('表结构已更新，请刷新后重试')
+        ids = [item['id'] for item in records if item.get('id')]
+        if len(set(ids)) != len(ids) or not supports_batch_creation():
+            return [self.save(item['values'], row_id=item.get('id'), revision=item.get('revision'),
+                    schema_revision=schema_revision, source=source) for item in records]
+        existing = {row.pk: row for row in self.table.rows.filter(pk__in=ids)}
+        if len(existing) != len(ids):
+            raise ValidationError('记录不存在或不属于绑定表单')
+        saved = []
+        with mutation(self.actor, self.project, source=source):
+            for updating, items in groupby(records, key=lambda item: bool(item.get('id'))):
+                payloads = []
+                for item in items:
+                    self._authorize_write(updating=updating)
+                    raw = self._record_values(item['values'], existing[item['id']] if updating else None)
+                    payloads.append({**item, 'schemaRevision': schema_revision, 'values': raw})
+                saved.extend((forms.update_rows if updating else forms.create_rows)(self.project, self.table.pk, payloads))
+        return saved
+
+    def save_batches(self, records, *, schema_revision, source='pipecloud', size=200):
+        from itertools import islice
+        if type(size) is not int or not 1 <= size <= 500:
+            raise ValidationError('每批接受 1 至 500 条记录')
+        iterator = iter(records)
+        while True:
+            chunk = list(islice(iterator, size))
+            if not chunk: return
+            yield from self.save_many(chunk, schema_revision=schema_revision, source=source)
 
 
 @transaction.atomic
@@ -262,16 +341,14 @@ def save_records(project, actor, role, body):
     records = body.get('records')
     if not isinstance(records, list) or not 1 <= len(records) <= 500:
         raise ValidationError('每批接受 1 至 500 条记录')
-    result = []
     for item in records:
         if not isinstance(item, dict):
             raise ValidationError('记录格式无效')
-        values = item.get('values')
-        if not isinstance(values, dict):
-            raise ValidationError('记录字段无效')
-        row = repo.save(values, row_id=item.get('id'), revision=item.get('revision'), schema_revision=body.get('schemaRevision'), source='pipecloud.records')
-        result.append(forms.record_payload(row))
-    return result
+    from .write_preparation import prepared_business_writes
+    from types import SimpleNamespace
+    with prepared_business_writes(SimpleNamespace(project=project)):
+        return [forms.record_payload(row) for row in repo.save_many(records,
+            schema_revision=body.get('schemaRevision'), source='pipecloud.records')]
 
 
 def process_sequence(ctx):

@@ -13,6 +13,7 @@ from pipecloud.services.rbac import require_permission
 from platform_core import files
 from .models import ArrivalImport
 from .services import Repository, role_spec
+from .write_preparation import prepared_operation, prepared_business_writes
 
 LIMIT = 10000
 INTERNAL = {'record_key', 'source_file', 'sheet_name', 'row_index'}
@@ -50,6 +51,7 @@ def lock_resources(ctx):
 def read_workbook(content):
     workbook = open_workbook(content, max_bytes=256 * 1024 * 1024, data_only=True)
     result = []; count = 0
+    missing_codes = []
     try:
         for sheet in workbook:
             if (sheet.max_column or 0) > 1000 or (sheet.max_row or 0) > LIMIT + 1:
@@ -68,6 +70,7 @@ def read_workbook(content):
             mapped = [labels[key] for key in header if key]
             if len(mapped) != len(set(mapped)): raise ValidationError(f'{sheet.title} 存在指向同一业务字段的重复列')
             rows = []
+            missing_rows = []
             for index, cells in enumerate(iterator, 2):
                 if all(value is None or str(value).strip() == '' for value in cells): continue
                 count += 1
@@ -75,7 +78,9 @@ def read_workbook(content):
                 values = {labels[key]: value.isoformat() if isinstance(value, (date, datetime)) else str(value).strip() if value is not None else ''
                           for key, value in zip(header, cells) if key}
                 if role == 'ArrivalMaterialRow':
-                    if not values.get('material_code_ncc'): raise ValidationError(f'{sheet.title} 第 {index} 行材料代码为空')
+                    if not values.get('material_code_ncc'):
+                        missing_rows.append(index)
+                        continue
                     quantity = decimal(values.get('actual_arrival_qty'))
                     if quantity <= 0: quantity = decimal(values.get('shipment_qty'))
                     if quantity <= 0 or decimal(values.get('actual_arrival_qty')) < 0 or decimal(values.get('shipment_qty')) < 0:
@@ -85,9 +90,15 @@ def read_workbook(content):
                     if pipe and (pieces < 1 or pieces != pieces.to_integral_value() or pieces > LIMIT):
                         raise ValidationError(f'{sheet.title} 第 {index} 行管子支数无效')
                 rows.append(dict(values, sheet_name=sheet.title, row_index=index - 2))
+            if missing_rows:
+                numbers = '、'.join(map(str, missing_rows[:20]))
+                summary = f'（共 {len(missing_rows)} 行）' if len(missing_rows) > 20 else ''
+                missing_codes.append(f'{sheet.title} 第 {numbers} 行材料代码为空{summary}')
             result.append((role, rows))
     finally:
         workbook.close()
+    if missing_codes:
+        raise ValidationError(missing_codes)
     if not any(role == 'ArrivalMaterialRow' and rows for role, rows in result):
         raise ValidationError('到货单没有材料明细')
     return result
@@ -172,13 +183,19 @@ def upload(ctx, uploaded):
     authorize(ctx)
     if not uploaded or len(uploaded) > 50: raise ValidationError('每次请选择 1 至 50 个到货文件')
     prepared = []; digests = set(); names = set()
+    errors = []
     for content in uploaded:
         if PurePath(content.name).suffix.lower() != '.xlsx' or content.name.startswith('~$'):
             raise ValidationError('到货单仅支持 XLSX 文件')
         name, _, digest = files.inspect_upload(content)
         if digest in digests or name in names: raise ValidationError('同一批次包含重复到货单')
         digests.add(digest); names.add(name)
-        prepared.append((content, digest, read_workbook(content)))
+        try:
+            prepared.append((content, digest, read_workbook(content)))
+        except ValidationError as exc:
+            errors.append(f'{name}：{"；".join(exc.messages)}')
+    if errors:
+        raise ValidationError(errors)
     # File storage has its own durable audit. Posting below is one transaction,
     # including every stock delta and ledger row; failed posting leaves only the
     # uploaded source file in the private file center, never partial inventory.
@@ -190,7 +207,7 @@ def upload(ctx, uploaded):
         item = files.upload(ctx, content, table_id=source_repo.table.pk)
         staged.append((item, digest, sheets))
     posted = []
-    with transaction.atomic():
+    with transaction.atomic(), prepared_business_writes(ctx):
         lock_resources(ctx)
         for item, digest, sheets in staged:
             if ArrivalImport.objects.filter(project=ctx.project, active_digest=digest).exists() or ArrivalImport.objects.filter(project=ctx.project, withdrawn_at__isnull=True, file__name=item['name']).exists():
@@ -205,8 +222,8 @@ def upload(ctx, uploaded):
             materials = []
             for role, rows in sheets:
                 repo = Repository(ctx.project, ctx.user, role)
-                for index, values in enumerate(rows):
-                    repo.save(dict(values, record_key=f'arrival:{uuid4().hex}', source_file=receipt.source_key), schema_revision=repo.table.revision, source='pipecloud.arrival')
+                pending = ({'values': dict(values, record_key=f'arrival:{uuid4().hex}', source_file=receipt.source_key)} for values in rows)
+                for _ in repo.save_batches(pending, schema_revision=repo.table.revision, source='pipecloud.arrival'): pass
                 if role == 'ArrivalMaterialRow': materials.extend(rows)
             post_inventory(ctx, receipt, materials)
             posted.append(file_payload(receipt))
@@ -214,12 +231,19 @@ def upload(ctx, uploaded):
 
 
 def file_payload(receipt):
+    versions = getattr(receipt.file, '_arrival_original_versions', None)
+    if versions is None:
+        version = receipt.file.versions.get(number=1)
+    else:
+        if not versions: raise receipt.file.versions.model.DoesNotExist()
+        version = versions[0]
     return {'receiptId': receipt.pk, 'name': receipt.file.name, 'path': f'erp://files/{receipt.file_id}',
-            'updatedAt': receipt.created_at, 'size': receipt.file.versions.get(number=1).size,
+            'updatedAt': receipt.created_at, 'size': version.size,
             'withdrawn': bool(receipt.withdrawn_at)}
 
 
 @transaction.atomic
+@prepared_operation
 def withdraw(ctx, receipt_id):
     authorize(ctx)
     lock_resources(ctx)

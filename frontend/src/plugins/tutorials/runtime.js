@@ -1,3 +1,4 @@
+import {recordSample} from './samples.js'
 import navigation from './navigation-v1.json' with { type: 'json' }
 // The tutorial uses the real screens with an in-memory API. No request falls
 // through to a business API while this transport is installed.
@@ -74,12 +75,14 @@ export function createTutorialRuntime(example, lessonId) {
    if(write){if(!body.name?.trim())throw new Error('请填写角色名称');roles.push({...body,id:++sequence})}
    return {roles:copy(roles),permissions:permissions.map(code=>({code,group:'示例权限',name:code})),applications:[{...app,nodes:copy(nodes),tables:copy(tables)}],default_role_id:null}
   }
+  if(route==='/platform/form-collections/'&&!write)return {links:[]}
+  if(route==='/platform/files/folders/'&&!write)return {folders:[]}
   if(route==='/platform/files/') {
    if(write){const file=body.get?.('file');if(!file)throw new Error('请选择文件');const item={id:++sequence,name:file.name,size:file.size,revision:1,created_at:now(),versions:[{revision:1,size:file.size,created_at:now()}]};files.unshift(item);return {file:copy(item),...copy(item)}}
    return {files:copy(files),rows:copy(files),total:files.length,page:1,totalPages:1,extensions:[],permissions,can_upload:true}
   }
   if(/^\/platform\/files\/\d+\/$/.test(route)){const file=files.find(item=>item.id===Number(route.split('/')[3]));return {file:copy(file),versions:copy(file?.versions||[])}}
-  if(route.endsWith('/imports/inspect/'))return {headers:['编号','名称','备注'],columns:['编号','名称','备注'],suggestions:{编号:'code',名称:'name',备注:'note'},mapping:{编号:'code',名称:'name',备注:'note'},rows:[],errors:[],token:'tutorial-import-token',inserted:2,updated:0,total:2,valid:true,can_import:true}
+  if(route.endsWith('/imports/inspect/'))return {headers:['编号','名称','备注'],columns:['编号','名称','备注'],suggestions:{编号:'code',名称:'name',备注:'note'},mapping:{编号:'code',名称:'name',备注:'note'},sample:copy(recordSample),created:recordSample.length,skipped:0,rows:[],errors:[],token:'tutorial-import-token',inserted:2,updated:0,total:2,valid:true,can_import:true}
   if(route==='/platform/jobs/') {
    if(write)return job(body.kind,{ok:true,stageToken:'tutorial-stage',stagedFiles:[{path:'demo:plan',name:'教程计划.xlsx',sourceKey:'example',planKey:'welding',planDate:now().slice(0,10),size:100,updatedAt:Date.now()/1000}],files:[],rows:copy(rows),...resultRows()})
    return {jobs:copy(jobs),total:jobs.length,page:1,totalPages:1,worker_online:true}
@@ -88,7 +91,10 @@ export function createTutorialRuntime(example, lessonId) {
   if(/^\/platform\/jobs\/\d+\/$/.test(route))return {job:copy(jobs.find(item=>item.id===Number(route.split('/')[3]))),attempts:[],files:[]}
   if(route==='/workflows/definitions/')return {definitions:[{id:1,name:'示例审批流程',table_id:tables[0].id,enabled:true}],members:[],departments:[],permissions}
   if(route==='/workflows/instances/') {
-   if(write){const instance={id:++sequence,title:body.title||'示例记录审批',status:'running',revision:1,pending_tasks:[],history:[],nodes:[],table_name:tables[0].name};instances.unshift(instance);return {instance:copy(instance)}}
+   if(write){const instance={id:++sequence,title:body.title||'示例记录审批',status:'running',revision:1,pending_tasks:[],starter:'教程用户',definition_version:1,
+    snapshot:{table:tables[0].name,fields:[{key:'name',label:'名称'}],values:{name:body.title||'示例记录审批'}},
+    nodes:[{name:'审批',users:[]}],tasks:[{id:1,position:0,status:'pending',user__username:'示例审批人'}],
+    events:[{actor__username:'教程用户',action:'start',created_at:now()}],table_name:tables[0].name};instances.unshift(instance);return {instance:copy(instance)}}
    return {instances:copy(instances),counts:{todo:0,started:instances.length,done:0,cc:0}}
   }
   if(route===`/projects/${id}/plugins/pipecloud/enable/`) { app.enabled_plugins=['pipecloud'];app.plugin_entries={pipecloud:`/pipecloud?project_id=${id}`};lessonId='enabled';return {application:copy(app),message:'已临时启用'} }

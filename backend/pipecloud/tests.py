@@ -177,7 +177,7 @@ class FoundationTests(TransactionTestCase):
         self.assertEqual(changed.status_code,200,changed.content)
         self.assertEqual(self.client.patch(detail,json.dumps(patch),content_type='application/json').status_code,400)
         revision=changed.json()['row']['revision']
-        self.assertEqual(self.client.delete(detail,json.dumps({'revision':revision}),content_type='application/json').status_code,200)
+        self.assertEqual(self.client.delete(detail,json.dumps({'revision':revision,'schemaRevision':1}),content_type='application/json').status_code,200)
     def test_permissions_and_removed_routes(self):
         self.client.force_login(self.user)
         self.assertEqual(len(self.client.get('/api/pipecloud/projects/').json()['rows']),1)

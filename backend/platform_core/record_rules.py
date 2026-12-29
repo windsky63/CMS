@@ -29,13 +29,29 @@ def formula(expression, values):
             a,b = evaluate(node.left),evaluate(node.right)
             return {ast.Add:lambda:a+b,ast.Sub:lambda:a-b,ast.Mult:lambda:a*b,ast.Div:lambda:a/b}[type(node.op)]()
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.keywords:
+            if node.func.id in ('length','days','year','flag'):
+                from datetime import date
+                if (len(node.args)!=(2 if node.func.id=='days' else 1)
+                        or not all(isinstance(arg,ast.Name) and arg.id in values for arg in node.args)):
+                    raise ValidationError('函数参数须为对应类型的字段')
+                raw=[values[arg.id] for arg in node.args]
+                if any(v is None for v in raw):
+                    return Decimal(0)
+                if node.func.id=='length' and isinstance(raw[0],str):
+                    return Decimal(len(raw[0]))
+                if node.func.id=='flag' and type(raw[0]) is bool:
+                    return Decimal(int(raw[0]))
+                if node.func.id in ('days','year'):
+                    dates=[date.fromisoformat(str(v)[:10]) for v in raw]
+                    return Decimal((dates[0]-dates[1]).days if len(dates)==2 else dates[0].year)
+                raise ValidationError('函数参数类型不匹配')
             args = [evaluate(arg) for arg in node.args]
             if node.func.id in ('min','max') and 1 <= len(args) <= 10: return (min if node.func.id=='min' else max)(args)
             if node.func.id == 'round' and 1 <= len(args) <= 2:
                 digits = int(args[1]) if len(args)==2 else 0
                 if not 0 <= digits <= 12: raise ValidationError('小数位数须在 0 至 12 之间')
                 return round(args[0], digits)
-        raise ValidationError('公式只支持字段、数字、四则运算及 min/max/round')
+        raise ValidationError('请使用已注册的数值函数和四则运算')
     try:
         value = evaluate(tree)
         if not value.is_finite(): raise ValidationError('公式结果非有限数')
@@ -44,13 +60,24 @@ def formula(expression, values):
         raise ValidationError('计算公式无法求值') from exc
 
 
-def behavior(table): return FormBehavior.objects.filter(table=table).first()
+def behavior(table):
+    from .write_preparation import prepared_table
+    if prepared_table(table.project, table.pk) is table and supports_batch_creation():
+        return getattr(table, 'formbehavior', None)
+    return FormBehavior.objects.filter(table=table).first()
+
+
+def supports_batch_creation():
+    """Unknown hooks retain sequential visibility through the ordinary write path."""
+    return all(getattr(import_string(path), 'batch_safe', False) is True
+               for plugin in installed() for path in plugin.record_hooks)
 
 
 def assert_mutable(table, row, deleting=False):
     if row is None: return
     context = current()
-    if row.pk not in context.workflow_rows and row.workflows.filter(status__in=['running','approved']).exists():
+    locked = getattr(row, '_platform_workflow_locked', None)
+    if row.pk not in context.workflow_rows and (locked if locked is not None else row.workflows.filter(status__in=['running','approved']).exists()):
         raise ValidationError('审批中或已通过的记录不能直接修改或删除')
     config = behavior(table)
     if config:
@@ -109,7 +136,14 @@ def validate_behavior(table, data):
     for key,expression in formulas.items():
         if key in known and known[key].get('lookup'):raise ValidationError('计算字段不能同时配置关联联动')
         if key not in known or known[key]['type'] not in {'number','integer','money'}: raise ValidationError('计算字段必须为数字类型')
-        formula(expression,{key:1 for key in known})
+        sample={'text':'示例','date':'2026-01-01','boolean':True}
+        formula(expression,{k:sample.get(f['type'],1) for k,f in known.items()
+                            if f['type'] in ('text','date','boolean','number','integer','money') and not f.get('serial')})
+        for call in ast.walk(ast.parse(expression,mode='eval')):
+            if isinstance(call,ast.Call):
+                expected={'length':'text','days':'date','year':'date','flag':'boolean'}.get(call.func.id)
+                if expected and any(known[a.id]['type']!=expected for a in call.args):
+                    raise ValidationError('函数参数类型不匹配')
     for name,transition in transitions.items():
         if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}',name) or not isinstance(transition,dict) or set(transition)-{'from','to','permission','set','label'}: raise ValidationError('业务动作格式无效，标识须为英文、数字和下划线且不以数字开头')
         if not isinstance(transition.get('label',''),str) or len(transition.get('label',''))>80:raise ValidationError('业务动作名称最多80字')

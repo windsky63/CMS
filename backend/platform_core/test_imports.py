@@ -37,6 +37,19 @@ class ImportTests(TransactionTestCase):
         job=self.execute(result);self.assertEqual(job.status,'succeeded',job.error)
         self.assertEqual(self.table.rows.count(),2)
 
+    def test_serial_only_import(self):
+        from .models import FormSerialCounter
+        self.table = forms.save_definition(self.project, {'name':'自动编号', 'fields':[
+            {'key':'code','label':'流水号','serial':{'prefix':'CG','source':'quantity','start':9,'step':2,'digits':2}},
+            {'key':'quantity','label':'数量','type':'integer'}]})
+        item = files.upload(self.ctx,SimpleUploadedFile('input.csv',b'qty\n2\n3'))
+        plan = imports.inspect(self.ctx, {'table_id': self.table.pk, 'file_id': item['id'], 'mapping': {'qty':'quantity'}})
+        self.assertEqual(plan['created'],2)
+        self.assertFalse(FormSerialCounter.objects.exists())
+        job = self.execute(plan)
+        self.assertEqual(job.status,'succeeded',job.error)
+        self.assertEqual([r.values['code'] for r in self.table.rows.order_by('pk')], ['CG-2-09','CG-3-11'])
+
     def test_validation_reports_line_and_no_token(self):
         result=self.plan('编号,数量\nA,2\nB,2.5')
         self.assertIsNone(result['token']);self.assertEqual(result['errors'][0]['row'],3)

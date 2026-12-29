@@ -1,4 +1,5 @@
 <script setup>
+import SearchPopover from '../components/SearchPopover.vue'
 import { t as platformT } from '../i18n'
 import { computed, inject, ref, watch } from 'vue'
 import MenuIcon from '../components/MenuIcon.vue'
@@ -103,8 +104,14 @@ watch(storageKey, key => {
   } catch { favorites.value = []; shortcutIds.value = [] }
 }, { immediate: true })
 function toggle(id, target) {
-  target.value = target.value.includes(id) ? target.value.filter(value => value !== id) : [...target.value, id]
-  localStorage.setItem(storageKey.value, JSON.stringify({ favorites: favorites.value, shortcuts: shortcutIds.value }))
+  const previous = target.value
+  target.value = previous.includes(id) ? previous.filter(value => value !== id) : [...previous, id]
+  try {
+    localStorage.setItem(storageKey.value, JSON.stringify({ favorites: favorites.value, shortcuts: shortcutIds.value }))
+  } catch {
+    target.value = previous
+    notice.value = '浏览器无法保存偏好设置，本次更改已撤销。'
+  }
 }
 function toggleFavorite(id) { toggle(id, favorites) }
 function toggleShortcut(id) { toggle(id, shortcutIds) }
@@ -123,7 +130,7 @@ function open(app, path = '/tables') {
       <div class="card-heading">
         <h1>{{ management ? $label("应用管理") : $label("全部应用") }}</h1>
         <div class="heading-actions">
-          <v-text-field v-model="search" :placeholder="$label(&quot;搜索应用&quot;)" :aria-label="$label(&quot;搜索应用&quot;)" prepend-inner-icon="mdi-magnify" hide-details density="compact" variant="solo-filled" flat class="app-search" />
+          <SearchPopover v-model="search" :label="$label('搜索应用')"/>
           <v-btn v-if="management && (account.admin || account.administrator)" color="primary" prepend-icon="mdi-plus" data-tour="create-app" @click="create"> {{ $label("创建应用") }} </v-btn>
           <v-btn icon="mdi-refresh" size="small" variant="text" :loading="loading" :aria-label="$label(&quot;刷新应用&quot;)" @click="reload" />
         </div>
@@ -165,7 +172,7 @@ function open(app, path = '/tables') {
         <p class="section-note">{{ apps.length ? $label("选择应用，进入业务表后新增记录。") : $label("应用授权后，可从这里进入业务表新增记录。") }}</p>
       </section>
       <section class="home-card shortcut-card">
-        <div class="card-heading"><h2> {{ $label("快捷入口") }} </h2><v-text-field v-model="entrySearch" :placeholder="$label(&quot;搜索入口&quot;)" :aria-label="$label(&quot;搜索快捷入口&quot;)" prepend-inner-icon="mdi-magnify" hide-details density="compact" variant="solo-filled" flat class="entry-search"/><v-btn v-if="shortcutIds.length" variant="text" color="primary" size="small" @click="shortcutsOpen = true"> {{ $label("编辑") }} </v-btn></div>
+        <div class="card-heading"><h2> {{ $label("快捷入口") }} </h2><SearchPopover v-model="entrySearch" :label="$label('搜索快捷入口')"/><v-btn v-if="shortcutIds.length" variant="text" color="primary" size="small" @click="shortcutsOpen = true"> {{ $label("编辑") }} </v-btn></div>
         <div v-if="shortcutApps.length" class="quick-links"><button v-for="app in shortcutApps" :key="app.id" @click="open(app, '/dashboard')"><v-icon icon="mdi-chart-box-outline"/>{{ app.project_name }} {{ $label("· 看板") }} </button></div>
         <div v-else class="empty-state"><p>{{ entrySearch ? $label("未找到匹配的入口") : $label("添加常用数据看板，便于快速访问") }}</p><v-btn color="primary" variant="outlined" prepend-icon="mdi-plus" @click="shortcutsOpen = true"> {{ $label("添加") }} </v-btn></div>
       </section>
@@ -195,8 +202,8 @@ function open(app, path = '/tables') {
 .card-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:34px; }
 h1,h2 { font-size:18px; font-weight:700; margin:0; }
 .heading-actions { display:flex; align-items:center; gap:10px; }
-.app-search { width:240px; }
-.entry-search { max-width:170px; margin-left:auto; }
+
+
 .application-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(116px,1fr)); gap:24px 18px; padding:30px 0 8px; max-height:290px; overflow:auto; }
 .application-tile { display:flex; flex-direction:column; align-items:center; gap:12px; padding:12px 8px; border-radius:10px; cursor:pointer; color:var(--text); min-width:0; }
 .application-tile:hover { background:var(--panel-soft); }
@@ -223,7 +230,7 @@ h1,h2 { font-size:18px; font-weight:700; margin:0; }
 .quick-links .v-icon { color:rgb(var(--v-theme-primary)); }.section-note,.management-note { font-size:12px; color:var(--muted); margin-top:18px; }
 @media(min-width:1600px) { .application-grid { grid-template-columns:repeat(auto-fill,minmax(130px,1fr)); } }
 @media(max-width:1100px) { .home-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.workflow-card { grid-row:span 2; }.shortcut-card { grid-column:1/-1; } }
-@media(max-width:700px) { .home-grid { grid-template-columns:minmax(0,1fr); }.workflow-card { grid-row:auto; min-height:500px; }.shortcut-card { grid-column:auto; }.home-card { padding:18px; }.card-heading { flex-wrap:wrap; gap:10px; }.heading-actions { width:100%; flex-wrap:wrap; }.app-search { width:160px; flex:1; }.application-grid { grid-template-columns:repeat(auto-fill,minmax(90px,1fr)); gap:12px; }.entry-search { max-width:160px; }.welcome h2 { font-size:17px; } }
+@media(max-width:700px) { .home-grid { grid-template-columns:minmax(0,1fr); }.workflow-card { grid-row:auto; min-height:500px; }.shortcut-card { grid-column:auto; }.home-card { padding:18px; }.card-heading { flex-wrap:wrap; gap:10px; } .heading-actions { flex-wrap:wrap; }.application-grid { grid-template-columns:repeat(auto-fill,minmax(90px,1fr)); gap:12px; }.welcome h2 { font-size:17px; } }
 </style>
 
 <style scoped>.application-icon{background:var(--panel-soft)}.application-icon :deep(svg){width:36px;height:36px}</style>

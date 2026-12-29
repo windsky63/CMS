@@ -1,4 +1,6 @@
 import json
+from platform_core.list_views import list_views
+from platform_core.form_templates import valid_title
 from django.core.exceptions import PermissionDenied, ValidationError, ObjectDoesNotExist
 from django.db import transaction
 from django.http import JsonResponse
@@ -20,13 +22,17 @@ def presentation(request, project_id, table_id):
             table = BusinessTable.objects.get(pk=table_id, project=project)
             from platform_core.role_access import require
             require(request.user, project, 'form.design', table)
+            if table.schema_busy:
+                raise ValidationError('表单结构正在更新，请稍后重试')
             config = FormPresentation.objects.filter(table=table).first()
             if body.get('revision') != (config.revision if config else 0): raise ValidationError('设置已更新，请刷新后重试')
             columns, description, title = body.get('columns'), body.get('description', ''), body.get('title_field', '')
             fields = {f['key'] for f in table.fields}
             if not isinstance(columns, list) or not columns or any(not isinstance(key, str) or key not in fields for key in columns) or len(set(columns)) != len(columns): raise ValidationError('请选择有效且不重复的列表字段')
-            if not isinstance(description, str) or len(description) > 2000 or not isinstance(title, str) or title and title not in fields: raise ValidationError('表单说明或数据标题字段无效')
+            if not isinstance(description, str) or len(description) > 2000 or not valid_title(title, fields): raise ValidationError('表单说明或数据标题字段无效')
             if not config: config = FormPresentation(table=table, revision=0)
+            if 'views' in body:
+                config.views = list_views(body['views'], table.fields)
             config.columns, config.description, config.title_field = columns, description, title
             config.revision += 1; config.save()
         return JsonResponse({'saved': True, 'revision': config.revision})

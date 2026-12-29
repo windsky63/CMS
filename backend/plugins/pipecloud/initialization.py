@@ -3,14 +3,15 @@ from datetime import date, datetime
 from pathlib import PurePath
 from uuid import uuid4
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import transaction, OperationalError
 from django.utils import timezone
 from platform_core.imports import open_workbook
 from pipecloud.models import Project
 from pipecloud.services.rbac import require_permission
 from platform_core import files
+from platform_core.write_preparation import prepared_tables
 from .models import Workspace, InitializationArtifact
-from .services import Repository, role_spec, templates
+from .services import Repository, role_spec, templates, retired_specs
 
 LIMIT = 50000
 INTERNAL_FIELDS = {'record_key', 'source_file', 'common_data', 'sheet_name', 'row_index', 'weld'}
@@ -78,6 +79,9 @@ def read_workbook(content):
     aliases.update({alias: labels[canonical] for alias, canonical in {
         '焊口区域': '焊接区域', '材质代码': '材质代号', '材料类型': '材质代号', '连接类型': '接头类型',
     }.items()})
+    ignored_labels = {name for spec in retired_specs().values() for field in spec['fields'] for name in (field['label'], field['key'])} - set(labels)
+    for canonical, variants in COLUMN_ALIASES.items():
+        if canonical in ignored_labels:ignored_labels.update(variants)
     workbook = open_workbook(content, max_bytes=256 * 1024 * 1024, data_only=True)
     sheets = {}; seen = set(); count = 0
     try:
@@ -121,7 +125,7 @@ def read_workbook(content):
                         raise ValidationError(f'工作表 {sheet.title} 第 {index} 行库序号重复')
                     seen.add(sequence)
                 row['_extra'] = {label: value.isoformat() if isinstance(value, (date, datetime)) else str(value) if value is not None else ''
-                                 for label, key, value in zip(header, keys, values) if label and not key}
+                                 for label, key, value in zip(header, keys, values) if label and not key and label not in ignored_labels}
                 rows.append(dict(row, sheet_name=sheet.title, row_index=index - 2))
             sheets[sheet.title] = rows
     finally:
@@ -155,12 +159,13 @@ def artifact(ctx, key):
     return item
 
 
-def preview(ctx, item, sheet=None):
-    version, content = files.download(ctx, item.file_id, 1)
-    try:
-        sheets = read_workbook(content)
-    finally:
-        content.close()
+def preview(ctx, item, sheet=None, *, sheets=None):
+    if sheets is None:
+        version, content = files.download(ctx, item.file_id, 1)
+        try:
+            sheets = read_workbook(content)
+        finally:
+            content.close()
     selected = sheet or next(iter(sheets))
     if selected not in sheets:
         raise ValidationError('工作表不存在')
@@ -178,17 +183,25 @@ def preview(ctx, item, sheet=None):
 
 
 def upload(ctx, uploaded):
+    # Refuse a competing import before parsing or storing another large file.
+    with transaction.atomic():
+        try:
+            Project.objects.select_for_update(nowait=True).get(pk=ctx.project.pk)
+        except OperationalError as error:
+            if error.args and error.args[0] in (1205, 1213, 3572):
+                raise ValidationError('当前项目正在写入数据，请等待当前导入或业务操作完成，勿重复上传', code='project_busy') from error
+            raise
     assert_importable(ctx)
     if len(uploaded) != 1 or PurePath(uploaded[0].name).suffix.lower() not in {'.xlsx', '.xlsm'}:
         raise ValidationError('初始化数据一次只能上传一个 XLSX 或 XLSM 文件')
     content = uploaded[0]
     files.validate_upload(content)
-    read_workbook(content)
+    sheets = read_workbook(content)
     content.seek(0)
     source = Repository(ctx.project, ctx.user, 'DataSourceFile')
-    stored = files.upload(ctx, content, table_id=source.table.pk)
+    stored = files.upload(ctx, content, table_id=source.table.pk, lock_nowait=True)
     item = InitializationArtifact.objects.create(project=ctx.project, file_id=stored['id'], actor=ctx.user)
-    return {'status': 'completed', 'results': [preview(ctx, item)]}
+    return {'status': 'completed', 'results': [preview(ctx, item, sheets=sheets)]}
 
 
 def confirm(ctx, body):
@@ -200,8 +213,9 @@ def confirm(ctx, body):
         sheets = read_workbook(content)
     finally:
         content.close()
-    with transaction.atomic():
-        Project.objects.select_for_update().get(pk=ctx.project.pk)
+    from .models import FormBinding
+    from .write_preparation import prepared_bindings
+    with prepared_tables(ctx.project, FormBinding.objects.filter(workspace__project=ctx.project,role__in=templates()).values_list('table_id',flat=True)), prepared_bindings(ctx.project):
         workspace = assert_importable(ctx)
         item.refresh_from_db()
         if item.confirmed_at:
@@ -216,25 +230,30 @@ def confirm(ctx, body):
                      'file_size': version.size, 'sheet_names': list(sheets)}, schema_revision=source.table.revision)
         files.link(ctx, item.file_id, source_row.pk, source.binding['fields']['relative_path'])
         for rows in sheets.values():
-            for row in rows:
-                values = dict(row)
-                custom = values.pop('_extra')
-                tables = values.pop('_tables')
-                key = uuid4().hex
-                common_key = uuid4().hex
+            for offset in range(0, len(rows), 200):
+                common_values, weld_values, batches = [], [], {}
+                for row in rows[offset:offset + 200]:
+                    values = dict(row)
+                    custom = values.pop('_extra')
+                    tables = dict(values.pop('_tables'))
+                    key, common_key = uuid4().hex, uuid4().hex
+                    common_values.append(dict(tables.pop('WeldCommonData'), record_key=common_key))
+                    weld_values.append(dict(values, record_key=key, source_file=source_key, common_data=common_key))
+                    for role, data in tables.items():
+                        batches.setdefault(role, []).append(dict(data, weld=key))
+                    if custom:
+                        batches.setdefault('InitializationWeldExtraData', []).append(
+                            {'weld': key, 'library_seq': row['library_seq'], 'custom_fields': custom})
                 if 'WeldCommonData' not in related:
                     related['WeldCommonData'] = Repository(ctx.project, ctx.user, 'WeldCommonData')
                 common = related['WeldCommonData']
-                common.save(dict(tables.pop('WeldCommonData'), record_key=common_key), schema_revision=common.table.revision)
-                values['common_data'] = common_key
-                welds.save(dict(values, record_key=key, source_file=source_key), schema_revision=welds.table.revision)
-                for role, data in tables.items():
+                common.create_many(common_values, schema_revision=common.table.revision)
+                welds.create_many(weld_values, schema_revision=welds.table.revision)
+                for role, records in batches.items():
                     if role not in related:
-                        related[role] = Repository(ctx.project, ctx.user, role)
+                        related[role] = extra if role == 'InitializationWeldExtraData' else Repository(ctx.project, ctx.user, role)
                     repo = related[role]
-                    repo.save(dict(data, weld=key), schema_revision=repo.table.revision)
-                if custom:
-                    extra.save({'weld': key, 'library_seq': row['library_seq'], 'custom_fields': custom}, schema_revision=extra.table.revision)
+                    repo.create_many(records, schema_revision=repo.table.revision)
         now = timezone.now()
         workspace.initialization_imported_at = now
         workspace.save(update_fields=['initialization_imported_at'])

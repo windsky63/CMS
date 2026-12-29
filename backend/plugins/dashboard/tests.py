@@ -63,6 +63,21 @@ class BoardTests(TransactionTestCase):
         response=self.client.post(url+'drill/',{'widget_id':'amount','group':{'amount':1}},content_type='application/json')
         self.assertEqual(response.status_code,400)
 
+    def test_two_hops(self):
+        source=self.table
+        for name in ['订单行','分摊']:
+            table=forms.save_definition(self.project,dict(name=name,fields=[
+                dict(key='code',label='编号',unique=True,required=True),
+                dict(key='parent',label='上级',reference=dict(table=f'custom:{source.pk}',field='code'))]))
+            forms.save_row(self.project,table.pk,dict(schemaRevision=1,values=dict(code='A',parent='A')))
+            source=table
+        widget=dict(id='branches',title='跨表',table_id=source.pk,query=dict(
+            related_group=dict(source='parent',via='parent',field='category',name='region'),
+            metrics=[dict(name='total',op='count')]))
+        boards.save(self.ctx,dict(revision=0,widgets=[widget]))
+        self.assertEqual(boards.results(self.ctx)['results'][0]['result']['groups'],[dict(region='工程',total=1)])
+        self.assertEqual(boards.drill(self.ctx,dict(widget_id='branches',group=dict(region='工程')))['total'],1)
+
     def test_relation_dimension_uses_target_scope_and_drill_matches_sum(self):
         customer=forms.save_definition(self.project,{'name':'客户','fields':[{'key':'code','label':'客户编号','type':'text','required':True,'unique':True},{'key':'region','label':'区域','type':'text'}]})
         forms.save_row(self.project,customer.pk,{'schemaRevision':1,'values':{'code':'C1','region':'华东'}})

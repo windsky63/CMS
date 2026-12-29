@@ -1,7 +1,7 @@
 <script setup>
 import * as VTable from '@visactor/vtable'
 import { FilterPlugin } from '@visactor/vtable-plugins'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, provide, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from '../../routing.js'
 import {
   fetchArrivalFileRows,
@@ -19,7 +19,6 @@ import {
   commitStagedPlan,
   discardStagedPlans,
   fetchStagedPlanFileRows,
-  generateFutureSchedule,
   fetchTodayArrival,
   fetchWeldingDashboard,
   fetchWeldingPreSchedule,
@@ -39,7 +38,7 @@ import { selectedProjectId, selectedProjectParams } from '../../../../../service
 import { localizedModuleTitle } from '../../services/navigationLabels'
 import { getBasicVTableTheme, getVTablePalette, vTableThemeKey } from '../../services/vtableTheme'
 import { attachVTableColumnSelectionCount, createVTableSelectionLayout } from '../../services/vtableSelectionCount'
-import { watchUiMessageSources } from '../../services/uiMessages'
+import { showNotice, dismissNotice } from '../../../../../platform/feedback'
 import { useMobilePullToRefresh } from '../../composables/useMobilePullToRefresh'
 import {
   errorMessage,
@@ -216,6 +215,9 @@ const futureScheduleConfig = ref({
 const arrivalActiveTab = ref('overview')
 const arrivalLoading = ref(false)
 const arrivalError = ref('')
+const todayError = ref('')
+const withdrawalError = ref('')
+const withdrawing = ref(false)
 const arrivalDashboardLoading = ref(false)
 const arrivalDashboardError = ref('')
 const arrivalDashboard = ref(emptyArrivalDashboard())
@@ -253,7 +255,8 @@ const futureScheduleSelectionColumns = ref([])
 const futureScheduleSelectedRows = ref([])
 const selectedArrivalFile = ref('')
 const selectedArrivalSheet = ref('')
-const arrivalImportCompleteKey = ref(0)
+const arrivalImportFeedback = ref(null)
+const arrivalSubmitting = ref(false)
 const cuttingLoading = ref(false)
 const cuttingError = ref('')
 const cuttingDashboardLoading = ref(false)
@@ -342,35 +345,22 @@ const antiCorrosionSelectedRows = ref([])
 const antiCorrosionPreScheduleLoading = ref(false)
 const antiCorrosionPreScheduleError = ref('')
 
-const workspaceMessageSources = [
-  ['workspace', 'error', errorMessage],
-  ['initialization', 'error', initializationError],
-  ['arrival', 'error', arrivalError],
-  ['arrival-dashboard', 'error', arrivalDashboardError],
-  ['anti-corrosion-dashboard', 'error', antiCorrosionDashboardError],
-  ['cutting-dashboard', 'error', cuttingDashboardError],
-  ['welding-dashboard', 'error', weldingDashboardError],
-  ['material-locking-selection', 'error', materialLockingSelectionError],
-  ['future-selection', 'error', futureScheduleSelectionError],
-  ['cutting-visualization', 'error', cuttingError],
-  ['cutting-pre-schedule', 'error', preScheduleError],
-  ['anti-corrosion-pre-schedule', 'error', antiCorrosionPreScheduleError],
-  ['welding-pre-schedule', 'error', weldingPreScheduleError],
-  ['anti-corrosion-commission', 'error', antiCorrosionCommissionError],
-  ['anti-corrosion-preview', 'error', antiCorrosionPendingPreviewError],
-  ['cutting-schedule', 'error', cuttingScheduleError],
-  ['cutting-preview', 'error', cuttingPendingPreviewError],
-  ['welding-schedule', 'error', weldingScheduleError],
-  ['welding-preview', 'error', weldingPendingPreviewError],
-  ['future-schedule', 'error', futureScheduleError],
-  ['future-preview', 'error', futurePendingPreviewError],
-  ['anti-corrosion-commission-success', 'success', antiCorrosionCommissionMessage],
-  ['cutting-schedule-success', 'success', cuttingScheduleMessage],
-  ['welding-schedule-success', 'success', weldingScheduleMessage],
-  ['future-schedule-success', 'success', futureScheduleMessage],
-]
-
-watchUiMessageSources(workspaceMessageSources)
+// Read failures stay with the affected panel. Only explicit actions use transient feedback.
+provide('retryWorkspace', refreshWorkspace)
+const actionErrors = [errorMessage, antiCorrosionCommissionError, cuttingScheduleError, weldingScheduleError, futureScheduleError]
+const actionMessages = [antiCorrosionCommissionMessage, cuttingScheduleMessage, weldingScheduleMessage, futureScheduleMessage]
+for (const source of actionErrors) watch(source, message => {
+  if (!message) return
+  if (message.length > 100) showNotice('error', t('taskFailed'), message)
+  else showNotice('error', message)
+})
+for (const source of actionMessages) watch(source, message => {
+  if (message) showNotice('success', message)
+})
+function beginAction() {
+  dismissNotice()
+  for (const source of [...actionErrors, ...actionMessages]) source.value = ''
+}
 const antiCorrosionPreScheduleActiveSheet = ref('')
 const antiCorrosionPreScheduleData = ref({
   path: '',
@@ -1414,7 +1404,7 @@ async function loadArrivalFiles(options = {}) {
 async function loadTodayArrival(options = {}) {
   if (!showArrivalTabs.value) return
   arrivalLoading.value = true
-  arrivalError.value = ''
+  todayError.value = ''
   try {
     const payload = await fetchTodayArrival(selectedProjectParams(), options)
     if (options.signal?.aborted) return
@@ -1431,7 +1421,7 @@ async function loadTodayArrival(options = {}) {
       rows: [],
       summary: {},
     }
-    arrivalError.value = t('todayArrivalReadFailed', { message: error.message })
+    todayError.value = t('todayArrivalReadFailed', { message: error.message })
   } finally {
     if (!options.signal?.aborted) arrivalLoading.value = false
   }
@@ -1533,38 +1523,46 @@ async function confirmArrivalImport(payload) {
 }
 
 async function withdrawArrival(receiptId) {
-  arrivalLoading.value = true
-  arrivalError.value = ''
+  if (withdrawing.value) return
+  withdrawing.value = true
+  withdrawalError.value = ''
   try {
-    await withdrawArrivalImport(selectedProjectParams(), receiptId)
+    const result = await withdrawArrivalImport(selectedProjectParams(), receiptId)
     selectedArrivalFile.value = ''
+    showNotice('success', result.message || t('operationDone'))
     await loadArrivalFiles()
     await loadTodayArrival()
     await loadArrivalDashboard()
     await loadSummary()
   } catch (error) {
-    arrivalError.value = error.message
+    withdrawalError.value = error.message
   } finally {
-    arrivalLoading.value = false
+    withdrawing.value = false
   }
 }
 
 async function uploadArrivalFile(files) {
-  arrivalLoading.value = true
-  arrivalError.value = ''
+  if (arrivalSubmitting.value) return
+  arrivalSubmitting.value = true
+  let posted = false
   try {
     const payload = await uploadArrivalFileRequest(selectedProjectParams(), files)
+    posted = true
+    arrivalImportFeedback.value = { type: 'success', text: t('arrivalImportSuccess', { count: payload.files?.length ?? files.length }) }
     selectedArrivalFile.value = payload.file?.name || selectedArrivalFile.value
     selectedArrivalSheet.value = ''
     await loadArrivalFiles()
     await loadTodayArrival()
     await loadArrivalDashboard()
     await loadSummary()
-    arrivalImportCompleteKey.value += 1
+    if (arrivalError.value || todayError.value) {
+      arrivalImportFeedback.value = { type: 'warning', text: t('arrivalRefreshFailed', { message: '' }) }
+    }
   } catch (error) {
-    arrivalError.value = t('arrivalFileUploadFailed', { message: error.message })
+    const text = error.uncertain ? error.message : t(posted ? 'arrivalRefreshFailed' : 'arrivalFileUploadFailed', { message: error.message })
+    arrivalImportFeedback.value = { type: posted || error.uncertain ? 'warning' : 'error', text, errors: error.payload?.errors }
   } finally {
-    arrivalLoading.value = false
+    arrivalSubmitting.value = false
   }
 }
 
@@ -1696,7 +1694,7 @@ async function loadAntiCorrosionPendingFile(file, sheet = '') {
   antiCorrosionPendingPreviewError.value = ''
   antiCorrosionPendingPreview.value = {
     file,
-    sheet: '',
+    sheet,
     sheets: [],
     total: 0,
     columns: [],
@@ -1739,6 +1737,7 @@ function changeAntiCorrosionCommissionPreviewSheet(sheet) {
 }
 
 async function saveAntiCorrosionPendingStage() {
+  beginAction()
   if (!antiCorrosionPendingStage.value?.token) return
   antiCorrosionCommissionError.value = ''
   antiCorrosionStageSaving.value = true
@@ -1747,12 +1746,12 @@ async function saveAntiCorrosionPendingStage() {
     summary.value.modules = payload.summary || summary.value.modules
     antiCorrosionPendingStage.value = null
     resetAntiCorrosionPendingPreview()
-    antiCorrosionCommissionMessage.value = t('commissionSavedToLibrary', { count: payload.savedFiles?.length || 0 })
+    reportSaved(payload, antiCorrosionCommissionMessage, 'commissionSavedToLibrary')
     await loadAntiCorrosionDashboard()
     await loadAntiCorrosionPreScheduleRows()
     await loadSummary()
   } catch (error) {
-    antiCorrosionCommissionError.value = t('stagedPlansSaveFailed', { message: error.message })
+    antiCorrosionCommissionError.value = error.uncertain ? error.message : t('stagedPlansSaveFailed', { message: error.message })
   } finally {
     antiCorrosionStageSaving.value = false
   }
@@ -1784,10 +1783,14 @@ function resetWeldingPendingPreview() {
   }
 }
 
+let weldingRequest = 0
 async function loadWeldingPendingFile(file, sheet = '') {
   if (!file || !weldingPendingStage.value?.token) return
   weldingPendingPreviewLoading.value = true
   weldingPendingPreviewError.value = ''
+  const pending = weldingPendingStage.value
+  const requestId = ++weldingRequest
+  const current = () => pending === weldingPendingStage.value && requestId === weldingRequest
   try {
     const payload = await fetchStagedPlanFileRows(
       selectedProjectParams(),
@@ -1796,6 +1799,7 @@ async function loadWeldingPendingFile(file, sheet = '') {
       file.sourceKey,
       sheet,
     )
+    if (!current()) return
     weldingPendingPreview.value = {
       file,
       sheet: payload.sheet || '',
@@ -1805,18 +1809,22 @@ async function loadWeldingPendingFile(file, sheet = '') {
       rows: payload.rows || [],
     }
   } catch (error) {
-    if (error?.name === 'AbortError') return
-    resetWeldingPendingPreview()
+    if (!current() || error?.name === 'AbortError') return
+    weldingPendingPreview.value = { file, sheet, sheets: [], rows: [], columns: [], total: 0 }
     weldingPendingPreviewError.value = t('stagedPlanFileReadFailed', { message: error.message })
   } finally {
-    weldingPendingPreviewLoading.value = false
+    if (current()) weldingPendingPreviewLoading.value = false
   }
 }
 
+let cuttingRequest = 0
 async function loadCuttingPendingFile(file, sheet = '') {
   if (!file || !cuttingPendingStage.value?.token) return
   cuttingPendingPreviewLoading.value = true
   cuttingPendingPreviewError.value = ''
+  const pending = cuttingPendingStage.value
+  const requestId = ++cuttingRequest
+  const current = () => pending === cuttingPendingStage.value && requestId === cuttingRequest
   try {
     const payload = await fetchStagedPlanFileRows(
       selectedProjectParams(),
@@ -1825,6 +1833,7 @@ async function loadCuttingPendingFile(file, sheet = '') {
       file.sourceKey,
       sheet,
     )
+    if (!current()) return
     cuttingPendingPreview.value = {
       file,
       sheet: payload.sheet || '',
@@ -1834,15 +1843,16 @@ async function loadCuttingPendingFile(file, sheet = '') {
       rows: payload.rows || [],
     }
   } catch (error) {
-    if (error?.name === 'AbortError') return
-    resetCuttingPendingPreview()
+    if (!current() || error?.name === 'AbortError') return
+    cuttingPendingPreview.value = { file, sheet, sheets: [], rows: [], columns: [], total: 0 }
     cuttingPendingPreviewError.value = t('stagedPlanFileReadFailed', { message: error.message })
   } finally {
-    cuttingPendingPreviewLoading.value = false
+    if (current()) cuttingPendingPreviewLoading.value = false
   }
 }
 
 async function saveCuttingPendingStage() {
+  beginAction()
   if (!cuttingPendingStage.value?.token) return
   cuttingScheduleError.value = ''
   cuttingStageSaving.value = true
@@ -1851,12 +1861,12 @@ async function saveCuttingPendingStage() {
     summary.value.modules = payload.summary || summary.value.modules
     cuttingPendingStage.value = null
     resetCuttingPendingPreview()
-    cuttingScheduleMessage.value = t('cuttingScheduleSavedToLibrary', { count: payload.savedFiles?.length || 0 })
+    reportSaved(payload, cuttingScheduleMessage, 'cuttingScheduleSavedToLibrary')
     await loadSummary()
     await loadCuttingDashboard()
     await loadPreScheduleRows(preScheduleActiveSheet.value)
   } catch (error) {
-    cuttingScheduleError.value = t('stagedPlansSaveFailed', { message: error.message })
+    cuttingScheduleError.value = error.uncertain ? error.message : t('stagedPlansSaveFailed', { message: error.message })
   } finally {
     cuttingStageSaving.value = false
   }
@@ -1953,6 +1963,7 @@ async function refreshWorkspace() {
 }
 
 async function executeAction(actionKey) {
+  beginAction()
   if (actionKey === 'arrival-library') {
     const shouldContinue = await confirmExistingMaterialLibraries()
     if (!shouldContinue) return
@@ -2001,8 +2012,9 @@ async function executeAction(actionKey) {
     antiCorrosionPendingStage.value = null
     resetAntiCorrosionPendingPreview()
   }
-  const started = await runAction(actionKey, options)
-  if (!started) return
+  const succeeded = await runAction(actionKey, options)
+  if (!succeeded) return
+  if (!lastRun.value?.stageToken) showNotice('success', t('operationDone'))
   if (actionKey === 'auto-weld-schedule') {
     const payload = lastRun.value || {}
     if (payload.ok && payload.stageToken) {
@@ -2256,17 +2268,19 @@ async function releaseSelectedMaterialLocks() {
   }
   const confirmed = await confirmMaterialRelease(selectedRowCount, selectedLibrarySeqs.length)
   if (!confirmed) return
+  beginAction()
   materialLockingReleaseLoading.value = true
   errorMessage.value = ''
   try {
     const payload = await releaseMaterialLockingRows(selectedProjectParams(), selectedLibrarySeqs)
     summary.value.modules = payload.summary || summary.value.modules
     materialLockingResultSelectedRows.value = []
+    showNotice('success', t('materialsReleased'))
     await loadSummary()
     await loadPreScheduleRows(preScheduleActiveSheet.value)
     await loadCuttingVisualization()
   } catch (error) {
-    errorMessage.value = t('releaseMaterialsFailed', { message: error.message })
+    errorMessage.value = error.uncertain ? error.message : t('releaseMaterialsFailed', { message: error.message })
   } finally {
     materialLockingReleaseLoading.value = false
   }
@@ -2330,11 +2344,15 @@ function resetFuturePendingPreview() {
   }
 }
 
+let futureRequest = 0
 async function loadFuturePendingFile(file, sheet = '') {
   if (!file || !futurePendingStage.value?.token) return
   selectedFuturePendingFilePath.value = file.path
   futurePendingPreviewLoading.value = true
   futurePendingPreviewError.value = ''
+  const pending = futurePendingStage.value
+  const requestId = ++futureRequest
+  const current = () => pending === futurePendingStage.value && requestId === futureRequest
   try {
     const payload = await fetchStagedPlanFileRows(
       selectedProjectParams(),
@@ -2343,7 +2361,7 @@ async function loadFuturePendingFile(file, sheet = '') {
       file.sourceKey,
       sheet,
     )
-    if (selectedFuturePendingFilePath.value !== file.path) return
+    if (!current()) return
     futurePendingPreview.value = {
       file,
       sheet: payload.sheet || '',
@@ -2353,11 +2371,10 @@ async function loadFuturePendingFile(file, sheet = '') {
       rows: payload.rows || [],
     }
   } catch (error) {
-    if (error?.name === 'AbortError') return
-    if (selectedFuturePendingFilePath.value !== file.path) return
+    if (!current() || error?.name === 'AbortError') return
     futurePendingPreview.value = {
       file,
-      sheet: '',
+      sheet,
       sheets: [],
       total: 0,
       columns: [],
@@ -2365,9 +2382,7 @@ async function loadFuturePendingFile(file, sheet = '') {
     }
     futurePendingPreviewError.value = t('stagedPlanFileReadFailed', { message: error.message })
   } finally {
-    if (selectedFuturePendingFilePath.value === file.path) {
-      futurePendingPreviewLoading.value = false
-    }
+    if (current()) futurePendingPreviewLoading.value = false
   }
 }
 
@@ -2378,7 +2393,8 @@ function changeFuturePendingSheet(sheet) {
 }
 
 async function executeFutureSchedule() {
-  if (!futureScheduleAction.value) return
+  beginAction()
+  if (!futureScheduleAction.value || runningKey.value) return
   if (futureScheduleConfig.value.selectionMode === 'manual' && !futureScheduleSelectedRows.value.length) {
     futureScheduleError.value = t('futureScheduleNeedsSelection')
     return
@@ -2389,12 +2405,8 @@ async function executeFutureSchedule() {
   await discardPendingStage(futurePendingStage)
   resetFuturePendingPreview()
   try {
-    const payload = await generateFutureSchedule(selectedProjectParams(), futureScheduleOptionsPayload())
-    lastRun.value = payload
-    if (!payload.ok) {
-      const detail = payload.stderr || payload.stdout || t('scriptReturnedCode', { code: payload.returnCode })
-      throw new Error(detail)
-    }
+    if (!await runAction('future-schedule', futureScheduleOptionsPayload())) return
+    const payload = lastRun.value
     summary.value.modules = payload.summary || summary.value.modules
     if (payload.stageToken) {
       const stagedFiles = buildStagedFileRows(payload.stagedFiles || [])
@@ -2419,22 +2431,22 @@ async function executeFutureSchedule() {
   }
 }
 
-async function commitPendingStage(stageRef, setMessage, setError, savingRef) {
+function reportSaved(payload, target, key) {
+  const warnings = Array.isArray(payload.syncWarnings) ? payload.syncWarnings.filter(Boolean) : []
+  if (warnings.length) showNotice('warning', t('plansSavedReview'), warnings.join('；'))
+  else target.value = t(key, { count: payload.savedFiles?.length || 0 })
+}
+
+async function commitPendingStage(stageRef, messageRef, errorRef, savingRef) {
+  beginAction()
   if (!stageRef.value?.token) return
-  setError('')
+  errorRef.value = ''
   savingRef.value = true
   try {
     const payload = await commitStagedPlan(selectedProjectParams(), stageRef.value.token)
     summary.value.modules = payload.summary || summary.value.modules
     stageRef.value = null
-    const warnings = Array.isArray(payload.syncWarnings) ? payload.syncWarnings.filter(Boolean) : []
-    const warningText = warnings.length
-      ? t('stagedPlansSavedWithWarnings', {
-        count: payload.savedFiles?.length || 0,
-        warnings: warnings.slice(0, 3).join('；'),
-      })
-      : t('stagedPlansSaved', { count: payload.savedFiles?.length || 0 })
-    setMessage(warningText)
+    reportSaved(payload, messageRef, 'stagedPlansSaved')
     savingRef.value = false
     void Promise.all([
       loadAntiCorrosionDashboard(),
@@ -2442,7 +2454,7 @@ async function commitPendingStage(stageRef, setMessage, setError, savingRef) {
       loadWeldingDashboard(),
     ])
   } catch (error) {
-    setError(t('stagedPlansSaveFailed', { message: error.message }))
+    errorRef.value = error.uncertain ? error.message : t('stagedPlansSaveFailed', { message: error.message })
   } finally {
     savingRef.value = false
   }
@@ -2451,8 +2463,8 @@ async function commitPendingStage(stageRef, setMessage, setError, savingRef) {
 async function saveWeldingPendingStage() {
   await commitPendingStage(
     weldingPendingStage,
-    (message) => { weldingScheduleMessage.value = message },
-    (message) => { weldingScheduleError.value = message },
+    weldingScheduleMessage,
+    weldingScheduleError,
     weldingStageSaving,
   )
   if (!weldingPendingStage.value) resetWeldingPendingPreview()
@@ -2461,8 +2473,8 @@ async function saveWeldingPendingStage() {
 async function saveFuturePendingStage() {
   await commitPendingStage(
     futurePendingStage,
-    (message) => { futureScheduleMessage.value = message },
-    (message) => { futureScheduleError.value = message },
+    futureScheduleMessage,
+    futureScheduleError,
     futureStageSaving,
   )
   if (!futurePendingStage.value) resetFuturePendingPreview()
@@ -2512,6 +2524,7 @@ watch(
   { immediate: true },
 )
 watch(() => route.params.moduleKey, () => {
+  beginAction()
   ensureModuleRoute()
   if (!showMaterialLocking.value) {
     releaseCuttingVTable()
@@ -2537,14 +2550,6 @@ watch(
     } else {
       futureScheduleSelectedRows.value = []
       futureScheduleSelectionError.value = ''
-    }
-  },
-)
-watch(
-  () => antiCorrosionCommissionOptions.value.selectionMode,
-  (selectionMode) => {
-    if (selectionMode !== 'manual') {
-      antiCorrosionSelectedRows.value = []
     }
   },
 )
@@ -2605,6 +2610,7 @@ function beaconDiscardAllPendingStages() {
 }
 
 watch(selectedProjectId, async () => {
+  beginAction()
   await discardAllPendingStages()
   scheduleWorkspaceLoad({ includeSummary: true })
 })
@@ -2648,6 +2654,9 @@ onBeforeUnmount(() => {
       <v-btn class="desktop-refresh-action" color="secondary" variant="tonal" :loading="loading || cuttingLoading || weldingDashboardLoading" prepend-icon="mdi-refresh" @click="refreshWorkspace">{{ t('refreshStatus') }}</v-btn>
     </template>
   </PrefabWorkspaceHeader>
+  <div v-if="runningKey && lastRun?.stdout && !lastRun.ok" role="status" class="text-body-2 py-2">
+    {{ lastRun.stdout }}
+  </div>
 
   <InitializationModule
     v-if="activeModule && showInitializationStats"
@@ -2666,8 +2675,12 @@ onBeforeUnmount(() => {
     :active-module="activeModule"
     :active-module-title="activeModuleTitle"
     :arrival-active-tab="arrivalActiveTab"
-    :arrival-loading="arrivalLoading"
+    :arrival-loading="arrivalLoading || arrivalSubmitting"
     :arrival-error="arrivalError"
+    :today-error="todayError"
+    :withdrawing="withdrawing"
+    :withdrawal-error="withdrawalError"
+    @clear-withdrawal-error="withdrawalError = ''"
     :arrival-dashboard="arrivalDashboard"
     :arrival-dashboard-loading="arrivalDashboardLoading"
     :arrival-dashboard-error="arrivalDashboardError"
@@ -2684,7 +2697,7 @@ onBeforeUnmount(() => {
     :arrival-files="arrivalFiles"
     :arrival-file-rows="arrivalFileRows"
     :arrival-file-table-columns="arrivalFileTableColumns"
-    :arrival-import-complete-key="arrivalImportCompleteKey"
+    :arrival-import-feedback="arrivalImportFeedback"
     @change-tab="arrivalActiveTab = $event"
     @refresh-today-arrival="loadTodayArrival"
     @refresh-arrival-dashboard="loadArrivalDashboard"
@@ -2702,7 +2715,6 @@ onBeforeUnmount(() => {
     :show-dashboard="false"
     :show-visualization="true"
     pre-schedule-title-key="materialMatchingLocking"
-    result-title-key="materialMatchingLockingResult"
     result-tip-key="materialMatchingLockingResultTip"
     :dashboard="cuttingDashboard"
     :dashboard-loading="cuttingDashboardLoading"
@@ -2733,6 +2745,7 @@ onBeforeUnmount(() => {
     :running-key="runningKey"
     :format-length="formatLength"
     @execute-action="executeAction"
+    @retry-selection="loadMaterialLockingSelectionRows"
     @manual-selection-change="materialLockingSelectedRows = $event.rows || []"
     @result-selection-change="materialLockingResultSelectedRows = $event.rows || []"
     @release-selected-materials="releaseSelectedMaterialLocks"
@@ -2763,6 +2776,7 @@ onBeforeUnmount(() => {
     :commission-preview-data="antiCorrosionPendingPreview"
     :commission-preview-columns="antiCorrosionCommissionPreviewColumns"
     :overview-actions="antiCorrosionOverviewActions"
+    :pre-schedule-error="antiCorrosionPreScheduleError"
     :pre-schedule-loading="antiCorrosionPreScheduleLoading"
     :pre-schedule-data="antiCorrosionPreScheduleData"
     :pre-schedule-active-sheet="antiCorrosionPreScheduleActiveSheet"
@@ -2791,7 +2805,6 @@ onBeforeUnmount(() => {
     :pre-schedule-active-sheet="preScheduleActiveSheet"
     :pre-schedule-error="preScheduleError"
     :pre-schedule-table-columns="preScheduleTableColumns"
-    :show-result-header="false"
     :cutting-loading="cuttingLoading"
     :cutting-data="cuttingData"
     :cutting-error="cuttingError"
@@ -2821,6 +2834,7 @@ onBeforeUnmount(() => {
     @change-pre-schedule-sheet="changePreScheduleSheet"
     @table-container-ready="setCuttingTableContainer"
     @preview-cutting-file="loadCuttingPendingFile"
+    @change-cutting-preview-sheet="loadCuttingPendingFile(cuttingPendingPreview.file, $event)"
     @save-cutting-stage="saveCuttingPendingStage"
     @update-cutting-start-date="updateCuttingStartDate"
     @update-cutting-manual-date-list="updateCuttingManualDateList"
@@ -2869,6 +2883,7 @@ onBeforeUnmount(() => {
     @update-weld-start-date="updateWeldStartDate"
     @update-manual-weld-date-list="updateManualWeldDateList"
     @update-holiday-date-list="updateHolidayDateList"
+    @retry-selection="loadFutureScheduleSelectionRows"
     @manual-selection-change="futureScheduleSelectedRows = $event.rows || []"
     @preview-pending-file="loadFuturePendingFile"
     @change-pending-preview-sheet="changeFuturePendingSheet"
@@ -2910,6 +2925,7 @@ onBeforeUnmount(() => {
     @update-welding-holiday-date-list="updateWeldingHolidayDateList"
     @save-pending-stage="saveWeldingPendingStage"
     @preview-welding-file="loadWeldingPendingFile"
+    @change-welding-preview-sheet="loadWeldingPendingFile(weldingPendingPreview.file, $event)"
     @change-welding-pre-schedule-sheet="changeWeldingPreScheduleSheet"
   />
 

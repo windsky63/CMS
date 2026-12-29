@@ -14,10 +14,10 @@ from .services import templates
 
 
 def menu_groups():
-    data = json.loads((Path(settings.BASE_DIR) / 'initial_data/pipecloud/v3/menu.json').read_text(encoding='utf-8'))
+    data = json.loads((Path(settings.BASE_DIR) / 'initial_data/pipecloud/v4/menu.json').read_text(encoding='utf-8'))
     groups = data['groups']
     roles = [role for group in groups for role in group['roles']]
-    if data['version'] != 3 or len(roles) != len(set(roles)) or set(roles) != set(templates()):
+    if data['version'] != 4 or len(roles) != len(set(roles)) or set(roles) != set(templates()):
         raise ValidationError('PipeCloud 菜单配置与业务角色不一致')
     if len({group['id'] for group in groups}) != len(groups):
         raise ValidationError('PipeCloud 菜单分组标识重复')
@@ -27,7 +27,7 @@ def menu_groups():
 @transaction.atomic
 def provision_menu(project):
     Project.objects.select_for_update().get(pk=project.pk)
-    bindings = {item.role: item for item in FormBinding.objects.filter(workspace__project=project).select_related('table')}
+    bindings = {item.role: item for item in FormBinding.objects.filter(workspace__project=project,role__in=templates()).select_related('table')}
     groups = menu_groups()
     if set(bindings) != set(templates()) or any(item.table.project_id != project.pk for item in bindings.values()):
         raise ValidationError('业务表单绑定不完整或不属于当前应用，无法编排菜单')

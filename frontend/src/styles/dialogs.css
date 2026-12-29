@@ -1,12 +1,20 @@
 /* Dialog chrome belongs to the platform, including content teleported by plugins. */
+.v-overlay-container .v-dialog.action-drawer > .v-overlay__content {
+  position: absolute;
+  inset: 0 0 0 auto;
+  margin: 0;
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100vw;
+}
 .v-dialog {
   --cms-dialog-radius: 8px;
   --cms-dialog-padding: 24px;
 }
-.v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel) > .v-overlay__content {
+.v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel):not(.action-drawer) > .v-overlay__content {
   max-height: calc(100dvh - 48px);
 }
-.v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel) > .v-overlay__content > .v-card {
+.v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel):not(.action-drawer) > .v-overlay__content > .v-card {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -86,7 +94,7 @@
 }
 @media (max-width: 600px) {
   .v-dialog { --cms-dialog-padding: 16px; }
-  .v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel) > .v-overlay__content {
+  .v-dialog:not(.v-dialog--fullscreen):not(.assistant-drawer):not(.record-side-panel):not(.action-drawer) > .v-overlay__content {
     margin: 12px;
     max-width: calc(100vw - 24px);
     max-height: calc(100dvh - 24px);

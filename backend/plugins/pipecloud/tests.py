@@ -61,8 +61,8 @@ class PipeCloudFormTests(TransactionTestCase):
             self.assertEqual(table.project_id, self.project.pk)
             forms.validate_fields(self.project, table.fields, table)
             self.assertEqual(self.create(role).pk, table.pk)
-        self.assertEqual(BusinessTable.objects.count(), 45)
-        self.assertEqual(BindingAudit.objects.count(), 45)
+        self.assertEqual(BusinessTable.objects.count(), 44)
+        self.assertEqual(BindingAudit.objects.count(), 44)
 
     def test_existing_form_mapping_and_stale_configuration(self):
         role = 'WeldCommonData'
@@ -344,9 +344,9 @@ class PipeCloudInitializationTests(TransactionTestCase):
         app = PluginApplication.objects.get(plugin_id='pipecloud', project=self.project)
         self.assertEqual(app.initialized_version, next(plugin.application_init_version for plugin in installed() if plugin.id == 'pipecloud'))
         bindings = services.config(self.project, self.admin)['values']['bindings']
-        self.assertEqual(len(bindings), 45)
+        self.assertEqual(len(bindings), 44)
         for role, binding in bindings.items(): services.check_table(self.project, role, binding)
-        self.assertEqual(BindingAudit.objects.filter(actor__isnull=True).count(), 45)
+        self.assertEqual(BindingAudit.objects.filter(actor__isnull=True).count(), 44)
         row = self.save('WeldCommonData', {'library_seq': 'KEEP-1'})
         self.assertTrue(preflight(['listing'], require_build=False)['restart_required'])
         with override_settings(ERP_ENABLED_PLUGINS=('listing',)):
@@ -355,7 +355,7 @@ class PipeCloudInitializationTests(TransactionTestCase):
             finally: installed.cache_clear()
         enable_application_plugin(self.project, self.admin, 'pipecloud')
         self.assertEqual(services.config(self.project, self.admin)['values']['bindings'], bindings)
-        self.assertEqual(BindingAudit.objects.count(), 45)
+        self.assertEqual(BindingAudit.objects.count(), 44)
         self.assertEqual(services.Repository(self.project, self.admin, 'WeldCommonData').rows()[0]['id'], row['id'])
 
     def test_interrupted_initialization_resumes_without_duplicate_tables(self):
@@ -377,9 +377,9 @@ class PipeCloudInitializationTests(TransactionTestCase):
         before = dict(BusinessTable.objects.filter(project=self.project).values_list('name', 'id'))
         self.assertEqual(len(before), 3)
         enable_application_plugin(self.project, self.admin, 'pipecloud')
-        self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 45)
+        self.assertEqual(BusinessTable.objects.filter(project=self.project).count(), 44)
         for name, pk in before.items(): self.assertEqual(BusinessTable.objects.get(project=self.project, name=name).pk, pk)
-        self.assertEqual(BindingAudit.objects.count(), 45)
+        self.assertEqual(BindingAudit.objects.count(), 44)
 
     def test_legacy_shared_business_binding_is_not_silently_copied_or_rebound(self):
         from platform_core.applications import ensure_applications

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {placeWidget, widgetStyle, mergePageWidgets} from '../src/plugins/dashboard/layout.js'
-import {chartOptions} from '../src/plugins/dashboard/chartOptions.js'
+import {chartOptions,metricFormatter} from '../src/plugins/dashboard/chartOptions.js'
 import {widgetId} from '../src/plugins/dashboard/catalog.js'
 
 test('HTTP 局域网缺少 randomUUID 时仍可创建合法组件ID', () => {
@@ -54,4 +54,29 @@ test('面积、横向条形、多指标和环形有独立显示配置', () => {
   assert.deepEqual(horizontal.yAxis.data,['工程'])
   assert.deepEqual(chartOptions('donut',rows,['group'],metrics).series[0].radius,['40%','70%'])
   assert.equal(chartOptions('pie',rows,['group'],metrics).series[0].radius,'70%')
+})
+
+test('metric formatting keeps chart data numeric and labels consistent',()=>{
+  const format={digits:2,grouping:true,percent:true,unit:''}
+  const options=chartOptions('bar',[{amount:0.1234}],[],[{name:'amount'}],format)
+  assert.equal(options.series[0].data[0],0.1234)
+  assert.equal(options.yAxis.axisLabel.formatter(0.1234),'12.34%')
+  assert.equal(options.tooltip.valueFormatter(null),'—')
+  assert.equal(metricFormatter({...format,percent:false,unit:'元'})('1234.5'),'1,234.50元')
+})
+
+test('双轴图按末项指标绘制右轴曲线并保留原始数值',()=>{
+ const options=chartOptions('combo',[{sum:10,rate:.25}],[],[{name:'sum'},{name:'rate'}],{digits:1,percent:true,unit:'',grouping:false})
+ assert.equal(options.yAxis[1].axisLabel.formatter(.25),'25.0%')
+ assert.deepEqual(options.series.map(s=>[s.type,s.yAxisIndex,s.data[0]]),[['bar',0,10],['line',1,.25]])
+})
+
+test('堆叠保留空值，百分比按每组分母计算，零和不绘制',()=>{
+ const rows=[{a:1,b:3},{a:0,b:0},{a:null,b:2}],metrics=[{name:'a'},{name:'b'}]
+ const ratio=chartOptions('ratio',rows,[],metrics)
+ assert.deepEqual(ratio.series[0].data,[25,null,null])
+ assert.deepEqual(ratio.series[1].data,[75,null,100])
+ assert.equal(chartOptions('stack',rows,[],metrics).series[1].stack,'total')
+ assert.equal(chartOptions('gauge',rows,[],metrics).title.text,'—')
+ assert.equal(chartOptions('progress',rows,[],metrics,null,{target:5}).series[0].max,5)
 })

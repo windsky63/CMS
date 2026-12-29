@@ -23,9 +23,11 @@ class FormExperienceBrowserTests(LiveServerTestCase):
             {'key':'flag','label':'是否完成','type':'boolean'},
             {'key':'note','label':'备注','type':'text'},
             {'key':'payload','label':'附加信息','type':'json'},
+            {'key':'finish','label':'计划完工','type':'date'},
+            {'key':'begin','label':'计划开工','type':'date'},
         ]})
-        row=forms.save_row(app,table.pk,{'schemaRevision':1,'values':{'code':'ROW-1','zero':0,'flag':False,'note':'完整备注内容'*40,'payload':{'count':0,'ok':False}}})
-        FormPresentation.objects.create(table=table,columns=[field['key'] for field in table.fields],title_field='flag')
+        row=forms.save_row(app,table.pk,{'schemaRevision':1,'values':{'code':'ROW-1','zero':0,'flag':False,'note':'完整备注内容'*40,'payload':{'count':0,'ok':False},'begin':'2026-05-12','finish':'2026-05-15'}})
+        FormPresentation.objects.create(table=table,columns=['code','zero','flag','note','payload'],title_field='flag')
         self.client.force_login(admin)
         viewer_client=Client();viewer_client.force_login(viewer)
         env={**os.environ,'ERP_TEST_BACKEND':self.live_server_url,'ERP_TEST_SESSION':self.client.session.session_key,

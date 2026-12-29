@@ -11,8 +11,9 @@ import UnsavedChangesDialog from '../../components/UnsavedChangesDialog.vue'
 import InitializationImportDialog from './InitializationImportDialog.vue'
 import { t, summary, loadSummary, loading as loadingProject } from '../../services/pipecloudState'
 import { useApplication } from '../../../../../platform/applications'
-import { libraries } from '../../services/weldLibraryState'
-import { publishUiMessage, watchUiMessageSources } from '../../services/uiMessages'
+import { libraries, libraryError, loadLibraries } from '../../services/weldLibraryState'
+import LoadFailure from '../../../../../platform/LoadFailure.vue'
+import { publishUiMessage } from '../../services/uiMessages'
 
 const route = useRoute()
 const { smAndDown: isMobile } = useDisplay()
@@ -36,9 +37,6 @@ function notify(type, text) {
   publishUiMessage('file-parser', type, text)
 }
 
-watchUiMessageSources([
-  ['file-parser-error', 'error', parseError],
-])
 
 function clearResult() {
   parseError.value = ''
@@ -156,7 +154,7 @@ async function submitFiles() {
     activePreviewSheet.value = result.value.preview.sheet
     notify('success', t('uploadCompletedConfirmImport'))
   } catch (error) {
-    parseError.value = t('uploadFailed', { message: error.message })
+    parseError.value = error.uncertain ? error.message : t('uploadFailed', { message: error.message })
   } finally {
     uploadProgress.value = null
     parsing.value = false
@@ -178,9 +176,8 @@ async function confirmImport() {
     const payload = await confirmInitializationFile(result.value.artifactId)
     result.value = { ...result.value, confirmed: true, confirmMessage: payload.message }
     await loadSummary()
-    notify('success', payload.message)
   } catch (error) {
-    parseError.value = t('confirmImportFailed', { message: error.message })
+    parseError.value = error.uncertain ? error.message : t('confirmImportFailed', { message: error.message })
   } finally {
     confirming.value = false
   }
@@ -241,6 +238,7 @@ watch(() => route.query.tab, (tab) => {
 <template>
   <FileParserHeader :title="t('fileParser')" :description="t('fileParserDescription')" />
 
+  <LoadFailure v-if="libraryError && mode === 'upload'" :message="libraryError" :retry="loadLibraries" />
   <v-alert
     v-if="parseError"
     :text="parseError"
@@ -379,7 +377,7 @@ watch(() => route.query.tab, (tab) => {
           >
             {{ t('initialImport') }}
           </v-btn>
-          <span v-if="result" class="text-caption">{{ t('singleImportHint') }}</span>
+          <span v-if="result" class="parser-import-hint text-caption">{{ t('singleImportHint') }}</span>
         </div>
 
         <div class="parser-preview-panel" data-tour="initial-preview">
@@ -584,9 +582,14 @@ watch(() => route.query.tab, (tab) => {
 
 .parser-actions {
   display: flex;
+  align-items: center;
   gap: 12px;
   margin-top: 16px;
   flex-wrap: wrap;
+}
+
+.parser-import-hint {
+  color: rgb(var(--v-theme-error));
 }
 
 .parser-job-alert {
@@ -610,6 +613,17 @@ watch(() => route.query.tab, (tab) => {
 }
 
 .parser-table-tabs { margin-bottom: 12px; border-bottom: 1px solid var(--line); }
+.parser-preview-panel .parser-table-tabs,
+.parser-preview-panel .parser-table-tabs :deep(.v-slide-group__container) {
+  overflow: hidden;
+  scrollbar-width: none;
+}
+.parser-table-tabs::-webkit-scrollbar,
+.parser-table-tabs :deep(.v-slide-group__container::-webkit-scrollbar) {
+  display: none;
+  width: 0;
+  height: 0;
+}
 .parser-table-count { margin-left: 8px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 .parser-sheet-select {

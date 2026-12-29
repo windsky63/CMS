@@ -22,7 +22,7 @@ import { formatSize, formatTime, language, t } from '../../services/pipecloudSta
 import { selectedProjectId, selectedProjectParams } from '../../../../../services/projectState'
 import { getBasicVTableTheme, vTableThemeKey } from '../../services/vtableTheme'
 import { attachVTableColumnSelectionCount, createVTableSelectionLayout } from '../../services/vtableSelectionCount'
-import { publishUiMessage, watchUiMessageSources } from '../../services/uiMessages'
+import { publishUiMessage } from '../../services/uiMessages'
 import { useMobilePullToRefresh } from '../../composables/useMobilePullToRefresh'
 
 const route = useRoute()
@@ -49,11 +49,6 @@ const saving = ref(false)
 const errorMessage = ref('')
 const fileError = ref('')
 const saveMessage = ref('')
-watchUiMessageSources([
-  ['plan-viewer-error', 'error', errorMessage],
-  ['plan-file-error', 'error', fileError],
-  ['plan-save-success', 'success', saveMessage],
-])
 const selectedDate = ref('')
 const calendarMonth = ref('')
 const ganttDate = ref('')

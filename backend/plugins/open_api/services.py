@@ -70,6 +70,9 @@ def live_context(actor, project, table_id=None):
 
 def serialize(key):
     now = timezone.now()
+    grants = getattr(key, 'serialized_grants', None)
+    if grants is None:
+        grants = key.grants.select_related('project', 'table').order_by('project_id', 'table_id')
     return {
         'id': str(key.pk), 'name': key.name, 'purpose': key.purpose,
         'masked': f'cms_{key.pk.hex[:8]}…', 'kind': key.kind,
@@ -81,7 +84,7 @@ def serialize(key):
         'revision': key.revision,
         'grants': [{'project_id': grant.project_id, 'project_name': grant.project.project_name,
                     'table_id': grant.table_id, 'table_name': grant.table.name}
-                   for grant in key.grants.select_related('project', 'table').order_by('project_id', 'table_id')],
+                   for grant in grants],
     }
 
 
@@ -123,11 +126,14 @@ def create_key(manager, body):
         if not isinstance(grant, dict) or set(grant) != {'project_id', 'table_id'}:
             raise ValidationError('表单授权格式无效')
         project_id, table_id = identifier(grant['project_id']), identifier(grant['table_id'])
-        project = Project.objects.get(pk=project_id)
-        live_context(actor, project, table_id)
         grants.add((project_id, table_id))
     if len(grants) != len(raw):
         raise ValidationError('表单授权不能重复')
+    projects = Project.objects.in_bulk({project_id for project_id, _ in grants})
+    for project_id, table_id in sorted(grants):
+        if project_id not in projects:
+            raise Project.DoesNotExist()
+        live_context(actor, projects[project_id], table_id)
     return issue(manager, dict(name=name.strip(), purpose=purpose, actor=actor, kind=body['kind'],
                               expires_at=expires_at, scopes=scopes, rate_limit=rate), sorted(grants))
 
@@ -165,11 +171,12 @@ def rotate_key(manager, key_id, body):
     old = locked_key(manager, key_id, body)
     if old.status != 'active' or (old.expires_at and old.expires_at <= timezone.now()):
         raise ValidationError('仅启用且未过期的密钥可以轮换')
-    grants = list(old.grants.values_list('project_id', 'table_id'))
-    if not grants:
+    loaded_grants = list(old.grants.select_related('project'))
+    if not loaded_grants:
         raise ValidationError('授权资源已不存在，请重新创建')
-    for project_id, table_id in grants:
-        live_context(old.actor, Project.objects.get(pk=project_id), table_id)
+    for grant in loaded_grants:
+        live_context(old.actor, grant.project, grant.table_id)
+    grants = [(grant.project_id, grant.table_id) for grant in loaded_grants]
     new, token = issue(manager, {name: getattr(old, name) for name in
                                ('name', 'purpose', 'actor', 'kind', 'expires_at', 'scopes', 'rate_limit')}, grants)
     old.status, old.revoked_at, old.revision = 'revoked', timezone.now(), old.revision + 1
@@ -215,8 +222,13 @@ def authorized(key, project_id, table_id):
     grant = key.grants.select_related('project').filter(project_id=project_id, table_id=table_id).first()
     if grant is None:
         raise APIError(404, 'not_found', '资源不存在或不可访问')
+    return authorized_grant(key, grant)
+
+
+def authorized_grant(key, grant):
+    """Recheck live access for an explicit grant already loaded by this request."""
     try:
-        return live_context(key.actor, grant.project, table_id)
+        return live_context(key.actor, grant.project, grant.table_id)
     except (PermissionDenied, ObjectDoesNotExist, ValidationError) as exc:
         raise APIError(404, 'not_found', '资源不存在或不可访问') from exc
 
@@ -233,7 +245,7 @@ def applications(key):
     result = {}
     for grant in key.grants.select_related('project'):
         try:
-            authorized(key, grant.project_id, grant.table_id)
+            authorized_grant(key, grant)
         except APIError:
             continue
         result[grant.project_id] = {'id': grant.project_id, 'name': grant.project.project_name}
@@ -243,9 +255,9 @@ def applications(key):
 def tables(key, project_id):
     require_scope(key, 'tables.read')
     result = []
-    for grant in key.grants.filter(project_id=project_id).order_by('table_id'):
+    for grant in key.grants.select_related('project').filter(project_id=project_id).order_by('table_id'):
         try:
-            ctx = authorized(key, project_id, grant.table_id)
+            ctx = authorized_grant(key, grant)
         except APIError:
             continue
         result.append(table_payload(ctx, grant.table_id))

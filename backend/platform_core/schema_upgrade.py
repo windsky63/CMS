@@ -5,7 +5,7 @@ from django.db import connection,transaction
 from django.utils import timezone
 from pipecloud.models import BusinessTable,Project
 from pipecloud.services import business_tables as forms,business_table_storage as storage
-from .data import DataContext,write
+from .data import DataContext,batch
 from .models import SchemaUpgrade,FormConfigurationAudit
 from .role_access import require
 
@@ -71,6 +71,12 @@ def propose(ctx,table_id,body):
     highest=table.rows.order_by('-pk').values_list('pk',flat=True).first() or 0
     before={'name':table.name,'fields':table.fields,'revision':table.revision,'rows':total,'max_row_id':highest}
     if definition is not None:before['target_name']=target_name
+    if definition and definition.get('emptyTrashVersion') is not None:
+        from .record_lifecycle import check_empty_request
+        check_empty_request(ctx.project, ctx.actor, table, definition['emptyTrashVersion'])
+        before['empty_trash_version'] = definition['emptyTrashVersion']
+    elif definition is not None and 'recycleBinEnabled' in definition:
+        before['target_recycle_bin'] = definition['recycleBinEnabled']
     if definition is not None and 'layout' in definition:
         from .form_layout import validate_layout
         before['target_layout'] = validate_layout(definition['layout'], fields)
@@ -113,6 +119,7 @@ def apply(ctx,table_id,plan_id,job=None):
                     if 'target_name' in plan.before:
                         forms.validate_definition(ctx.project,{'name':plan.before['target_name'],'fields':plan.target_fields},table)
                         table.name=plan.before['target_name']
+                    table.recycle_bin_enabled = plan.before.get('target_recycle_bin', table.recycle_bin_enabled)
                     table.fields=plan.target_fields;table.revision+=1;table.schema_busy=True;table.save()
                     plan.status='schema';plan.error='';plan.save()
             elif table.fields!=plan.target_fields or table.revision!=plan.before['revision']+1:
@@ -131,12 +138,18 @@ def apply(ctx,table_id,plan_id,job=None):
                 table.refresh_from_db()
                 if table.fields!=plan.target_fields or table.revision!=plan.before['revision']+1:raise ValidationError('回填前结构已变化')
                 if (plan.defaults or plan.copy_from) and table.rows.count()>500:raise ValidationError('记录数超过原子回填限制')
-                processed=0
+                processed=0;records=[]
                 for row in table.rows.filter(pk__lte=plan.before.get('max_row_id',2**63-1)).order_by('pk') if plan.defaults or plan.copy_from else []:
                     values=converted(plan,row)
-                    if values:write(ctx,table.pk,{'schemaRevision':table.revision,'revision':row.revision,'values':values},row.pk)
+                    if values:records.append({'id':row.pk,'revision':row.revision,'values':values})
                     processed+=1
+                    if len(records)==200:
+                        batch(ctx,table.pk,{'schemaRevision':table.revision,'records':records});records=[]
+                if records:batch(ctx,table.pk,{'schemaRevision':table.revision,'records':records})
                 plan.processed=processed
+                if 'empty_trash_version' in plan.before:
+                    from .record_lifecycle import empty_and_disable
+                    empty_and_disable(ctx.project, ctx.actor, table, plan.before['empty_trash_version'])
                 plan.status='completed';plan.error='';plan.completed_at=timezone.now();plan.save()
                 FormConfigurationAudit.objects.create(project_id_value=table.project_id,table_id_value=table.pk,actor=ctx.actor,kind='schema_upgrade',previous=plan.before,current={'fields':table.fields,'revision':table.revision,'plan_id':plan.pk})
         except Exception as exc:
@@ -163,12 +176,17 @@ def backfill_batches(ctx,table,plan,job):
             plan.refresh_from_db()
             rows=list(table.rows.filter(pk__gt=plan.last_row_id,pk__lte=plan.before.get('max_row_id',0)).order_by('pk')[:100])
             if not rows:
+                if 'empty_trash_version' in plan.before:
+                    from .record_lifecycle import empty_and_disable
+                    empty_and_disable(ctx.project, ctx.actor, table, plan.before['empty_trash_version'])
                 plan.status='completed';plan.completed_at=timezone.now();plan.error='';plan.save()
                 FormConfigurationAudit.objects.create(project_id_value=table.project_id,table_id_value=table.pk,actor=ctx.actor,kind='schema_upgrade',previous=plan.before,current={'fields':table.fields,'revision':table.revision,'plan_id':plan.pk})
                 job.complete({'schema_plan_id':plan.pk,'processed':plan.processed,'table_id':table.pk});return
+            records=[]
             for row in rows:
                 values=converted(plan,row)
-                if values:write(ctx,table.pk,{'schemaRevision':table.revision,'revision':row.revision,'values':values},row.pk)
+                if values:records.append({'id':row.pk,'revision':row.revision,'values':values})
+            if records:batch(ctx,table.pk,{'schemaRevision':table.revision,'records':records})
             plan.last_row_id=rows[-1].pk;plan.processed+=len(rows);plan.status='backfill';plan.save()
 
 

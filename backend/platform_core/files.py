@@ -15,6 +15,7 @@ from django.db.models import Q
 from django.utils import timezone
 from pipecloud.models import BusinessTableRow, Project
 from pipecloud.services.rbac import require_permission
+from .pagination import page_number
 from .data_access import authorize
 from .form_access import resolve
 from .models import StoredFile, FileVersion, FileReference, FileAudit
@@ -36,19 +37,26 @@ def filename(value):
 
 
 def check(ctx, item, write=False):
+    return _check(item, ctx.project.pk,
+                  lambda table: authorize(ctx.project, ctx.user, table, 'update' if write else 'read'),
+                  lambda: require_permission(ctx.user, ctx.project, 'project.edit' if write else 'project.view'),
+                  lambda: item.references.select_related('row__table'))
+
+
+def _check(item, project_id, table_check, project_check, references):
     if item.table_id:
-        authorize(ctx.project, ctx.user, item.table, 'update' if write else 'read')
+        table_check(item.table)
         return
-    if item.project_id == ctx.project.pk:
+    if item.project_id == project_id:
         try:
-            require_permission(ctx.user, ctx.project, 'project.edit' if write else 'project.view')
+            project_check()
             return
         except PermissionDenied:
             pass
     # A shared form grants access to its attachments, not the owner's other files.
-    for link in item.references.select_related('row__table'):
+    for link in references():
         try:
-            authorize(ctx.project, ctx.user, link.row.table, 'update' if write else 'read')
+            table_check(link.row.table)
             return
         except (PermissionDenied, ObjectDoesNotExist):
             continue
@@ -61,6 +69,39 @@ def get(ctx, file_id, write=False, include_deleted=False):
     if item.deleted_at and not include_deleted:
         raise ValidationError('文件已在回收站中')
     return item
+
+
+def get_many(ctx, file_ids, write=False, include_deleted=False):
+    """Authorize one file batch with fresh grants and preloaded version metadata."""
+    ids = list(dict.fromkeys(file_ids))
+    if not ids: return {}
+    rows = StoredFile.objects.filter(pk__in=ids).select_related('table').prefetch_related('versions')
+    items = {item.pk: item for item in rows}
+    if len(items) != len(ids): raise StoredFile.DoesNotExist('文件不存在')
+    checked = {}
+    def once(key, operation):
+        if key not in checked:
+            try: operation(); checked[key] = None
+            except (PermissionDenied, ObjectDoesNotExist) as exc: checked[key] = exc
+        if checked[key] is not None: raise checked[key]
+    def table_check(table):
+        once(('table', table.pk), lambda: authorize(ctx.project, ctx.user, table, 'update' if write else 'read'))
+    def project_check():
+        once(('project', ctx.project.pk), lambda: require_permission(ctx.user, ctx.project, 'project.edit' if write else 'project.view'))
+    references = None
+    def links(item):
+        nonlocal references
+        if references is None:
+            references = {}
+            unbound = [entry.pk for entry in items.values() if not entry.table_id]
+            for link in FileReference.objects.filter(file_id__in=unbound).select_related('row__table'):
+                references.setdefault(link.file_id, []).append(link)
+        return references.get(item.pk, [])
+    for pk in ids:
+        item = items[pk]
+        _check(item, ctx.project.pk, table_check, project_check, lambda: links(item))
+        if item.deleted_at and not include_deleted: raise ValidationError('文件已在回收站中')
+    return items
 
 
 def capabilities(ctx, item):
@@ -127,7 +168,7 @@ def listing(ctx, page=1, table_id=None, deleted=False, *, folder_id=None, search
         if extension not in settings.ERP_FILE_EXTENSIONS: raise ValidationError('文件类型无效')
         items = items.filter(name__iendswith=extension)
     items = items.order_by(*({'name': ['name', 'id'], 'oldest': ['id'], 'recent': ['-id']}.get(order, ['-id'])))
-    total = items.count() + folder_total; page = max(1, int(page))
+    total = items.count() + folder_total; page = page_number(page)
     start, end = (page-1)*50, page*50
     from .file_listing import metadata,page_policy
     page_items=list(metadata(items).select_related('table')[max(0,start-folder_total):max(0,end-folder_total)])
@@ -152,7 +193,7 @@ def readable_listing(ctx, *, extensions=(), search='', page=1):
         rows = rows.filter(formats)
     if search:
         rows = rows.filter(name__icontains=str(search)[:120])
-    page = max(1, int(page))
+    page = page_number(page)
     from .file_listing import metadata
     return {'files': [{**payload(item), 'table_name': item.table.name if item.table_id else None}
                       for item in metadata(rows)[(page - 1) * 50:page * 50]], 'total': rows.count(), 'page': page}
@@ -184,8 +225,8 @@ def inspect_upload(content, *, destination=None, enforce_size_limit=True):
     return name, size, digest.hexdigest()
 
 
-def upload(ctx, content, file_id=None, revision=None, table_id=None, *, enforce_size_limit=True, folder_id=None):
-    return _upload(ctx, content, file_id, revision, table_id, enforce_size_limit=enforce_size_limit, folder_id=folder_id)
+def upload(ctx, content, file_id=None, revision=None, table_id=None, *, enforce_size_limit=True, folder_id=None, lock_nowait=False):
+    return _upload(ctx, content, file_id, revision, table_id, enforce_size_limit=enforce_size_limit, folder_id=folder_id, lock_nowait=lock_nowait)
 
 
 def generate(ctx, content, table_id):
@@ -194,7 +235,7 @@ def generate(ctx, content, table_id):
     return _upload(ctx, content, table_id=table_id, generated=True)
 
 
-def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=False, *, enforce_size_limit=True, folder_id=None):
+def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=False, *, enforce_size_limit=True, folder_id=None, lock_nowait=False):
     key = None
     try:
         with SpooledTemporaryFile(max_size=1024*1024) as spool:
@@ -246,7 +287,7 @@ def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=
                             except PermissionDenied: authorize(ctx.project, ctx.user, table, 'update')
                     else: require_permission(ctx.user, ctx.project, 'project.edit')
                     owner = table.project_id if table else ctx.project.pk
-                    Project.objects.select_for_update().get(pk=owner)
+                    Project.objects.select_for_update(nowait=lock_nowait).get(pk=owner)
                     if table: resolve(ctx.project, table.pk, write=not generated)
                     from .file_folders import get_in_scope
                     folder = get_in_scope(owner, table.pk if table else None, folder_id)
@@ -321,17 +362,23 @@ def sync_record(project,table,row,previous):
     from .record_context import current
     from .context import Context
     actor=current().actor
-    for field in table.fields:
-        if field['type']!='attachment':continue
-        ids=row.values.get(field['key']) or []
-        for pk in ids:
-            item=StoredFile.objects.filter(pk=pk,deleted_at__isnull=True).first()
+    fields=[field['key'] for field in table.fields if field['type']=='attachment']
+    if not fields:return
+    desired={(field,pk) for field in fields for pk in (row.values.get(field) or [])}
+    items={item.pk:item for item in StoredFile.objects.filter(pk__in={pk for _,pk in desired},deleted_at__isnull=True)}
+    check_ids=set()
+    for field in fields:
+        for pk in row.values.get(field) or []:
+            item=items.get(pk)
             if not item or item.project_id!=table.project_id or item.table_id and item.table_id!=table.pk:
                 raise ValidationError('附件不存在或不属于当前应用与表单')
-            if actor and item.created_by_id!=actor.pk and pk not in (previous.get(field['key']) or []):
-                check(Context(actor,project),item)
-        row.attachments.filter(field=field['key']).exclude(file_id__in=ids).delete()
-        for pk in ids:FileReference.objects.get_or_create(row=row,field=field['key'],file_id=pk)
+            if actor and item.created_by_id!=actor.pk and pk not in (previous.get(field) or []):check_ids.add(pk)
+    if check_ids:get_many(Context(actor,project),check_ids)
+    existing={(field,pk):identity for identity,field,pk in row.attachments.filter(field__in=fields).values_list('pk','field','file_id')}
+    stale=[identity for key,identity in existing.items() if key not in desired]
+    if stale:FileReference.objects.filter(pk__in=stale).delete()
+    missing=desired-existing.keys()
+    if missing:FileReference.objects.bulk_create([FileReference(row=row,field=field,file_id=pk) for field,pk in sorted(missing)])
 
 
 def cleanup(days=30, orphan_hours=24):

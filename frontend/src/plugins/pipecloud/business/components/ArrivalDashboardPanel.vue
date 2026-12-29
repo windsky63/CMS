@@ -1,4 +1,5 @@
 <script setup>
+import LoadFailure from '../../../../platform/LoadFailure.vue'
 import { VCard } from 'vuetify/components'
 import { computed, ref } from 'vue'
 import DataVTable from './DataVTable.vue'
@@ -131,7 +132,8 @@ function formatPercent(value) {
       </div>
     </div>
 
-    <template v-if="!collapsed">
+    <LoadFailure v-if="!collapsed && error" :message="error" :retry="showRefresh ? () => emit('refresh') : undefined" />
+    <template v-else-if="!collapsed">
       <div v-if="activeView === 'data'" class="arrival-summary-grid">
         <section v-for="card in categoryCards" :key="card.key" class="arrival-summary-card" :class="`is-${card.key}`">
           <div class="arrival-summary-title">

@@ -1,4 +1,6 @@
 import json
+import logging
+from uuid import uuid4
 import re
 
 
@@ -37,7 +39,6 @@ class ProjectAccessMiddleware:
         return None
 
 WRITE_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}
-SENSITIVE_KEYS = {'password', 'oldPassword', 'newPassword', 'token', 'stageToken', 'secret', 'authorization'}
 ACTION_NAMES = {
     'run': '执行排产操作',
     'save': '保存数据',
@@ -56,7 +57,7 @@ ACTION_NAMES = {
 def _clean_detail(value):
     if isinstance(value, dict):
         return {
-            key: ('***' if key.lower() in {item.lower() for item in SENSITIVE_KEYS} else _clean_detail(item))
+            key: ('***' if re.search(r'password|token|secret|authorization|cookie|apikey|credential', re.sub('[^a-z]', '', key.lower())) else _clean_detail(item))
             for key, item in value.items()
         }
     if isinstance(value, list):
@@ -72,12 +73,58 @@ def _action_name(path):
     return ACTION_NAMES.get(marker, f'{"/".join(parts[-2:]) or path}')
 
 
+def _failure_reason(response):
+    # Keep arbitrary server responses, user input and file contents out of the audit.
+    status = response.status_code
+    if status >= 500:
+        return '服务处理异常'
+    if status == 400 and not response.streaming and len(response.content) < 65536:
+        try:
+            payload = json.loads(response.content)
+            message = payload.get('error') if isinstance(payload, dict) else None
+        except (ValueError, UnicodeError):
+            message = None
+        if isinstance(message, str):
+            for reason in ('材料代码为空', '到货数量必须为正数', '到货文件已导入', '重复到货单',
+                           '文件超过大小限制', '没有材料明细', '尚未适配的到货字段', '存在重复列名',
+                           '不支持此文件类型', '文件名无效', '表结构已更新', '配置已更新'):
+                if reason in message:
+                    return reason
+    return {400: '请求参数或业务校验未通过', 401: '登录失效', 403: '权限或请求校验未通过',
+            404: '资源不存在', 409: '版本冲突或资源忙', 413: '请求超过大小限制',
+            429: '请求频率超限'}.get(status, '请求未完成')
+
+
+def _operation_detail(request, response):
+    detail = {}
+    content_type = request.headers.get('Content-Type', '')
+    if 'application/json' in content_type:
+        try:
+            body = json.loads(request.body)
+            if isinstance(body, dict):
+                detail = _clean_detail(body)
+        except (ValueError, OSError):
+            pass  # A rejected malformed request still needs an audit entry.
+    elif request.FILES:
+        names = [item.name.replace(chr(92), '/').split('/')[-1][:255]
+                 for _, items in request.FILES.lists() for item in items]
+        detail.update(files=names[:100], file_count=len(names))
+    detail.pop('failure_reason', None)
+    detail['request_id'] = response['X-Request-ID']
+    if response.status_code >= 400:
+        detail['failure_reason'] = _failure_reason(response)
+    return detail
+
+
 class OperationLogMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        request_id = uuid4().hex
         response = self.get_response(request)
+        if request.path.startswith('/api/pipecloud/') and not response.has_header('X-Request-ID'):
+            response['X-Request-ID'] = request_id
         match = getattr(request, 'resolver_match', None)
         if match and (getattr(match.func, 'external_api', False) or getattr(match.func, 'public_form', False)):
             return response  # External reads and rejected calls have their own credential-safe audit.
@@ -107,12 +154,7 @@ class OperationLogMiddleware:
         try:
             from pipecloud.models import OperationLog, Project
 
-            detail = {}
-            content_type = request.headers.get('Content-Type', '')
-            if 'application/json' in content_type and request.body:
-                detail = _clean_detail(json.loads(request.body.decode('utf-8')))
-            elif request.FILES:
-                detail = {'files': [file.name for file in request.FILES.values()]}
+            detail = _operation_detail(request, response)
             project = Project.objects.filter(pk=project_id).only('project_name').first() if project_id else None
             user = getattr(request, 'user', None)
             user_name = user.get_username() if user and user.is_authenticated else request.headers.get('X-User-Name', '匿名用户')
@@ -132,6 +174,5 @@ class OperationLogMiddleware:
                 user_agent=request.headers.get('User-Agent', '')[:2000],
             )
         except Exception:
-            # Logging must never break the business operation, including before migrations run.
-            pass
+            logging.getLogger(__name__).warning('Operation log unavailable. Request ID %s', response['X-Request-ID'])
         return response

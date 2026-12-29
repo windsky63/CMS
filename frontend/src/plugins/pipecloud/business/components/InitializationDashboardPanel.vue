@@ -1,4 +1,5 @@
 <script setup>
+import LoadFailure from '../../../../platform/LoadFailure.vue'
 import { VCard } from 'vuetify/components'
 import { computed, ref } from 'vue'
 import DataVTable from './DataVTable.vue'
@@ -174,7 +175,8 @@ function formatNumber(value) {
 
     <slot name="actions" />
 
-    <template v-if="!collapsed">
+    <LoadFailure v-if="!collapsed && error" :message="error" :retry="showRefresh ? () => emit('refresh') : undefined" />
+    <template v-else-if="!collapsed">
       <template v-if="activeView === 'data'">
         <v-sheet class="initialization-stats" color="transparent">
           <div class="initialization-stat-card is-prefab">

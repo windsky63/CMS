@@ -18,6 +18,8 @@ export async function loadPlugins() {
 }
 export const pluginRoutes = manifests.flatMap(p => (p.routes || []).map(route => ({ ...route, component:pluginComponent(route.component,p.id), meta: { ...route.meta, plugin: p.id } })))
 export const managementLinks = computed(() => manifests.filter(p=>enabledPlugins.value.includes(p.id)).flatMap(p=>p.managementLinks||[]))
+const recordTools=manifests.filter(p=>p.recordTools).map(p=>({id:p.id,component:pluginComponent(p.recordTools,p.id)}))
+export const recordExtensions=computed(()=>recordTools.filter(p=>enabledPlugins.value.includes(p.id)))
 const panels = manifests.flatMap(p => (p.designTabs || []).map(tab => ({ ...tab, plugin: p.id, component: pluginComponent(tab.load,p.id) })))
 export const designExtensions = computed(() => panels.filter(p => enabledPlugins.value.includes(p.plugin)).sort((a,b) => a.order-b.order))
 const importers = manifests.flatMap(plugin => (plugin.formImporters || []).map(item => ({ ...item, plugin: plugin.id, component: pluginComponent(item.load, plugin.id) })))

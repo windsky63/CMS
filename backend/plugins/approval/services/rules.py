@@ -18,6 +18,16 @@ def validate(table,node,actor=None):
     if hours is not None:
         if type(hours)is not int or not 1<=hours<=8760:raise ValidationError('节点超时须为 1 至 8760 小时')
         result['timeout_hours']=hours
+    key=node.get('supplement')
+    if key and node['kind']=='approval':
+        field=fields.get(key)
+        from platform_core.record_rules import behavior
+        config=behavior(table)
+        if (not field or field['type']!='text' or any(field.get(k) for k in ('reference','lookup','control','serial','unique'))
+                or config and key in config.formulas or key in (node.get('writeback') or {})
+                or node['mode']=='all' and len(node['users'])>1):
+            raise ValidationError('补充资料请选择单人审批或或签节点的普通文本字段')
+        result['supplement']=key
     updates=node.get('writeback')
     if updates:
         if not isinstance(updates,dict) or len(updates)>20 or set(updates)-fields.keys():raise ValidationError('审批写回字段无效')
@@ -52,3 +62,19 @@ def writeback(instance,node):
     require_permission(actor,row.table.project,'form.record.edit')
     with mutation(actor,row.table.project,source='approval',action='approval_writeback',workflow_rows=[row.pk]):
         save_row(row.table.project,row.table_id,{'schemaRevision':row.table.revision,'revision':row.revision,'values':{**row.values,**node['writeback']}},row.pk)
+
+
+def supplement(instance,node,user,body):
+    from pipecloud.services.business_tables import save_row
+    from platform_core.record_context import mutation
+    from platform_core.role_access import require
+    row=instance.row
+    table=row.table
+    require(user,table.project,'form.record.edit',table)
+    text=body.get('supplement')
+    if not isinstance(text,str) or not text.strip():
+        raise ValidationError('请填写节点补充资料')
+    validate(table, node)
+    with mutation(user,table.project,source='approval',action='approval_supplement',workflow_rows=[row.pk]):
+        save_row(table.project,table.pk,{'schemaRevision':body.get('schema_revision'),
+            'revision':body.get('row_revision'),'values':{**row.values,node['supplement']:text.strip()}},row.pk)

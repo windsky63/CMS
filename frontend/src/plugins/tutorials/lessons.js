@@ -34,7 +34,8 @@ export const lessons = [
   step('打开上传','点击“上传文件”。','upload-file'),
   step('选择练习文件','选择一份可上传的文件。','file-input',{event:'change'}),
   step('保存文件','点击“上传”，等待弹窗关闭。','submit-file',{gone:mark('file-editor')}),
-  step('查看版本','点击文件行中的“版本”，可在同一文件上上传新版。','file-versions',{expect:mark('file-version-details')}),
+  {title:'打开文件菜单',text:'点击文件上的“更多操作”。',target:'[data-file-id] .entry-menu-cell button, [data-file-id] .tile-menu',expect:mark('file-versions')},
+  step('查看版本','点击菜单中的“版本”，可在同一文件上上传新版。','file-versions',{expect:mark('file-version-details')}),
   step('核对版本','查看文件版本后，点击关闭。','close-file-versions'),
  ]},
  { id:'platform.roles', title:'配置角色权限与应用范围', group:'基础平台', admin:true, route:'/management/roles', steps:[
@@ -55,7 +56,8 @@ export const lessons = [
   step('上传并预览','点击“上传并预览”，等待数据预览。','preview-initial',{expect:mark('confirm-initial')}),
   step('确认首次导入','点击“确认首次导入”，查看导入信息。','confirm-initial',{expect:mark('confirm-operation')}),
   step('确认导入','核对文件、目标应用和数据条数，点击“确认导入”。','confirm-operation',{request:{path:'/file-parser/confirm/$'},gone:mark('confirm-operation')}),
-  step('生成预制库','点击“初始化预制焊口库”，查看执行结果。','initialize-prefab-weld-library',{route:'/pipecloud/prefab/initialization', ...jobDone}),
+  step('生成预制库','点击生成按钮，打开参数配置。','initialize-prefab-weld-library',{route:'/pipecloud/prefab/initialization',expect:mark('confirm-prefab-weld-library')}),
+  step('确认生成','核对参数后点击确认生成。','confirm-prefab-weld-library',jobDone),
  ]},
  { id:'pipecloud.idf', title:'路线二：IDF / PCF 解析模型', group:'PipeCloud', plugin:'pipecloud', application:'pipecloud', permission:'pipecloud.run', sample:'idf', route:'/pipecloud/files/parser?tab=parse', steps:[
   step('选择解析路线','点击“文件解析”。','idf-mode'),
@@ -71,10 +73,12 @@ export const lessons = [
  ]},
  { id:'pipecloud.enable', title:'在普通应用中启用 PipeCloud', group:'PipeCloud', plugin:'pipecloud', application:true, permission:'form.design', route:'/apps/{appId}/design', steps:[
   step('打开应用功能','点击“应用功能”页签。','application-features'),
+  step('选择 PipeCloud','在应用功能菜单中点击“PipeCloud”。','feature-pipecloud.enable'),
   step('启用施工能力','点击“启用 PipeCloud”，添加施工业务功能。','enable-pipecloud',{request:{path:'/projects/[0-9]+/plugins/pipecloud/enable/$'},gone:mark('enable-pipecloud')}),
  ]},
  { id:'pipecloud.material', title:'材料匹配与锁定', group:'PipeCloud', plugin:'pipecloud', application:'pipecloud', permission:'pipecloud.run', route:'/pipecloud/prefab/materialLocking', steps:[
-  step('匹配材料','点击“材料匹配与锁定”，查看执行结果。','workflow-material-locking',jobDone),
+  step('匹配材料','点击材料匹配与锁定，打开参数配置。','workflow-material-locking',{expect:mark('confirm-material-locking')}),
+  step('确认匹配与锁定','核对参数后点击确认匹配与锁定。','confirm-material-locking',jobDone),
  ]},
  ...[
   ['coating','防腐委托排产','antiCorrosion','anti-corrosion-pre-schedule','anti-corrosion-schedule'],
@@ -82,11 +86,13 @@ export const lessons = [
   ['welding','焊接排产','welding','welding-pre-schedule','auto-weld-schedule'],
  ].map(([id,title,module,pre,action]) => ({id:`pipecloud.${id}`, title, group:'PipeCloud', plugin:'pipecloud', application:'pipecloud', permission:'pipecloud.run', route:`/pipecloud/prefab/${module}`, steps:[
   step('生成预排产','点击生成预排产，查看候选记录。',`workflow-${pre}`,jobDone),
-  step('生成待确认计划','点击排产按钮，查看计划预览。',`workflow-${action}`,{expect:mark('commit-plan'),idle:true}),
+  step('生成待确认计划','点击生成按钮，打开参数配置。',`workflow-${action}`,{expect:mark(`confirm-${action}`)}),
+  step('确认生成','核对参数后点击确认生成。',`confirm-${action}`,{expect:mark('commit-plan'),idle:true}),
   step('核对并保存','核对计划预览后点击保存。','commit-plan',{request:{path:'/schedule/stage/commit/$'},gone:mark('commit-plan')}),
  ]})),
  { id:'pipecloud.schedule', title:'生成总排产计划', group:'PipeCloud', plugin:'pipecloud', application:'pipecloud', permission:'pipecloud.run', route:'/pipecloud/prefab/schedule', steps:[
-  step('生成计划','点击生成总排产计划，查看计划预览。','workflow-future-schedule',{expect:mark('commit-plan'),idle:true}),
+  step('生成计划','点击生成按钮，打开参数配置。','workflow-future-schedule',{expect:mark('confirm-future-schedule')}),
+  step('确认生成','核对参数后点击确认生成。','confirm-future-schedule',{expect:mark('commit-plan'),idle:true}),
   step('保存总计划','核对日期和工作量后确认保存。','commit-plan',{request:{path:'/schedule/stage/commit/$'},gone:mark('commit-plan')}),
  ]},
  { id:'pipecloud.spool', title:'管段和三维模型检查', group:'PipeCloud', plugin:'pipecloud', application:'pipecloud', route:'/pipecloud/spool-check', steps:[
@@ -114,7 +120,7 @@ export const lessons = [
   step('选择流程','在下拉框中选择练习表单对应的审批流程。','approval-definition'),
   step('选择业务记录','选择需要发起审批的业务记录。','approval-record'),
   step('提交审批','点击“提交审批”。','submit-approval',{request:{path:'/workflows/instances/$'}}),
-  step('查看进度','点击“我发起的”，打开流程查看当前节点和审批记录。','my-approvals'),
+  step('查看进度','查看当前节点和审批记录，点击“关闭”。','close-approval-detail'),
  ]},
 
 ]

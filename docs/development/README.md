@@ -17,6 +17,10 @@
 
 ## 阶段与历史记录
 
+- [氚云与 CMS 能力对照调研（2026-12-29）](records/h3yun-capability-gap-review-2026-12-29.md)
+- [统一数据访问与 ORM 优化（2026-12-28）](records/cms-orm-optimization-2026-12-28.md)
+- [PipeCloud 首次导入性能排查（2026-12-28）](records/pipecloud-import-performance-2026-12-28.md)
+- [CMS 已有功能检查与修复（2026-12-26）](records/cms-existing-features-audit-2026-12-26.md)
 - [读取性能优化验收](records/performance-read-optimization.md)
 - [基础平台第二阶段优化](records/platform-optimization-phase2.md)
 - [平台界面与交互历史](records/platform-usability-history.md)

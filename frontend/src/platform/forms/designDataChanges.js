@@ -19,5 +19,9 @@ export function designDataChanges(schema, original, history) {
     }
   }
   if (!Object.keys(defaults).length && !Object.keys(copies).length) return null
-  return { revision: schema.revision, definition: { name: schema.name, fields: schema.fields, ...(schema.layout ? {layout:schema.layout} : {}) }, defaults, copy_from: copies }
+  const definition = { name: schema.name, fields: schema.fields }
+  if (schema.layout) definition.layout = schema.layout
+  if (typeof schema.recycleBinEnabled === 'boolean') definition.recycleBinEnabled = schema.recycleBinEnabled
+  if (schema.emptyTrashVersion) definition.emptyTrashVersion = schema.emptyTrashVersion
+  return { revision: schema.revision, definition, defaults, copy_from: copies }
 }

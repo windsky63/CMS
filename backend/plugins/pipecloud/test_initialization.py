@@ -76,6 +76,15 @@ class GeneratedSequenceTests(SimpleTestCase):
         with self.assertRaisesMessage(ValidationError, '重复业务字段'):
             initialization.read_workbook(self.workbook({'焊口': [['焊接方法', '焊接方式'], ['GTAW', 'SMAW']]}))
 
+    def test_retired_record_metadata_fields_are_not_imported_as_extra_data(self):
+        from .services import templates
+        self.assertNotIn('WeldRecordMetadata',templates())
+        content=self.workbook({'焊口':[['单元号','创建人(必填)','数据状态','手动修改字符数','记录标识','焊口','created_by','现场备注'],['U1','Old owner','old','25','old-id','old-weld','old-user','保留']]})
+        rows=initialization.read_workbook(content)['焊口']
+        self.assertEqual(rows[0]['_extra'],{'现场备注':'保留'})
+        self.assertNotIn('WeldRecordMetadata',rows[0]['_tables'])
+        self.assertNotIn('WeldRecordMetadata',{table['role'] for table in initialization.table_previews(rows)})
+
 
 class InitializationImportTests(TransactionTestCase):
     def setUp(self):
@@ -104,6 +113,72 @@ class InitializationImportTests(TransactionTestCase):
         book.save(content)
         return SimpleUploadedFile('welds.xlsx', content.getvalue())
 
+    def test_upload_returns_busy_without_waiting_or_retaining_another_file(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from django.db import transaction,close_old_connections
+        from pipecloud.models import Project
+        from .models import InitializationArtifact
+        from platform_core.models import StoredFile
+        def upload():
+            close_old_connections()
+            try:
+                from django.test import Client
+                client=Client();client.force_login(self.user)
+                return client.post(f'/api/pipecloud/pipecloud/business/uploads/initialization-upload/?project_id={self.project.pk}',{'files':self.file()})
+            finally:close_old_connections()
+        pool=ThreadPoolExecutor(max_workers=1)
+        try:
+            with transaction.atomic():
+                Project.objects.select_for_update().get(pk=self.project.pk)
+                response=pool.submit(upload).result(timeout=5)
+                self.assertEqual(response.status_code,409,response.content)
+                self.assertIn('正在写入',response.json()['error'])
+        finally:pool.shutdown(wait=True)
+        self.assertFalse(InitializationArtifact.objects.exists())
+        self.assertFalse(StoredFile.objects.exists())
+
+    def test_confirmation_reuses_locked_schemas_and_preserves_record_audits(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from platform_core.models import RecordRevision
+        content=GeneratedSequenceTests().workbook({'焊口':[['单元号','管线号']]+[['U1',f'P-{i}'] for i in range(30)]})
+        item=initialization.upload(self.ctx,[SimpleUploadedFile('batch.xlsx',content.getvalue())])['results'][0]
+        with CaptureQueriesContext(connection) as queries:
+            result=initialization.confirm(self.ctx,{'artifactId':item['artifactId']})
+        reads=[query['sql'] for query in queries if query['sql'].startswith('SELECT') and 'FROM `pipecloud_businesstable`' in query['sql']]
+        self.assertEqual(result['rowCount'],30)
+        self.assertLess(len(reads),60)
+        self.assertEqual(RecordRevision.objects.filter(project_id_value=self.project.pk).count(),61)
+
+    def test_later_chunk_failure_rolls_back_prior_chunks_and_can_be_retried(self):
+        from unittest.mock import patch
+        from platform_core.models import RecordRevision, Event
+        from pipecloud.models import BusinessTableKey
+        content = GeneratedSequenceTests().workbook({'焊口': [['单元号', '管线号']] + [
+            ['U1', f'P-{index}'] for index in range(201)
+        ]})
+        item = initialization.upload(self.ctx, [SimpleUploadedFile('chunks.xlsx', content.getvalue())])['results'][0]
+        events_before = Event.objects.count()
+        original = Repository.create_many
+        calls = 0
+        def create(repo, records, **kwargs):
+            nonlocal calls
+            if repo.role == 'InitializationWeldRow':
+                calls += 1
+                if calls == 2:
+                    raise ValidationError('模拟后续批次失败')
+            return original(repo, records, **kwargs)
+        with patch.object(Repository, 'create_many', create), self.assertRaises(ValidationError):
+            initialization.confirm(self.ctx, {'artifactId': item['artifactId']})
+        self.assertFalse(RecordRevision.objects.filter(project_id_value=self.project.pk).exists())
+        self.assertFalse(BusinessTableKey.objects.filter(table__project=self.project).exists())
+        self.assertEqual(Event.objects.count(), events_before)
+        for table in BusinessTable.objects.filter(project=self.project):
+            self.assertFalse(table.rows.exists())
+            self.assertFalse(storage.table_model(table).objects.exists())
+        self.assertIsNone(Workspace.objects.get(project=self.project).initialization_imported_at)
+        self.assertEqual(initialization.confirm(self.ctx, {'artifactId': item['artifactId']})['rowCount'], 201)
+
     def test_preview_confirm_and_reimport_are_isolated_and_preserve_extra_columns(self):
         uploaded = initialization.upload(self.ctx, [self.file()])
         item = uploaded['results'][0]
@@ -123,6 +198,13 @@ class InitializationImportTests(TransactionTestCase):
         with self.assertRaises(InitializationArtifact.DoesNotExist):
             initialization.confirm(Context(self.user, other), {'artifactId': item['artifactId']})
         self.assertFalse(Repository(other, self.user, 'InitializationWeldRow').table.rows.exists())
+
+    def test_upload_does_not_parse_the_entire_workbook_twice_for_preview(self):
+        from unittest.mock import patch
+        with patch.object(initialization,'read_workbook',wraps=initialization.read_workbook) as read:
+            result=initialization.upload(self.ctx,[self.file()])
+        self.assertEqual(read.call_count,1)
+        self.assertEqual(result['results'][0]['preview']['total'],1)
 
     def test_invalid_file_does_not_consume_the_single_import(self):
         with self.assertRaises(ValidationError):
@@ -159,12 +241,12 @@ class InitializationImportTests(TransactionTestCase):
         from unittest.mock import patch
         content = GeneratedSequenceTests().workbook({'焊口': [['单元号', 'RT检测报告号'], ['U1', 'RT-001']]})
         item = initialization.upload(self.ctx, [SimpleUploadedFile('inspection.xlsx', content.getvalue())])['results'][0]
-        original = Repository.save
+        original = Repository.create_many
         def save(repo, *args, **kwargs):
             if repo.role == 'WeldRtInspection':
                 raise ValidationError('模拟检测表写入失败')
             return original(repo, *args, **kwargs)
-        with patch.object(Repository, 'save', save), self.assertRaises(ValidationError):
+        with patch.object(Repository, 'create_many', save), self.assertRaises(ValidationError):
             initialization.confirm(self.ctx, {'artifactId': item['artifactId']})
         for role in ('WeldCommonData', 'InitializationWeldRow', 'DataSourceFile', 'WeldRtInspection'):
             self.assertFalse(Repository(self.project, self.user, role).table.rows.exists())
@@ -219,12 +301,12 @@ class InitializationImportTests(TransactionTestCase):
     def test_failed_confirmation_rolls_back_rows_and_can_be_retried(self):
         from unittest.mock import patch
         item = initialization.upload(self.ctx, [self.file()])['results'][0]
-        original = Repository.save
+        original = Repository.create_many
         def save(repo, *args, **kwargs):
             if repo.role == 'InitializationWeldExtraData':
                 raise ValidationError('模拟扩展字段校验失败')
             return original(repo, *args, **kwargs)
-        with patch.object(Repository, 'save', save), self.assertRaises(ValidationError):
+        with patch.object(Repository, 'create_many', save), self.assertRaises(ValidationError):
             initialization.confirm(self.ctx, {'artifactId': item['artifactId']})
         self.assertFalse(Repository(self.project, self.user, 'InitializationWeldRow').table.rows.exists())
         self.assertFalse(Repository(self.project, self.user, 'DataSourceFile').table.rows.exists())

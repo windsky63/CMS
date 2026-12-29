@@ -1,4 +1,5 @@
 <script setup>
+import GenerationDialog from './GenerationDialog.vue'
 import { computed, ref } from 'vue'
 import InfoTooltip from '../../components/InfoTooltip.vue'
 import InitializationDashboardPanel from '../../components/InitializationDashboardPanel.vue'
@@ -17,11 +18,11 @@ const props = defineProps({
 
 defineEmits(['execute-action'])
 
-const openPanels = ref(['initialization-options'])
 const dashboardCollapsed = ref(false)
 const initializationFilters = computed(() => {
   return props.activeModule.actions?.find((action) => action.key === 'prefab-weld-library')?.initializationFilters || []
 })
+const generation = ref(null)
 </script>
 
 <template>
@@ -55,80 +56,55 @@ const initializationFilters = computed(() => {
           variant="tonal"
           :loading="runningKey === action.key"
           :disabled="Boolean(runningKey)"
-          @click="$emit('execute-action', action.key)"
+          @click="action.key==='prefab-weld-library' ? generation.show(action.key, localizedActionName(action)) : $emit('execute-action', action.key)"
         >
           {{ localizedActionName(action) }}
         </v-btn>
       </div>
     </div>
 
-    <v-expansion-panels v-model="openPanels" class="initialization-config" variant="accordion" multiple>
-      <v-expansion-panel value="initialization-options">
-        <v-expansion-panel-title>
-          <strong>{{ t('initializationParams') }}</strong>
-        </v-expansion-panel-title>
-        <v-expansion-panel-text>
-          <div class="initialization-options-grid">
-            <label class="initialization-field initialization-switch-field">
-              <span>{{ t('fillMaterialUnits') }}</span>
+    <GenerationDialog ref="generation" :options="initializationOptions" :busy="!!runningKey"
+      @confirm="$emit('execute-action',$event)">
+      <div class="initialization-options-grid">
+        <label class="initialization-field initialization-switch-field">
+          <span>{{ t('fillMaterialUnits') }}</span>
+          <v-switch
+            v-model="initializationOptions.fillMaterialUnits"
+            color="primary"
+            density="compact"
+            hide-details
+            inset
+          />
+          <small>{{ t('fillMaterialUnitsHint') }}</small>
+        </label>
+        <div class="initialization-filter-section">
+          <div class="initialization-filter-head">
+            <strong>{{ t('initializationFilterLogic') }}</strong>
+            <small>{{ t('initializationFilterLogicHint') }}</small>
+          </div>
+          <div class="initialization-filter-grid">
+            <label v-for="(filter, index) in initializationFilters" :key="filter.key || `${filter.stage}-${filter.field}-${index}`" class="initialization-filter-item">
+              <span>{{ filter.stage }}</span>
+              <strong>{{ filter.field }} {{ filter.operator }} {{ filter.value }}</strong>
               <v-switch
-                v-model="initializationOptions.fillMaterialUnits"
+                v-model="initializationOptions.initializationFilters[filter.key]"
+                class="initialization-filter-switch"
                 color="primary"
                 density="compact"
                 hide-details
                 inset
               />
-              <small>{{ t('fillMaterialUnitsHint') }}</small>
             </label>
-            <div class="initialization-filter-section">
-              <div class="initialization-filter-head">
-                <strong>{{ t('initializationFilterLogic') }}</strong>
-                <small>{{ t('initializationFilterLogicHint') }}</small>
-              </div>
-              <div class="initialization-filter-grid">
-                <label v-for="(filter, index) in initializationFilters" :key="filter.key || `${filter.stage}-${filter.field}-${index}`" class="initialization-filter-item">
-                  <span>{{ filter.stage }}</span>
-                  <strong>{{ filter.field }} {{ filter.operator }} {{ filter.value }}</strong>
-                  <v-switch
-                    v-model="initializationOptions.initializationFilters[filter.key]"
-                    class="initialization-filter-switch"
-                    color="primary"
-                    density="compact"
-                    hide-details
-                    inset
-                  />
-                </label>
-              </div>
-            </div>
           </div>
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
+        </div>
+      </div>
+    </GenerationDialog>
   </v-card>
 </template>
 
 <style scoped>
 .initialization-actions-card {
   margin-top: 16px;
-}
-
-.initialization-config {
-  margin-top: 16px;
-}
-
-.initialization-config :deep(.v-expansion-panel) {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-}
-
-.initialization-config :deep(.v-expansion-panel-title) {
-  min-height: 42px;
-  padding: 0 14px;
-  color: var(--strong);
-  font-size: 14px;
-  font-weight: 800;
 }
 
 .initialization-options-grid {

@@ -1,5 +1,5 @@
 import { API_PREFIX, postJson, requestJson } from './http'
-import { submitJob, waitForJob } from '../../../../platform/jobs/api'
+import { submitJob } from '../../../../platform/jobs/api'
 import { uploadFilesRequest } from './uploads'
 import { previewRequest } from '../../../../platform/requestTransport'
 
@@ -16,20 +16,11 @@ export function runWorkflowAction(projectId, action, options) {
   if (['anti-corrosion-pre-schedule', 'weld-pre-schedule', 'welding-pre-schedule'].includes(action)) {
     return submitJob(projectId, 'pipecloud.preschedule', { operation: action, options })
   }
-  if (['anti-corrosion-schedule', 'cutting-schedule', 'auto-weld-schedule'].includes(action)) {
+  if (['anti-corrosion-schedule', 'cutting-schedule', 'auto-weld-schedule', 'future-schedule'].includes(action)) {
     const { stageOnly, ...parameters } = options
     return submitJob(projectId, 'pipecloud.plan', { operation: action, options: parameters })
   }
   throw new Error('此业务操作尚未完成 CMS 表单适配')
-}
-
-export async function generateFutureSchedule(params, options = {}) {
-  const projectId = Number(params.get('project_id'))
-  const { stageOnly, ...parameters } = options
-  const { job } = await submitJob(projectId, 'pipecloud.plan', { operation: 'future-schedule', options: parameters })
-  const result = await waitForJob(projectId, job)
-  if (result.status !== 'succeeded') throw new Error(result.error || '计划生成已取消')
-  return result.result
 }
 
 export function commitStagedPlan(params, stageToken) {

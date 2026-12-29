@@ -160,7 +160,7 @@ class MenuDesignBrowserTests(LiveServerTestCase):
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             app.refresh_from_db(); table.refresh_from_db()
             self.assertEqual(app.project_name, '修改后的应用名称')
-            self.assertEqual(app.icon, 'purchase')
+            self.assertEqual(app.icon, 'cart')
             self.assertEqual([field['key'] for field in table.fields], ['code'])
         finally:
             for item in BusinessTable.objects.all():

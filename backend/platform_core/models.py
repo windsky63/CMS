@@ -460,3 +460,12 @@ class BulkImport(models.Model):
     counts = models.JSONField(default=dict)
     job = models.ForeignKey(Job,on_delete=models.SET_NULL,null=True)
     prepared_at = models.DateTimeField(null=True)
+
+
+class FormSerialCounter(models.Model):
+    table = models.ForeignKey('pipecloud.BusinessTable', on_delete=models.CASCADE)
+    period = models.CharField(max_length=8)
+    last_value = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['table', 'period'], name='form_serial_period_unique')]

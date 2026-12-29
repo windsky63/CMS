@@ -17,6 +17,15 @@ const assert=require('node:assert/strict');
    await route.fulfill({response:await route.fetch({url:`${process.env.ERP_TEST_BACKEND}${url.pathname}${url.search}`})});
   });
   await page.goto(`${ui}/home`);
+  await page.getByRole('button',{name:'搜索应用',exact:true}).click()
+  const appSearch=page.getByRole('textbox',{name:'搜索应用',exact:true})
+  await appSearch.fill('不存在的应用')
+  await appSearch.press('Enter')
+  await appSearch.waitFor({state:'hidden'})
+  await page.getByRole('button',{name:'搜索应用',exact:true}).click()
+  assert.equal(await appSearch.inputValue(),'不存在的应用')
+  await appSearch.fill('')
+  await appSearch.press('Escape')
   await page.locator('.account-trigger').click();
   await page.locator('.account-menu').getByText('系统设置',{exact:true}).click();
   await page.waitForURL('**/settings');
@@ -53,13 +62,16 @@ const assert=require('node:assert/strict');
    await page.getByRole('heading',{name:'AI 助手',exact:true}).waitFor();
    await page.getByRole('button',{name:'关闭 AI 助手',exact:true}).click();
    await page.getByLabel('折叠 PipeCloud 侧栏',{exact:true}).check();
-   await page.getByRole('button',{name:'组件',exact:true}).click();
-   await page.locator('.component-branch > summary').filter({hasText:'首页'}).click();
-   const first=page.locator('.pipecloud-preferences .v-expansion-panel-text input').first();
+   await page.getByRole('tab',{name:'业务导航',exact:true}).click();
+   await page.locator('.navigation-preference').first().waitFor()
+   await page.getByRole('tab',{name:'业务看板',exact:true}).click()
+   await page.locator('.component-group').first().waitFor()
+   await page.getByRole('tab',{name:'首页组件',exact:true}).click()
+   const first=page.locator('.pipecloud-preferences .component-tree:visible .component-leaf input').first();
    await first.check();
    await choose('界面语言','English');
    await page.reload();
-   assert.equal(await page.getByLabel('折叠 PipeCloud 侧栏',{exact:true}).isChecked(),true);
+   assert.equal(await page.getByLabel('Collapse PipeCloud sidebar',{exact:true}).isChecked(),true);
    assert.equal(await page.evaluate(()=>localStorage.getItem('erp.language')),'en-US');
    assert.equal(await page.getByText('运行日志',{exact:true}).count(),0);
    assert.equal(await page.getByText('消息位置',{exact:true}).count(),0);
@@ -76,6 +88,17 @@ const assert=require('node:assert/strict');
   await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
   assert.equal(await page.evaluate(()=>localStorage.getItem('pipecloud.uiTheme')),'pipecloudDark');
   await page.getByRole('button',{name:'恢复默认',exact:true}).click();
+  // Simulate a denied browser preference write. Only the dialog should report it.
+  await page.evaluate(()=>{
+    const save=Storage.prototype.setItem
+    Storage.prototype.setItem=function(key,value){
+      if(key==='pipecloud.uiTheme'){Storage.prototype.setItem=save;throw Error('测试设置写入失败')}
+      return save.call(this,key,value)
+    }
+  })
+  await page.getByRole('dialog').getByRole('button',{name:'确认恢复',exact:true}).click();
+  await page.getByRole('dialog').getByText('测试设置写入失败').waitFor({timeout:4000});
+  assert.equal(await page.getByText('测试设置写入失败').count(),1)
   await page.getByRole('dialog').getByRole('button',{name:'确认恢复',exact:true}).click();
   await page.getByRole('dialog').waitFor({state:'hidden'});
   await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');

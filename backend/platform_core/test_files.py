@@ -43,6 +43,11 @@ class PrivateFilesTests(TransactionTestCase):
     def upload(self, value=b'first version', **kwargs):
         return files.upload(self.ctx, SimpleUploadedFile('document.txt', value), **kwargs)
 
+    def test_excessive_page_is_rejected_without_a_database_error(self):
+        self.upload()
+        response=self.client.get(f'/api/pipecloud/platform/files/?project_id={self.project.pk}&page={2**80}')
+        self.assertEqual(response.status_code,400,response.content)
+
     def test_listed_file_actions_follow_each_files_actual_scope(self):
         table = self.table()
         bound = self.upload(table_id=table.pk)

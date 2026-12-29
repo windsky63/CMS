@@ -6,6 +6,7 @@ from django.db import transaction
 from django.db.models import Q
 from pipecloud.models import BusinessTable
 from pipecloud.services.rbac import permissions_for, require_permission
+from .pagination import page_number
 from .models import Department, ApplicationPerson, Dictionary, DirectoryAudit
 
 
@@ -50,7 +51,7 @@ def _catalog(page=1,search=''):
     eligible=get_user_model().objects.filter(is_active=True)
     users=get_user_model().objects.all()
     if search:users=users.filter(Q(username__icontains=search[:120])|Q(first_name__icontains=search[:120])|Q(last_name__icontains=search[:120]))
-    total=users.count();page=max(1,int(page));users=list(users.order_by('id')[(page-1)*100:page*100])
+    total=users.count();page=page_number(page,100);users=list(users.order_by('id')[(page-1)*100:page*100])
     profiles={item.user_id:item for item in ApplicationPerson.objects.filter(user__in=users)}
     active=set(eligible.filter(pk__in=[user.pk for user in users]).values_list('id',flat=True))
     departments=list(Department.objects.order_by('code'))
@@ -154,10 +155,11 @@ def picker(ctx,table_id,field_key,search='',page=1,selected=None):
     if table.project_id!=ctx.project.pk:
         resolve(ctx.project,table_id,write=True)
         if not {'form.record.create','form.record.edit'} & permissions_for(ctx.user,ctx.project):raise PermissionDenied('共享表单选人需要写入权限')
-    if not any(field['key']==field_key and field['type']=='member' for field in table.fields):raise ValidationError('人员字段不存在')
+    from .registry import field_control
+    if not any(field['key']==field_key and (field['type']=='member' or (field_control(field.get('control')) or {}).get('directory')=='people') for field in table.fields):raise ValidationError('人员字段不存在')
     users=members(table.project)
     if search:users=users.filter(Q(username__icontains=search[:120])|Q(first_name__icontains=search[:120])|Q(last_name__icontains=search[:120]))
-    total=users.count();page=max(1,int(page))
+    total=users.count();page=page_number(page,100)
     result={'members':[{'id':user.pk,'name':label(user),'eligible':True} for user in users.order_by('id')[(page-1)*100:page*100]],'total':total,'page':page,'selected':None}
     if selected:
         selected=int(selected)

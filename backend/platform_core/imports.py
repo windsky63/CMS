@@ -97,6 +97,9 @@ def apply(ctx,plan,expected=None,records=None):
     table=resolve(ctx.project,plan['table_id'],write=True)
     if table.revision!=plan['schema_revision']:raise ValidationError('表结构在预检后变化，请重新预检')
     rows=records if records is not None else read(ctx,plan['file_id'],plan['version'])[1]
+    optimized = _apply_batch(ctx, plan, table, rows, expected)
+    if optimized is not None:
+        return optimized
     mapping=plan['mapping'];fields={field['key']:field for field in table.fields}
     key=plan['key'];seen=set();errors=[];versions=[];created=updated=skipped=0
     for index,(number,source) in enumerate(rows):
@@ -111,12 +114,13 @@ def apply(ctx,plan,expected=None,records=None):
                         if value.lower() not in {'true','false','是','否','1','0'}:raise ValidationError('布尔值须为 true/false、是/否或 1/0')
                         values[field]=value.lower() in {'true','是','1'}
                     elif isinstance(value,(datetime,date)):values[field]=value.isoformat()
-                normalized=normalize(fields[key],values.get(key))
-                unique=key_value(normalized)
-                if unique in seen:raise ValidationError('文件内唯一键重复')
-                seen.add(unique)
-                existing=BusinessTableKey.objects.select_related('row').filter(table=table,field=key,value=unique).first()
-                row=existing.row if existing else None
+                row = None
+                if key is not None:
+                    unique=key_value(normalize(fields[key],values.get(key)))
+                    if unique in seen:raise ValidationError('文件内唯一键重复')
+                    seen.add(unique)
+                    existing=BusinessTableKey.objects.select_related('row').filter(table=table,field=key,value=unique).first()
+                    row=existing.row if existing else None
                 if row and getattr(row,'platform_metadata',None) and row.platform_metadata.deleted_at:raise ValidationError('唯一键已被回收站记录占用')
                 snapshot=[row.pk,row.revision] if row else None
                 if expected is not None and expected[index]!=snapshot:raise ValidationError('记录在预检后发生变化，请重新预检')
@@ -132,6 +136,57 @@ def apply(ctx,plan,expected=None,records=None):
     return {'created':created,'updated':updated,'skipped':skipped,'errors':errors,'versions':versions}
 
 
+def _apply_batch(ctx, plan, table, rows, expected):
+    """Use the shared writer; preserve exact per-line errors via rollback fallback."""
+    from .record_rules import supports_batch_creation
+    from .data import batch
+    if not rows or len(rows) > 500 or not supports_batch_creation():
+        return None
+    fields = {field['key']: field for field in table.fields}
+    prepared, keys, seen = [], [], set()
+    try:
+        for number, source in rows:
+            values = {target: source[column] for column, target in plan['mapping'].items()}
+            for field, value in list(values.items()):
+                kind = fields[field]['type']
+                if value in ('', None): values[field] = None
+                elif kind in {'json', 'attachment'} and isinstance(value, str): values[field] = json.loads(value)
+                elif kind == 'boolean' and isinstance(value, str):
+                    if value.lower() not in {'true', 'false', '是', '否', '1', '0'}: return None
+                    values[field] = value.lower() in {'true', '是', '1'}
+                elif isinstance(value, (datetime, date)): values[field] = value.isoformat()
+            key = number if plan['key'] is None else key_value(normalize(fields[plan['key']], values.get(plan['key'])))
+            if key in seen: return None
+            seen.add(key); keys.append(key); prepared.append(values)
+        matches = [] if plan['key'] is None else list(BusinessTableKey.objects.filter(table=table, field=plan['key'], value__in=keys)
+                       .select_related('row__platform_metadata'))
+        by_key = {item.value: item.row for item in matches}
+        # Noncanonical case/accent equality must retain MySQL's matching semantics.
+        if any(item.value not in seen for item in matches): return None
+        work, versions = [], []
+        created = updated = skipped = 0
+        for index, (key, values) in enumerate(zip(keys, prepared)):
+            row = by_key.get(key)
+            if row and getattr(row, 'platform_metadata', None) and row.platform_metadata.deleted_at: return None
+            snapshot = [row.pk, row.revision] if row else None
+            if expected is not None and expected[index] != snapshot: return None
+            versions.append(snapshot)
+            if row and plan['mode'] == 'skip': skipped += 1; continue
+            if row and plan['mode'] == 'error': return None
+            work.append({'values': values, **({'id': row.pk, 'revision': row.revision} if row else {})})
+            if row: updated += 1
+            else: created += 1
+        if work:
+            with transaction.atomic():
+                batch(DataContext(ctx.user, ctx.project, 'import'), table.pk,
+                      {'schemaRevision': table.revision, 'records': work})
+        return {'created': created, 'updated': updated, 'skipped': skipped, 'errors': [], 'versions': versions}
+    except (ValidationError, TableError, ValueError, TypeError):
+        # The failed batch savepoint is rolled back before the existing row-wise
+        # path reports source line numbers and honours the 50-error limit.
+        return None
+
+
 def inspect(ctx,body):
     DataContext(ctx.user,ctx.project).require('form.view')
     table=resolve(ctx.project,body.get('table_id'),write=True)
@@ -142,7 +197,10 @@ def inspect(ctx,body):
     fields={field['key']:field for field in table.fields}
     if not isinstance(mapping,dict) or not mapping or any(column not in headers or not isinstance(target,str) or target not in fields for column,target in mapping.items()) or len(set(mapping.values()))!=len(mapping):raise ValidationError('字段映射无效或重复')
     key=body.get('key');mode=body.get('mode','error')
-    if key not in fields or not fields[key]['unique'] or not fields[key]['required'] or key not in mapping.values() or mode not in {'error','skip','update'}:raise ValidationError('请选择已映射的必填唯一键及重复处理方式')
+    if any(fields[target].get('serial') for target in mapping.values()):
+        raise ValidationError('流水号由系统生成，不能映射导入列')
+    automatic = key is None and mode == 'error' and any(f.get('serial') and f['required'] for f in table.fields)
+    if not automatic and (not isinstance(key, str) or key not in fields or not fields[key]['unique'] or not fields[key]['required'] or key not in mapping.values() or mode not in {'error','skip','update'}):raise ValidationError('请选择已映射的必填唯一键及重复处理方式')
     ctxdata=DataContext(ctx.user,ctx.project);ctxdata.require('form.record.create')
     if mode=='update':ctxdata.require('form.record.edit')
     plan={'actor':ctx.user.pk,'project':ctx.project.pk,'table_id':table.pk,'schema_revision':table.revision,'file_id':item.pk,'version':version.number,'mapping':mapping,'key':key,'mode':mode}

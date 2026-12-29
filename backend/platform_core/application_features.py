@@ -21,7 +21,7 @@ def can_enable(plugin, permissions):
 
 
 def application_plugins(project, permissions):
-    registrations = {item.plugin_id: item for item in ApplicationPlugin.objects.filter(project=project)}
+    registrations = {item.plugin_id: item for item in project.enabled_plugins.all()}
     result = []
     for plugin in installed():
         if not plugin.application_extension:

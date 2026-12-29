@@ -44,6 +44,14 @@ def mark(user, body, *, project=None):
     query=Notification.objects.select_for_update().select_related('project').filter(user=user,pk__in=ids)
     if project is not None:query=query.filter(project=project)
     items=list(query)
-    if len(items)!=len(ids) or any('project.view' not in permissions_for(user,item.project) or not visible(user,item.project,resource_of(item)) for item in items):
-        raise Notification.DoesNotExist()
+    if len(items)!=len(ids):raise Notification.DoesNotExist()
+    applications={};resources={}
+    for item in items:
+        if item.project_id not in applications:
+            applications[item.project_id]='project.view' in permissions_for(user,item.project)
+        if not applications[item.project_id]:raise Notification.DoesNotExist()
+        resource=resource_of(item)
+        key=(item.project_id,resource.get('type'),resource.get('table_id'),resource.get('id'))
+        if key not in resources:resources[key]=visible(user,item.project,resource)
+        if not resources[key]:raise Notification.DoesNotExist()
     query.update(read=read)

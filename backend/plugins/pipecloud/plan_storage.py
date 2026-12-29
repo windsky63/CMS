@@ -19,11 +19,20 @@ def _save_master(ctx, output, frame):
     if output.get('master') is False or (output['plan_key'] == 'anti-corrosion' and output['file_name'] != PRIMARY_NAMES['anti-corrosion']):
         return
     repo = Repository(ctx.project, ctx.user, 'MasterScheduleRow')
-    existing = {row['values']['library_seq']: row for row in repo.rows(limit=50001)}
+    current = form_frames.state()
+    if not hasattr(current, 'master_rows'):
+        current.master_rows = {row['values']['library_seq']: row for row in repo.rows(limit=50001)}
+    existing = current.master_rows
     sequence = project_process_sequence(ctx.project)
     first_stage = 'anti-corrosion' if sequence == 'coating_before_welding' else 'cutting'
     date_field = {'anti-corrosion': 'anti_corrosion_date', 'cutting': 'cut_date', 'welding': 'weld_date'}
     common = {row['values']['library_seq']: row['values']['record_key'] for row in form_frames.read('WeldCommonData')}
+    identities = [str(raw.get('库序号') or '').strip() for raw in frame if str(raw.get('库序号') or '').strip()]
+    sequential = len(identities) != len(set(identities))
+    pending = []
+    def remember(saved):
+        values = repo.values(saved)
+        existing[values['library_seq']] = {'id': saved.pk, 'revision': saved.revision, 'values': values}
     for raw in frame:
         library_seq = str(raw.get('库序号') or '').strip()
         if not library_seq:
@@ -41,9 +50,14 @@ def _save_master(ctx, output, frame):
         if output['plan_key'] == first_stage and (not old or not old['values'].get('production_start_stage')):
             values['production_start_stage'] = output['plan_key']
             values['production_start_date'] = defaults.get(date_field[output['plan_key']], '')
-        saved = repo.save(values, row_id=old['id'] if old else None, revision=old['revision'] if old else None,
-                          schema_revision=repo.table.revision, source='pipecloud.plan')
-        existing[library_seq] = {'id': saved.pk, 'revision': saved.revision, 'values': repo.values(saved)}
+        if sequential:
+            remember(repo.save(values, row_id=old['id'] if old else None, revision=old['revision'] if old else None,
+                               schema_revision=repo.table.revision, source='pipecloud.plan'))
+        else:
+            pending.append({'values': values, 'id': old['id'] if old else None, 'revision': old['revision'] if old else None})
+    if not sequential:
+        for saved in repo.save_batches(pending, schema_revision=repo.table.revision, source='pipecloud.plan'):
+            remember(saved)
 
 
 def save_outputs(ctx, outputs, stage):

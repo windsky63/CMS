@@ -27,8 +27,8 @@ def endpoint(methods):
     return decorate
 
 
-@endpoint(['GET','PUT'])
-def board(ctx,body,request):return boards.save(ctx,body) if request.method=='PUT' else boards.results(ctx)
+@endpoint(['GET','PUT','POST'])
+def board(ctx,body,request):return boards.save(ctx,body) if request.method=='PUT' else boards.results(ctx,body)
 
 
 @endpoint(['POST'])

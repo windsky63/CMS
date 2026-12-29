@@ -229,9 +229,16 @@ def execute(job, body):
             if selected['import_data']:
                 from platform_core import data
                 context = data.DataContext(ctx.user, ctx.project, 'excel_form')
-                for values in normalized_rows(plan, selected['fields']):
-                    data.write(context, table.pk, {'schemaRevision': 1, 'values': values}); count += 1
-                    if count % 100 == 0: job.check()
+                from itertools import islice
+                from platform_core.write_preparation import prepared_writes
+                rows = iter(normalized_rows(plan, selected['fields']))
+                with prepared_writes(ctx.project, [table.pk]):
+                    while True:
+                        chunk = list(islice(rows, 200))
+                        if not chunk: break
+                        data.batch(context, table.pk, {'schemaRevision': 1,
+                            'records': [{'values': values} for values in chunk]})
+                        count += len(chunk); job.check()
             columns = [field['key'] for field in selected['fields'][1:]]
             FormPresentation.objects.create(table=table, columns=columns, title_field=columns[0])
             menu, _ = ApplicationMenu.objects.get_or_create(project=ctx.project)

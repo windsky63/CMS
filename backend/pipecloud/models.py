@@ -7,6 +7,7 @@ class BusinessTable(models.Model):
     project = models.ForeignKey('Project', on_delete=models.CASCADE, related_name='business_tables')
     name = models.CharField('表名', max_length=120)
     fields = models.JSONField('字段定义', default=list)
+    recycle_bin_enabled = models.BooleanField(default=False)
     schema_busy = models.BooleanField(default=False)
     revision = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -142,6 +143,7 @@ class ApplicationMenu(models.Model):
 class FormPresentation(models.Model):
     table = models.OneToOneField(BusinessTable, on_delete=models.CASCADE, related_name='presentation')
     columns = models.JSONField(default=list)
+    views = models.JSONField(default=dict, blank=True)
     layout = models.JSONField(default=list)
     description = models.TextField(blank=True)
     title_field = models.CharField(max_length=64, blank=True)

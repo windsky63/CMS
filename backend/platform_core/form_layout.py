@@ -36,6 +36,21 @@ def validate_layout(value, fields):
         clean = {'id': identifier, 'type': kind}
         if kind == 'field':
             clean['key'] = references([node.get('key')])[0]
+        elif kind == 'detail':
+            source = node.get('table_id')
+            field = text(node.get('field'),64)
+            if type(source) is not int or source < 1 or not field:
+                raise ValidationError('请选择关联子表及关联字段')
+            details = [item for item in result if item['type']=='detail']
+            if len(details)>=10 or any(item['table_id']==source and item['field']==field for item in details):
+                raise ValidationError('明细最多 10 组且不能重复')
+            clean.update(table_id=source,field=field)
+            summary=node.get('summary')
+            if summary is not None:
+                if (not isinstance(summary,dict) or set(summary)-{'op','field','where','value'}
+                        or summary.get('op') not in ('count','sum','avg','min','max','distinct')):
+                    raise ValidationError('子表汇总方式无效')
+                clean['summary']=summary.copy()
         elif kind == 'description':
             clean['text'] = text(node.get('text', ''), 2000)
         elif kind == 'group':

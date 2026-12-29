@@ -29,6 +29,21 @@ const assert = require('node:assert/strict')
       await page.goto(`${ui}/${plugin}?project_id=${plugin === 'pcf_idf' ? process.env.ERP_PARSER_PROJECT : process.env.ERP_TEST_PROJECT}`)
       await page.getByRole('heading', { name: title, exact: true }).waitFor()
       await page.getByRole('button', { name: '本地上传', exact: true }).click()
+      if (plugin === 'prefab_depth') {
+        await page.getByRole('button',{name:'计算策略与可选外部表参数'}).click()
+        const sheet=page.locator('.action-sheet')
+        await sheet.getByRole('textbox',{name:'外部表工作表名称'}).fill('示例')
+        await sheet.evaluate(async el=>{
+          await Promise.all(el.parentElement.getAnimations().map(animation=>animation.finished.catch(()=>{})))
+        })
+        await sheet.getByRole('textbox',{name:'外部表工作表名称'}).press('Escape')
+        await sheet.waitFor({state:'hidden',timeout:5000})
+        await page.getByRole('button',{name:'计算策略与可选外部表参数'}).click()
+        const field=sheet.getByRole('textbox',{name:'外部表工作表名称'})
+        assert.equal(await field.inputValue(),'示例')
+        await field.fill('')
+        await sheet.getByRole('button',{name:'关闭'}).click()
+      }
       if (plugin === 'pcf_idf') {
         await page.waitForFunction(() => {
           const cards = document.querySelectorAll('.file-job-workspace > .v-card')

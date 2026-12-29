@@ -4,13 +4,16 @@ from django.db import connection, transaction
 from pipecloud.models import Project
 from platform_core.data_packs import form_order
 from .models import FormBinding
-from .services import templates, standard_table, check_table, _persist_binding
+from .services import templates, retired_specs, standard_table, check_table, _persist_binding
 
 
 def initialize(project):
     if connection.in_atomic_block:
         raise ValidationError('标准表单初始化必须在事务外执行')
+    from .retirement import retire
+    retire(project)
     for binding in FormBinding.objects.filter(workspace__project=project).select_related('table'):
+        if binding.role in retired_specs():continue
         if binding.table.project_id != project.pk:
             raise ValidationError(f'{templates()[binding.role]["name"]}存在旧跨项目业务绑定，请先调整为项目内表单；已有数据未复制或覆盖')
     dependencies = {key: spec['relations'].values() for key, spec in templates().items()}

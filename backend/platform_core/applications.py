@@ -144,16 +144,18 @@ def describe_application(project, permissions):
 
 def application_catalog(actor):
     from pipecloud.services.rbac import permissions_by_project, PERMISSIONS
-    rows = visible_applications(Project.objects.select_related('plugin_application', 'application_instance'))
+    rows = visible_applications(Project.objects.select_related('plugin_application', 'application_instance').prefetch_related('enabled_plugins'))
     if actor.is_superuser:
         return [describe_application(row, PERMISSIONS.keys()) for row in rows]
-    grants = permissions_by_project(actor)
+    from .role_access import allowed_codes, grants_by_project
+    snapshot = grants_by_project(actor)
+    grants = permissions_by_project(actor, snapshot=snapshot)
     grants = {project_id: codes for project_id, codes in grants.items() if 'project.view' in codes}
-    from .role_access import allows
     result = []
     for row in rows.filter(pk__in=grants):
         codes = grants[row.pk].copy()
-        if not allows(actor, row, 'project.delete', whole=True): codes.discard('project.delete')
+        if 'project.delete' not in allowed_codes(actor, row, {'project.delete'}, whole=True, snapshot=snapshot.get(row.pk, [])):
+            codes.discard('project.delete')
         result.append(describe_application(row, codes))
     return result
 

@@ -1,4 +1,6 @@
 <script setup>
+import LoadFailure from '../../../../../platform/LoadFailure.vue'
+import GenerationDialog from './GenerationDialog.vue'
 import { ref } from 'vue'
 import DataVTable from '../../components/DataVTable.vue'
 import InfoTooltip from '../../components/InfoTooltip.vue'
@@ -52,13 +54,13 @@ const emit = defineEmits([
   'update-weld-start-date',
   'update-manual-weld-date-list',
   'update-holiday-date-list',
+  'retry-selection',
   'manual-selection-change',
   'preview-pending-file',
   'change-pending-preview-sheet',
   'save-pending-stage',
 ])
 
-const configPanels = ref(['config'])
 const dashboardCollapsed = ref({ antiCorrosion: false, cutting: false, welding: false })
 const weldStartDateMenu = ref(false)
 const manualWeldDatesMenu = ref(false)
@@ -68,6 +70,7 @@ function updateWeldStartDate(value) {
   emit('update-weld-start-date', value)
   weldStartDateMenu.value = false
 }
+const generation = ref(null)
 </script>
 
 <template>
@@ -127,238 +130,235 @@ function updateWeldStartDate(value) {
           variant="tonal"
           prepend-icon="mdi-calendar-sync"
           :loading="futureScheduleLoading"
-          data-tour="workflow-future-schedule" @click="$emit('execute-future-schedule')"
+          data-tour="workflow-future-schedule" @click="generation.show(futureScheduleAction.key, localizedActionName(futureScheduleAction))"
         >
           {{ localizedActionName(futureScheduleAction) }}
         </v-btn>
       </div>
     </div>
 
-    <v-expansion-panels v-model="configPanels" class="future-schedule-config" variant="accordion">
-      <v-expansion-panel value="config">
-        <v-expansion-panel-title>
-          {{ t('generatedConfig') }}
-        </v-expansion-panel-title>
-        <v-expansion-panel-text>
-          <div class="future-schedule-config-grid">
-            <label class="future-schedule-field">
-              <span>{{ t('futureScheduleSelectionMode') }}</span>
-              <v-select
-                v-model="futureScheduleConfig.selectionMode"
-                :items="selectionModeOptions"
-                density="compact"
-                hide-details
-              />
-              <small>{{ futureScheduleConfig.selectionMode === 'manual' ? t('futureManualSelectionHint') : t('futureAutoSelectionHint') }}</small>
-            </label>
-            <label class="future-schedule-field">
-              <span>{{ t('dateGenerationMode') }}</span>
-              <v-select
-                v-model="futureScheduleConfig.dateMode"
-                :items="futureScheduleDateModeOptions"
-                density="compact"
-                hide-details
-              />
-              <small>{{ t('dateGenerationModeHint') }}</small>
-            </label>
-            <label v-if="futureScheduleConfig.dateMode !== 'manual'" class="future-schedule-field">
-              <span>{{ t('firstWeldDate') }}</span>
-              <v-menu
-                v-model="weldStartDateMenu"
-                :close-on-content-click="false"
-                location="bottom"
-              >
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="futureScheduleConfig.weldStartDate"
-                    density="compact"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar"
-                    :placeholder="futureScheduleDefaults.weldStartDate || t('defaultTomorrow')"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="futureScheduleConfig.weldStartDate"
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  @update:model-value="updateWeldStartDate"
-                />
-              </v-menu>
-              <small>{{ t('defaultValue', { value: futureScheduleDefaults.weldStartDate || t('tomorrow') }) }}</small>
-            </label>
-            <label v-if="futureScheduleConfig.dateMode === 'manual'" class="future-schedule-field is-wide">
-              <span>{{ t('manualWeldDates') }}</span>
-              <v-menu
-                v-model="manualWeldDatesMenu"
-                :close-on-content-click="false"
-                location="bottom"
-              >
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="t('openManualWeldCalendar')"
-                    density="compact"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar-multiselect"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="manualWeldDateList"
-                  multiple
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  :highlighted-dates="holidayCalendarDateList"
-                  @update:model-value="$emit('update-manual-weld-date-list', $event)"
-                />
-              </v-menu>
-              <small>{{ t('manualWeldDatesHint') }}</small>
-            </label>
-            <label v-if="futureScheduleConfig.dateMode !== 'manual'" class="future-schedule-field">
-              <span>{{ t('maxGeneratedDays') }}</span>
+    <GenerationDialog ref="generation" :options="futureScheduleConfig" :busy="futureScheduleLoading"
+      @begin="$emit('manual-selection-change',{rows:[]})"
+      :warning="futureScheduleConfig.selectionMode==='manual'&&!manualSelectionSelectedCount ? t('futureScheduleNeedsSelection') : ''"
+      @confirm="$emit('execute-future-schedule')">
+      <div class="future-schedule-config-grid">
+        <label class="future-schedule-field">
+          <span>{{ t('futureScheduleSelectionMode') }}</span>
+          <v-select
+            v-model="futureScheduleConfig.selectionMode"
+            :items="selectionModeOptions"
+            density="compact"
+            hide-details
+          />
+          <small>{{ futureScheduleConfig.selectionMode === 'manual' ? t('futureManualSelectionHint') : t('futureAutoSelectionHint') }}</small>
+        </label>
+        <label class="future-schedule-field">
+          <span>{{ t('dateGenerationMode') }}</span>
+          <v-select
+            v-model="futureScheduleConfig.dateMode"
+            :items="futureScheduleDateModeOptions"
+            density="compact"
+            hide-details
+          />
+          <small>{{ t('dateGenerationModeHint') }}</small>
+        </label>
+        <label v-if="futureScheduleConfig.dateMode !== 'manual'" class="future-schedule-field">
+          <span>{{ t('firstWeldDate') }}</span>
+          <v-menu
+            v-model="weldStartDateMenu"
+            :close-on-content-click="false"
+            location="bottom"
+          >
+            <template #activator="{ props }">
               <v-text-field
-                v-model="futureScheduleConfig.maxDays"
-                type="number"
-                min="1"
+                v-bind="props"
+                :model-value="futureScheduleConfig.weldStartDate"
                 density="compact"
                 hide-details
-                :placeholder="futureScheduleDefaults.maxDays || t('untilAllScheduled')"
+                readonly
+                append-inner-icon="mdi-calendar"
+                :placeholder="futureScheduleDefaults.weldStartDate || t('defaultTomorrow')"
               />
-              <small>{{ t('defaultValue', { value: futureScheduleDefaults.maxDays || t('untilAllScheduled') }) }}</small>
-            </label>
-            <label class="future-schedule-field">
-              <span>{{ t('targetDiameterPerOrder') }}</span>
-              <v-text-field
-                v-model="futureScheduleConfig.targetDiameter"
-                type="number"
-                min="1"
-                step="0.1"
-                density="compact"
-                hide-details
-                :placeholder="String(futureScheduleDefaults.targetDiameter || '')"
-              />
-              <small>{{ t('defaultValue', { value: futureScheduleDefaults.targetDiameter || '-' }) }}</small>
-            </label>
-            <label class="future-schedule-field">
-              <span>{{ t('ordersPerDay') }}</span>
-              <v-text-field
-                v-model="futureScheduleConfig.ordersPerDay"
-                type="number"
-                min="1"
-                density="compact"
-                hide-details
-                :placeholder="String(futureScheduleDefaults.ordersPerDay || '')"
-              />
-              <small>{{ t('defaultValue', { value: futureScheduleDefaults.ordersPerDay || '-' }) }}</small>
-            </label>
-            <label class="future-schedule-field">
-              <span>{{ t('cuttingLeadDays') }}</span>
-              <v-text-field
-                v-model="futureScheduleConfig.cuttingLeadDays"
-                type="number"
-                min="0"
-                density="compact"
-                hide-details
-                :placeholder="String(futureScheduleDefaults.cuttingLeadDays ?? 1)"
-              />
-              <small>{{ t('defaultValue', { value: futureScheduleDefaults.cuttingLeadDays ?? 1 }) }}</small>
-            </label>
-            <label class="future-schedule-field">
-              <span>{{ t('antiCorrosionLeadDays') }}</span>
-              <v-text-field
-                v-model="futureScheduleConfig.antiCorrosionLeadDays"
-                type="number"
-                min="0"
-                density="compact"
-                hide-details
-                :placeholder="String(futureScheduleDefaults.antiCorrosionLeadDays ?? 1)"
-              />
-              <small>{{ t('defaultValue', { value: futureScheduleDefaults.antiCorrosionLeadDays ?? 1 }) }}</small>
-            </label>
-            <label class="future-schedule-field">
-              <span>{{ t('antiCorrosionCommissionArea') }}</span>
-              <v-text-field
-                v-model.number="futureScheduleConfig.commissionArea"
-                type="number"
-                min="1"
-                step="1"
-                density="compact"
-                hide-details
-                :placeholder="String(futureScheduleDefaults.commissionArea || 1500)"
-              />
-              <small>{{ t('antiCorrosionCommissionAreaHint') }}</small>
-            </label>
-            <label class="future-schedule-field future-schedule-switch-field">
-              <span>{{ t('skipHolidays') }}</span>
-              <v-switch
-                v-model="futureScheduleConfig.skipHolidays"
-                color="primary"
-                density="compact"
-                hide-details
-                inset
-              />
-              <small>{{ t('skipHolidaysHint') }}</small>
-            </label>
-            <label v-if="futureScheduleConfig.skipHolidays" class="future-schedule-field is-wide">
-              <span>{{ t('holidayDates') }}</span>
-              <v-menu
-                v-model="holidayDatesMenu"
-                :close-on-content-click="false"
-                location="bottom"
-              >
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="t('openHolidayCalendar')"
-                    density="compact"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar-remove"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="holidayCalendarDateList"
-                  multiple
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  @update:model-value="$emit('update-holiday-date-list', $event)"
-                />
-              </v-menu>
-              <small>{{ t('holidayDatesHint') }}</small>
-            </label>
-          </div>
-          <div v-if="futureScheduleConfig.selectionMode === 'manual'" class="future-manual-selection-panel">
-            <div class="future-manual-selection-head">
-              <div>
-                <strong>{{ t('futureManualSelectionTitle') }}</strong>
-                <span>{{ t('futureManualSelectionDescription') }}</span>
-              </div>
-              <v-chip color="primary" variant="tonal">
-                {{ t('selectedRows') }}：{{ manualSelectionSelectedCount }}
-              </v-chip>
-            </div>
-            <DataVTable
-              :records="manualSelectionRows"
-              :columns="manualSelectionColumns"
-              :height="420"
-              :empty-text="manualSelectionLoading ? t('loading') : t('noFutureSelectableWelds')"
-              filterable
-              selectable
-              row-key="库序号"
-              @selection-change="$emit('manual-selection-change', $event)"
+            </template>
+            <ScheduleCalendar
+              :model-value="futureScheduleConfig.weldStartDate"
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              @update:model-value="updateWeldStartDate"
             />
-            <v-progress-linear
-              v-if="manualSelectionLoading"
-              indeterminate
-              color="primary"
-              height="2"
+          </v-menu>
+          <small>{{ t('defaultValue', { value: futureScheduleDefaults.weldStartDate || t('tomorrow') }) }}</small>
+        </label>
+        <label v-if="futureScheduleConfig.dateMode === 'manual'" class="future-schedule-field is-wide">
+          <span>{{ t('manualWeldDates') }}</span>
+          <v-menu
+            v-model="manualWeldDatesMenu"
+            :close-on-content-click="false"
+            location="bottom"
+          >
+            <template #activator="{ props }">
+              <v-text-field
+                v-bind="props"
+                :model-value="t('openManualWeldCalendar')"
+                density="compact"
+                hide-details
+                readonly
+                append-inner-icon="mdi-calendar-multiselect"
+              />
+            </template>
+            <ScheduleCalendar
+              :model-value="manualWeldDateList"
+              multiple
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              :highlighted-dates="holidayCalendarDateList"
+              @update:model-value="$emit('update-manual-weld-date-list', $event)"
             />
+          </v-menu>
+          <small>{{ t('manualWeldDatesHint') }}</small>
+        </label>
+        <label v-if="futureScheduleConfig.dateMode !== 'manual'" class="future-schedule-field">
+          <span>{{ t('maxGeneratedDays') }}</span>
+          <v-text-field
+            v-model="futureScheduleConfig.maxDays"
+            type="number"
+            min="1"
+            density="compact"
+            hide-details
+            :placeholder="futureScheduleDefaults.maxDays || t('untilAllScheduled')"
+          />
+          <small>{{ t('defaultValue', { value: futureScheduleDefaults.maxDays || t('untilAllScheduled') }) }}</small>
+        </label>
+        <label class="future-schedule-field">
+          <span>{{ t('targetDiameterPerOrder') }}</span>
+          <v-text-field
+            v-model="futureScheduleConfig.targetDiameter"
+            type="number"
+            min="1"
+            step="0.1"
+            density="compact"
+            hide-details
+            :placeholder="String(futureScheduleDefaults.targetDiameter || '')"
+          />
+          <small>{{ t('defaultValue', { value: futureScheduleDefaults.targetDiameter || '-' }) }}</small>
+        </label>
+        <label class="future-schedule-field">
+          <span>{{ t('ordersPerDay') }}</span>
+          <v-text-field
+            v-model="futureScheduleConfig.ordersPerDay"
+            type="number"
+            min="1"
+            density="compact"
+            hide-details
+            :placeholder="String(futureScheduleDefaults.ordersPerDay || '')"
+          />
+          <small>{{ t('defaultValue', { value: futureScheduleDefaults.ordersPerDay || '-' }) }}</small>
+        </label>
+        <label class="future-schedule-field">
+          <span>{{ t('cuttingLeadDays') }}</span>
+          <v-text-field
+            v-model="futureScheduleConfig.cuttingLeadDays"
+            type="number"
+            min="0"
+            density="compact"
+            hide-details
+            :placeholder="String(futureScheduleDefaults.cuttingLeadDays ?? 1)"
+          />
+          <small>{{ t('defaultValue', { value: futureScheduleDefaults.cuttingLeadDays ?? 1 }) }}</small>
+        </label>
+        <label class="future-schedule-field">
+          <span>{{ t('antiCorrosionLeadDays') }}</span>
+          <v-text-field
+            v-model="futureScheduleConfig.antiCorrosionLeadDays"
+            type="number"
+            min="0"
+            density="compact"
+            hide-details
+            :placeholder="String(futureScheduleDefaults.antiCorrosionLeadDays ?? 1)"
+          />
+          <small>{{ t('defaultValue', { value: futureScheduleDefaults.antiCorrosionLeadDays ?? 1 }) }}</small>
+        </label>
+        <label class="future-schedule-field">
+          <span>{{ t('antiCorrosionCommissionArea') }}</span>
+          <v-text-field
+            v-model.number="futureScheduleConfig.commissionArea"
+            type="number"
+            min="1"
+            step="1"
+            density="compact"
+            hide-details
+            :placeholder="String(futureScheduleDefaults.commissionArea || 1500)"
+          />
+          <small>{{ t('antiCorrosionCommissionAreaHint') }}</small>
+        </label>
+        <label class="future-schedule-field future-schedule-switch-field">
+          <span>{{ t('skipHolidays') }}</span>
+          <v-switch
+            v-model="futureScheduleConfig.skipHolidays"
+            color="primary"
+            density="compact"
+            hide-details
+            inset
+          />
+          <small>{{ t('skipHolidaysHint') }}</small>
+        </label>
+        <label v-if="futureScheduleConfig.skipHolidays" class="future-schedule-field is-wide">
+          <span>{{ t('holidayDates') }}</span>
+          <v-menu
+            v-model="holidayDatesMenu"
+            :close-on-content-click="false"
+            location="bottom"
+          >
+            <template #activator="{ props }">
+              <v-text-field
+                v-bind="props"
+                :model-value="t('openHolidayCalendar')"
+                density="compact"
+                hide-details
+                readonly
+                append-inner-icon="mdi-calendar-remove"
+              />
+            </template>
+            <ScheduleCalendar
+              :model-value="holidayCalendarDateList"
+              multiple
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              @update:model-value="$emit('update-holiday-date-list', $event)"
+            />
+          </v-menu>
+          <small>{{ t('holidayDatesHint') }}</small>
+        </label>
+      </div>
+      <div v-if="futureScheduleConfig.selectionMode === 'manual'" class="future-manual-selection-panel">
+        <div class="future-manual-selection-head">
+          <div>
+            <strong>{{ t('futureManualSelectionTitle') }}</strong>
+            <span>{{ t('futureManualSelectionDescription') }}</span>
           </div>
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
+          <v-chip color="primary" variant="tonal">
+            {{ t('selectedRows') }}：{{ manualSelectionSelectedCount }}
+          </v-chip>
+        </div>
+        <LoadFailure v-if="manualSelectionError" :message="manualSelectionError" :retry="() => $emit('retry-selection')" />
+        <DataVTable v-else
+          :records="manualSelectionRows"
+          :columns="manualSelectionColumns"
+          :height="420"
+          :empty-text="manualSelectionLoading ? t('loading') : t('noFutureSelectableWelds')"
+          filterable
+          selectable
+          row-key="库序号"
+          @selection-change="$emit('manual-selection-change', $event)"
+        />
+        <v-progress-linear
+          v-if="manualSelectionLoading"
+          indeterminate
+          color="primary"
+          height="2"
+        />
+      </div>
+    </GenerationDialog>
 
     <StagedPlanPreview
       :stage="futurePendingStage"
@@ -384,10 +384,6 @@ function updateWeldStartDate(value) {
   display: grid;
   gap: 16px;
   margin-bottom: 16px;
-}
-
-.future-schedule-config {
-  margin: 4px 0 16px;
 }
 
 .pending-stage-actions {
@@ -605,21 +601,6 @@ function updateWeldStartDate(value) {
   gap: 8px 14px;
   color: var(--muted);
   font-size: 12px;
-}
-
-.future-schedule-config :deep(.v-expansion-panel) {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-}
-
-.future-schedule-config :deep(.v-expansion-panel-title) {
-  min-height: 42px;
-  padding: 0 14px;
-  color: var(--strong);
-  font-size: 14px;
-  font-weight: 800;
 }
 
 .future-schedule-config-grid {

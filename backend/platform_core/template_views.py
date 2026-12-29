@@ -4,6 +4,7 @@ from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, Validat
 from django.db import IntegrityError
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
+from .pagination import page_number
 from .context import Context
 from .record_context import mutation
 from .models import FormTemplate
@@ -37,7 +38,7 @@ def collection(request,ctx,body):
     query=FormTemplate.objects.order_by('-updated_at','-pk')
     search=request.GET.get('search','').strip()[:120]
     if search: query=query.filter(name__icontains=search)
-    page=max(1,int(request.GET.get('page',1)))
+    page=page_number(request.GET.get('page',1))
     return {'templates':[service.payload(item,user=ctx.user) for item in query[(page-1)*50:page*50]],'total':query.count(),'page':page}
 
 

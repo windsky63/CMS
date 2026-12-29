@@ -105,7 +105,7 @@ def execute(job, payload):
 
 def status(ctx, job):
     return {'jobId': job.pk, 'status': 'completed' if job.status == 'succeeded' else 'failed' if job.status == 'cancelled' else job.status,
-            'progress': job.progress, 'message': job.message, 'error': job.error}
+            'progress': job.progress, 'message': job.message, 'error': jobs.public_error(job.error, job.pk)}
 
 
 def owned(ctx, job_id, *, check_sources=True):

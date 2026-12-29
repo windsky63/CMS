@@ -46,6 +46,7 @@ const {expandApplicationMenu}=require('./expand-application-menu.cjs');
       if (action === '新建层级') assert.equal(children.at(-1).name, name);
       else assert.equal(children.findIndex(item=>item.name===name), children.findIndex(item=>item.kind==='group')-1);
       await dialog.waitFor({ state: 'hidden' });
+      if (action === '新增看板') await page.waitForURL(url => url.searchParams.get('tab') === 'dashboard');
       await page.locator('[data-node-id="one"]').getByText(name, { exact: true }).waitFor();
       if (action !== '新建层级') {
         const leaf = await page.locator('[data-node-id="one"] .form-item').filter({hasText:name}).boundingBox();

@@ -1,4 +1,5 @@
 <script setup>
+import FeedbackHost from './platform/FeedbackHost.vue'
 import ConfirmationHost from './components/ConfirmationHost.vue'
 import DateInput from './platform/forms/DateInput.vue'
 import { t as platformT } from './i18n'
@@ -13,6 +14,7 @@ import ApplicationColorPicker from './components/ApplicationColorPicker.vue'
 import { applicationBackground } from './platform/applicationColors'
 import {applicationFeatures,toolbarExtensions} from './platform/plugins/registry'
 import { requestJson } from './api/http'
+import { isPreviewActive } from './platform/requestTransport'
 import { createApplication, fetchProjects, updateApplication } from './api/projects'
 import { selectedProjectId, setSelectedProjectId } from './services/projectState'
 import { authenticated, authReady } from './services/authState'
@@ -20,6 +22,10 @@ import { workbenchTheme, managementTheme, resolveTheme, themeAppearance } from '
 
 const route = useRoute()
 const router = useRouter()
+const designHeaderOpen = ref(false)
+provide('designHeaderOpen', designHeaderOpen)
+watch(() => route.path, () => { designHeaderOpen.value = false })
+const compactDesign = computed(() => route.params.mode === 'design' && !designHeaderOpen.value)
 const account = ref({})
 const appPermissions = ref([])
 const appCanDesign = computed(() => appPermissions.value.includes('form.design') || appPermissions.value.includes('workflow.design'))
@@ -58,7 +64,12 @@ const error = ref('')
 const loading = ref(false)
 const creating = ref(false)
 const createOpen = ref(false)
-const closePreviewDialogs = () => { createOpen.value = false }
+// The toolbar owns the running tutorial, including its isolated request transport.
+const previewActive = ref(isPreviewActive())
+const closePreviewDialogs = () => {
+  createOpen.value = false
+  previewActive.value = isPreviewActive()
+}
 onMounted(() => window.addEventListener('erp:preview-change', closePreviewDialogs))
 onBeforeUnmount(() => window.removeEventListener('erp:preview-change', closePreviewDialogs))
 const isManagement = computed(() => route.path.startsWith('/management'))
@@ -116,12 +127,13 @@ watch(authenticated, load, { immediate: true })
 
 <template>
   <v-app>
+    <FeedbackHost/>
     <router-view v-if="route.meta.publicForm"/>
     <div v-else-if="!authReady && route.path !== '/connection-error'" class="app-loading"><v-progress-circular indeterminate color="primary" :aria-label="$label(&quot;正在加载&quot;)" /></div>
     <v-layout v-else-if="authenticated" class="app-shell" :class="{'management-shell':isManagement}">
       <ErpSidebar v-if="isManagement" v-model="navigationOpen" :mobile="smAndDown" />
-      <v-main class="workspace has-tools-header" :class="{ 'is-management': isManagement, 'is-home': isHome, 'is-application': !!route.params.appId, 'is-plugin-application': route.meta.applicationShell }">
-        <header class="app-tools-header" :style="route.meta.applicationShell && !smAndDown ? { left: applicationSidebarWidth + 'px' } : undefined">
+      <v-main class="workspace has-tools-header" :class="{ 'compact-design': compactDesign, 'is-management': isManagement, 'is-home': isHome, 'is-application': !!route.params.appId, 'is-plugin-application': route.meta.applicationShell }">
+        <header v-if="!compactDesign || previewActive" v-show="!compactDesign" class="app-tools-header" :style="route.meta.applicationShell && !smAndDown ? { left: applicationSidebarWidth + 'px' } : undefined">
           <v-btn v-if="smAndDown && isManagement" icon="mdi-menu" variant="text" :aria-label="$label(&quot;打开导航&quot;)" @click="navigationOpen = !navigationOpen" />
           <router-link v-if="!isManagement && !route.params.appId && !route.meta.applicationShell" to="/home" class="erp-brand"><v-icon icon="mdi-view-grid" color="primary" size="30"/><strong>CMS</strong></router-link>
           <span v-if="isManagement" class="shell-title">{{ platformT('management') }}</span>
@@ -166,7 +178,8 @@ watch(authenticated, load, { immediate: true })
 .workspace.is-application { --application-sidebar-width: 240px; }
 .workspace.is-application .app-tools-header { left: var(--application-sidebar-width); }
 .workspace.is-application .workspace-content { padding: 0 0 0 var(--application-sidebar-width); }
-.workspace.has-tools-header { padding-top: calc(var(--app-header-height) + env(safe-area-inset-top)); }
+.workspace.compact-design { --design-header-height: 0px; transition: none; }
+.workspace.has-tools-header { padding-top: calc(var(--design-header-height, var(--app-header-height)) + env(safe-area-inset-top)); }
 .workspace.is-management .workspace-content { min-height:calc(100dvh - var(--app-header-height) - env(safe-area-inset-top)); }
 .app-tools-header {
   position: fixed; top: 0; left: var(--v-layout-left, 0px); right: 0; z-index: 1004;
