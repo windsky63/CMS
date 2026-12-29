@@ -18,3 +18,24 @@ class ExcelFormPlan(models.Model):
     error = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True)
+
+
+class RecordComment(models.Model):
+    project = models.ForeignKey('pipecloud.Project', on_delete=models.CASCADE)
+    row = models.ForeignKey('pipecloud.BusinessTableRow', on_delete=models.CASCADE)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    body = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    request_id = models.UUIDField(unique=True)
+
+
+class DesignDraft(models.Model):
+    table = models.ForeignKey('pipecloud.BusinessTable', on_delete=models.CASCADE)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    schema_revision = models.PositiveIntegerField()
+    revision = models.PositiveIntegerField(default=1)
+    definition = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['table','actor'],name='listing_design_draft_actor')]

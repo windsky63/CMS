@@ -36,11 +36,11 @@ def definitions(r,p,b):
 def instances(r,p,b):
     if r.method=='POST':return {'instance':service.payload(service.start(p,r.user,b),r.user,True)}
     q=service.visible(p,r.user);u=r.user
-    filters=dict(todo=dict(tasks__user=u,tasks__kind='approval',tasks__status='pending',status='running'),read=dict(tasks__user=u,tasks__kind='cc',tasks__status='pending'),started=dict(starter=u),done=dict(tasks__user=u,tasks__status__in=['approved','rejected','read']))
+    filters=dict(todo=dict(tasks__user=u,tasks__kind='approval',tasks__status='pending',status='running'),read=dict(tasks__user=u,tasks__kind='cc',tasks__status='pending'),started=dict(starter=u),done=dict(tasks__user=u,tasks__status__in=['approved','rejected','read','transferred']))
     counts={k:q.filter(**filters[k]).distinct().count() for k in ('todo','read','started')};box=r.GET.get('box','todo')
     if box in filters:q=q.filter(**filters[box])
     elif box!='all' or 'workflow.manage' not in permissions_for(u,p):raise PermissionDenied('无权查看此列表')
-    return dict(instances=[service.payload(i,u) for i in q.distinct().select_related('starter').order_by('-id')[:100]],counts=counts)
+    return dict(instances=service.list_payloads(q.distinct().order_by('-id')[:100],u),counts=counts)
 
 @api({'GET','POST'})
 def detail(r,p,b,instance_id):

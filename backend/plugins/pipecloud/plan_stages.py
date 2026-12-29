@@ -11,6 +11,7 @@ from . import form_frames
 from .models import PlanStage
 from .plan_jobs import WRITE_ROLES, fingerprint, write_permissions
 from .services import Repository
+from .write_preparation import prepared_operation
 
 
 def get(ctx, token, *, locked=False):
@@ -61,6 +62,7 @@ def validate_snapshot(ctx, stage):
 
 
 @transaction.atomic
+@prepared_operation
 def commit(ctx, token):
     write_permissions(ctx)
     Project.objects.select_for_update().get(pk=ctx.project.pk)

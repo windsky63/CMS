@@ -102,7 +102,7 @@ class ExcelFormTests(TransactionTestCase):
 
     def test_failed_record_import_rolls_back_rows_and_retry_reuses_created_form(self):
         plan = self.preview(); self.assertEqual(self.confirm(plan).status_code, 200)
-        with patch('platform_core.data.write', side_effect=ValueError('temporary import failure')):
+        with patch('platform_core.data.batch', side_effect=ValueError('temporary import failure')):
             job = self.execute()
         self.assertEqual(job.status, 'failed')
         table = BusinessTable.objects.get(project=self.app)
@@ -163,7 +163,7 @@ class ExcelFormTests(TransactionTestCase):
 
     def test_retry_does_not_replace_records_added_to_the_created_form(self):
         plan = self.preview(); self.confirm(plan)
-        with patch('platform_core.data.write', side_effect=ValueError('failed')): self.execute()
+        with patch('platform_core.data.batch', side_effect=ValueError('failed')): self.execute()
         table = BusinessTable.objects.get(project=self.app)
         from platform_core.data import DataContext, write
         write(DataContext(self.admin, self.app), table.pk, {'schemaRevision': 1, 'values': {'record_code': 'MANUAL', 'column_1': 'keep'}})

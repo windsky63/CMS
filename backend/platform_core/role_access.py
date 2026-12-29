@@ -21,27 +21,59 @@ def default_role():
 
 
 def grants(user, project):
+    return grants_by_project(user, [project]).get(getattr(project, 'pk', project), [])
+
+
+def grants_by_project(user, projects=None):
+    """Read one operation's role grants across applications without retaining authorization."""
     if not user or not user.is_authenticated or not user.is_active:
-        return []
-    legacy = set(UserProjectRole.objects.filter(user=user, project=project).values_list('role_id', flat=True))
+        return {}
+    project_ids = None if projects is None else {getattr(project, 'pk', project) for project in projects}
+    memberships = UserProjectRole.objects.filter(user=user)
+    if project_ids is not None: memberships = memberships.filter(project_id__in=project_ids)
+    legacy = {}
+    for project_id, role_id in memberships.values_list('project_id', 'role_id'):
+        legacy.setdefault(project_id, set()).add(role_id)
     global_ids = set(AccountRole.objects.filter(user=user).values_list('role_id', flat=True))
-    scopes = {scope.role_id: scope for scope in RoleApplicationAccess.objects.filter(project=project, role_id__in=legacy | global_ids)}
-    restricted = set(RoleScopePolicy.objects.filter(role_id__in=legacy).values_list('role_id', flat=True))
-    legacy -= restricted - scopes.keys()
-    all_ids = set(RoleScopePolicy.objects.filter(role_id__in=global_ids, all_applications=True).values_list('role_id',flat=True))
-    return [(role, None if role.pk in all_ids else scopes.get(role.pk)) for role in AccessRole.objects.filter(pk__in=legacy | (global_ids & scopes.keys()) | all_ids)]
+    role_ids = global_ids.union(*(legacy.values()))
+    policies = {policy.role_id: policy for policy in RoleScopePolicy.objects.filter(role_id__in=role_ids)}
+    all_ids = {pk for pk in global_ids if pk in policies and policies[pk].all_applications}
+    query = RoleApplicationAccess.objects.filter(role_id__in=role_ids)
+    if project_ids is not None: query = query.filter(project_id__in=project_ids)
+    scopes = {}
+    for scope in query: scopes.setdefault(scope.project_id, {})[scope.role_id] = scope
+    if project_ids is None:
+        project_ids = set(legacy) | {pk for pk, scope in scopes.items() if global_ids.intersection(scope)}
+        if all_ids:
+            from pipecloud.models import Project
+            project_ids.update(Project.objects.values_list('pk', flat=True))
+    roles = {role.pk: role for role in AccessRole.objects.filter(pk__in=role_ids)}
+    result = {}
+    for project_id in project_ids:
+        scoped = scopes.get(project_id, {})
+        selected_legacy = legacy.get(project_id, set()) - (policies.keys() - scoped.keys())
+        selected = selected_legacy | (global_ids & scoped.keys()) | all_ids
+        result[project_id] = [(roles[pk], None if pk in all_ids else scoped.get(pk))
+                              for pk in sorted(selected) if pk in roles]
+    return result
 
 
-def group_tables(project, groups):
+def group_tables(project, groups, *, cache=None):
     if not groups: return set()
-    menu = ApplicationMenu.objects.filter(project=project).first()
+    cache = {} if cache is None else cache
+    key = (project.pk, frozenset(groups))
+    if key in cache: return cache[key]
+    menu_key = ('menu', project.pk)
+    if menu_key not in cache:
+        cache[menu_key] = ApplicationMenu.objects.filter(project=project).values_list('nodes', flat=True).first() or []
     result = set()
     def walk(nodes, selected=False):
         for node in nodes:
             active = selected or node['id'] in groups
             if active and node.get('kind') == 'form': result.add(node['table_id'])
             walk(node.get('children', []), active)
-    walk(menu.nodes if menu else [])
+    walk(cache[menu_key])
+    cache[key] = result
     return result
 
 
@@ -63,9 +95,7 @@ def allowed_codes(user, project, codes, table=None, whole=False, *, snapshot=Non
         if whole: continue
         if table is None or table.pk in scope.tables:
             result.update(matching); continue
-        key = frozenset(scope.groups)
-        if key not in groups: groups[key] = group_tables(project, scope.groups)
-        if table.pk in groups[key]: result.update(matching)
+        if table.pk in group_tables(project, scope.groups, cache=groups): result.update(matching)
     return result
 
 
@@ -74,23 +104,27 @@ def require(user, project, code, table=None, whole=False):
         raise PermissionDenied('没有访问该应用、层级或表单的权限')
 
 
-def visible_ids(user, project, tables):
+def visible_ids(user, project, tables, *, snapshot=None, group_cache=None):
     if not user or not user.is_authenticated or not user.is_active: return []
     existing = set(tables.values_list('pk', flat=True))
     if user.is_superuser: return list(existing)
     result = set()
-    for role, scope in grants(user, project):
+    groups = {} if group_cache is None else group_cache
+    for role, scope in grants(user, project) if snapshot is None else snapshot:
         if 'form.view' not in role.permissions: continue
         if scope is None or scope.all_forms: return list(existing)
-        result.update(set(scope.tables) | group_tables(project, scope.groups))
+        result.update(set(scope.tables) | group_tables(project, scope.groups, cache=groups))
     return list(existing & result)
 
 
 def filter_menu(user, project, nodes):
-    if allows(user, project, 'form.view', whole=True): return nodes
+    if user and user.is_authenticated and user.is_active and user.is_superuser: return nodes
+    snapshot = grants(user, project); group_cache = {}
+    whole = 'form.view' in allowed_codes(user, project, {'form.view'}, whole=True, snapshot=snapshot, group_cache=group_cache)
+    if whole: return nodes
     from .form_access import accessible
-    ids = set(visible_ids(user, project, accessible(project)))
-    groups = {key for role, scope in grants(user, project) if 'form.view' in role.permissions and scope for key in scope.groups}
+    ids = set(visible_ids(user, project, accessible(project), snapshot=snapshot, group_cache=group_cache))
+    groups = {key for role, scope in snapshot if 'form.view' in role.permissions and scope for key in scope.groups}
     def walk(items, selected=False):
         result = []
         for node in items:
@@ -99,7 +133,7 @@ def filter_menu(user, project, nodes):
                 active = selected or node['id'] in groups
                 children = walk(node.get('children', []), active)
                 if children or active: result.append({**node, 'children': children})
-            elif node['kind'] == 'dashboard' and allows(user, project, 'form.view', whole=True): result.append(node)
+            elif node['kind'] == 'dashboard' and whole: result.append(node)
         return result
     return walk(nodes)
 

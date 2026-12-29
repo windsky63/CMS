@@ -90,7 +90,7 @@ def layout(request, project_id):
         return JsonResponse({'nodes': filter_menu(request.user, project, menu.nodes if menu else []), 'revision': menu.revision if menu else 0,
             'deleted_table_id': deleted_table_id,
             'permissions': sorted(codes),
-            'presentations': list(presentations.values('table_id', 'columns', 'description', 'title_field', 'revision'))}, json_dumps_params={'ensure_ascii': False})
+            'presentations': list(presentations.values('table_id', 'columns', 'views', 'description', 'title_field', 'revision'))}, json_dumps_params={'ensure_ascii': False})
     except ProtectedError: return JsonResponse({'error': '表单仍有流程、业务绑定或其他受保护资源，不能删除'}, status=400)
     except TableError as exc: return JsonResponse({'error': str(exc)}, status=400)
     except PermissionDenied as exc: return JsonResponse({'error': str(exc)}, status=403)

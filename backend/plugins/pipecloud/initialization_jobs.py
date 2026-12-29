@@ -64,11 +64,12 @@ def execute(job, payload):
     job.checkpoint(60, '写入预制焊口表单')
     # Lock and fencing token cover all writes together: no half-built library on
     # cancellation, lost lease, permission change or field validation failure.
-    with job.atomic():
+    from .write_preparation import prepared_business_writes
+    with job.atomic(), prepared_business_writes(ctx):
         Project.objects.select_for_update().get(pk=ctx.project.pk)
         source = Repository(ctx.project, ctx.user, 'DataSourceFile')
         output = Repository(ctx.project, ctx.user, 'WeldLibraryRow')
-        source_rows = source.rows(limit=50001)
+        source_rows = source.rows(limit=50001, filters={'source_type': 'library', 'source_key': 'weld-library'})
         selected = next((row for row in source_rows if row['values'].get('source_type') == 'library' and row['values'].get('source_key') == 'weld-library'), None)
         source_key = selected['values']['record_key'] if selected else uuid4().hex
         if not selected:
@@ -77,6 +78,7 @@ def execute(job, payload):
         previous = {row['values']['library_seq']: row for row in output.rows(limit=50001)}
         keys = {f['label']: f['key'] for f in role_spec('WeldLibraryRow')['fields']}
         protected = {'material_arrival_status', 'material_anti_corrosion_status', 'material_cutting_status', 'completed_flag', 'priority'}
+        pending = []
         for index, record in enumerate(records):
             values = {keys[label]: value for label, value in record.items() if label in keys and keys[label] not in {'record_key', 'source_file', 'common_data'}}
             old = previous.get(values['library_seq'])
@@ -85,7 +87,9 @@ def execute(job, payload):
                     if key in old['values']:
                         values[key] = old['values'][key]
             values.update(source_file=source_key, sheet_name='预制焊口', row_index=index)
-            output.save(values, row_id=old['id'] if old else None, revision=old['revision'] if old else None,
-                        schema_revision=output.table.revision)
+            pending.append({'values': values, 'id': old['id'] if old else None,
+                            'revision': old['revision'] if old else None})
+        for _ in output.save_batches(pending, schema_revision=output.table.revision):
+            pass
         job.complete({'weld_count': len(records), 'prefab_filter_count': len(prefab), 'auto_weld_count': len(auto)})
     return {}

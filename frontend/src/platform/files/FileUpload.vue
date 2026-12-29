@@ -26,7 +26,7 @@ function receive(values) {
   if (extensions.length && incoming.some(file => !extensions.some(extension => extension.startsWith('.') ? file.name.toLowerCase().endsWith(extension) : extension.endsWith('/*') ? file.type.toLowerCase().startsWith(extension.slice(0, -1)) : file.type.toLowerCase() === extension))) { error.value = translateUi('请选择 {accept} 格式的文件',{accept:props.accept}); return }
   if (!props.multiple && incoming.length > 1) { error.value = '此处每次只能选择一个文件'; return }
   const next = props.multiple && props.append ? [...files.value] : []
-  for (const file of incoming) if (!next.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) next.push(file)
+  for (const file of incoming) if (!next.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified && (item.webkitRelativePath || '') === (file.webkitRelativePath || ''))) next.push(file)
   if (props.maxFileBytes && next.some(file => file.size > props.maxFileBytes)) { error.value = props.maxFileBytes === 1073741824 ? '单个文件不能超过 1 GiB' : translateUi('单个文件不能超过 {size} MB', {size: props.maxFileBytes / 1048576}); return }
   model.value = props.multiple ? next : next[0]
 }

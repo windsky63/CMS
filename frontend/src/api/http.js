@@ -15,15 +15,49 @@ if (typeof window !== 'undefined') {
   })
 }
 
+function responseError(status, payload, requestId, uncertain = false) {
+  const fallback = i18n.global.t(uncertain ? 'writeUnconfirmed' : 'apiStatusError', { status })
+  const message = payload?.error
+  const safe = typeof message === 'string' && message.trim() &&
+    !/Traceback|SQLSTATE|SELECT .+ FROM |[A-Z]:[\\/]|(?:\/usr\/|\/var\/|\/home\/)|<!doctype|<html|erp:\/\//i.test(message)
+  const text = !uncertain && status < 500 && safe ? message : fallback
+  const reference = /^[a-f0-9]{32}$/i.test(requestId || '') ? requestId : ''
+  const error = new Error(reference && (uncertain || status >= 500 || !safe)
+    ? text + ' ' + i18n.global.t('requestReference', { id: reference }) : text)
+  Object.assign(error, { status, payload: payload || {}, requestId: reference, uncertain })
+  if (status === 401 && typeof window !== 'undefined') window.dispatchEvent(new Event('erp:unauthorized'))
+  return error
+}
+
+function readPayload(raw, status, method, requestId, allowEmpty = false, readOnly = false) {
+  const ok = status >= 200 && status < 300
+  const write = !readOnly && !['GET','HEAD'].includes(method)
+  if (ok && (status === 204 || status === 205 || method === 'HEAD' || (allowEmpty && !raw.trim()))) return {}
+  let payload
+  try { payload = JSON.parse(raw) } catch { /* Status and response validity are checked together below. */ }
+  if (!ok) throw responseError(status, payload, requestId, write && status >= 500)
+  if (!payload || typeof payload !== 'object') {
+    if (!write) throw new Error(i18n.global.t('apiInvalidResponse'))
+    throw responseError(status, null, requestId, true)
+  }
+  return payload
+}
+
 export async function requestBlob(path, options = {}) {
   const preview = previewRequest(path, { ...options, responseType: 'blob' })
   if (preview) return preview.response
-  const response = await fetch(`${API_PREFIX}${path}`, { credentials:'include', ...options })
+  let response
+  try { response = await fetch(`${API_PREFIX}${path}`, { credentials:'include', ...options }) }
+  catch (cause) {
+    if (cause.name === 'AbortError') throw cause
+    throw new Error(i18n.global.t('apiNetworkError'))
+  }
   if (!response.ok) {
     let payload = {}
     try { payload = await response.json() } catch { /* A download failure may not be JSON. */ }
-    throw new Error(payload.error || `下载失败：HTTP ${response.status}`)
+    throw responseError(response.status, payload, response.headers.get('X-Request-ID'))
   }
+  if (/text\/html/i.test(response.headers.get('Content-Type') || '')) throw new Error(i18n.global.t('apiInvalidResponse'))
   return response.blob()
 }
 
@@ -50,9 +84,15 @@ function notifyBusinessChange(path, options) {
 }
 
 export async function csrfToken(signal) {
-  const csrf = await fetch(`${API_PREFIX}/accounts/csrf/`, { credentials: 'include', signal })
-  if (!csrf.ok) throw new Error('无法获取CSRF令牌')
-  return (await csrf.json()).token
+  let csrf
+  try { csrf = await fetch(`${API_PREFIX}/accounts/csrf/`, { credentials: 'include', signal }) }
+  catch (cause) {
+    if (cause.name === 'AbortError') throw cause
+    throw new Error(i18n.global.t('apiNetworkError'))
+  }
+  const { token } = readPayload(await csrf.text(), csrf.status, 'GET', csrf.headers.get('X-Request-ID'))
+  if (typeof token !== 'string' || !token) throw new Error(i18n.global.t('apiInvalidResponse'))
+  return token
 }
 
 export async function requestJson(path, options = {}) {
@@ -81,33 +121,22 @@ async function performRequestJson(path, options = {}) {
     const token = await csrfToken(options.signal)
     options={...options,headers:{...options.headers,'X-CSRFToken':token}}
   }
-  let response
+  let response, raw
   try {
     response = await fetchWithRetry(`${API_PREFIX}${path}`, options)
+    raw = await response.text()
   } catch (networkError) {
-    if (networkError?.name === 'AbortError') {
-      throw networkError
-    }
-    const error = new Error(i18n.global.t('apiNetworkError'))
+    if (networkError?.name === 'AbortError') throw networkError
+    const error = options.readOnly || ['GET','HEAD'].includes(method)
+      ? new Error(i18n.global.t('apiNetworkError'))
+      : responseError(0, null, null, true)
     error.cause = networkError
     throw error
   }
-  let payload = {}
-  try {
-    payload = await response.json()
-  } catch {
-    payload = {}
-  }
   options.signal?.throwIfAborted()
-  if (!response.ok) {
-    if(response.status===401&&typeof window!=='undefined')window.dispatchEvent(new Event('erp:unauthorized'))
-    const error = new Error(payload.error || i18n.global.t('apiStatusError', { status: response.status }))
-    error.payload = payload
-    error.status = response.status
-    throw error
-  }
+  const payload = readPayload(raw, response.status, method, response.headers.get('X-Request-ID'), options.allowEmpty, options.readOnly)
   if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && path.startsWith('/accounts/')) accountReads.clear()
-  notifyBusinessChange(path, options)
+  if (!options.readOnly) notifyBusinessChange(path, options)
   notifyRequestSuccess(path, method)
   return payload
 }
@@ -157,33 +186,15 @@ export async function postFormWithUploadProgress(path, formData, onUploadProgres
     })
 
     request.addEventListener('load', () => {
-      let payload = {}
       try {
-        payload = request.responseText ? JSON.parse(request.responseText) : {}
-      } catch {
-        payload = {}
-      }
-
-      if (request.status >= 200 && request.status < 300) {
+        const payload = readPayload(request.responseText, request.status, 'POST', request.getResponseHeader('X-Request-ID'))
         notifyBusinessChange(path, { method: 'POST', body: formData })
         notifyRequestSuccess(path, 'POST')
         resolve(payload)
-        return
-      }
-
-      const error = new Error(payload.error || i18n.global.t('apiStatusError', { status: request.status }))
-      error.payload = payload
-      error.status = request.status
-      reject(error)
+      } catch (cause) { reject(cause) }
     })
-
-    request.addEventListener('error', () => {
-      reject(new Error(i18n.global.t('apiNetworkError')))
-    })
-
-    request.addEventListener('abort', () => {
-      reject(new Error(i18n.global.t('apiNetworkError')))
-    })
+    request.addEventListener('error', () => reject(responseError(0, null, null, true)))
+    request.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
 
     request.send(formData)
   })

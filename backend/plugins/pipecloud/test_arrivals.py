@@ -33,6 +33,34 @@ class ArrivalIntegrationTests(TransactionTestCase):
     def upload(self, file):
         return self.client.post(f'{self.prefix}uploads/arrival-order/?project_id={self.project.pk}', {'files': file})
 
+    def test_missing_material_codes_report_all_files_before_posting(self):
+        from .models import ArrivalImport
+        invalid = []
+        for name, count in [('first.xlsx', 2), ('second.xlsx', 1)]:
+            book = Workbook()
+            sheet = book.active
+            sheet.title = 'Sheet2'
+            sheet.append(['材料代码', '实际到货数量'])
+            for _ in range(count):
+                sheet.append([None, 3])
+            content = BytesIO()
+            book.save(content)
+            invalid.append(SimpleUploadedFile(name, content.getvalue()))
+        response = self.client.post(f'{self.prefix}uploads/arrival-order/?project_id={self.project.pk}',
+                                    {'files': [self.file(), *invalid]})
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(len(response.json()['errors']), 2)
+        self.assertIn('first.xlsx：Sheet2 第 2、3 行材料代码为空', response.json()['error'])
+        self.assertIn('second.xlsx：Sheet2 第 2 行材料代码为空', response.json()['error'])
+        from pipecloud.models import OperationLog
+        entry = OperationLog.objects.get(project_id_value=self.project.pk, path__endswith='/uploads/arrival-order/')
+        self.assertEqual(entry.detail['files'], ['arrival.xlsx', 'first.xlsx', 'second.xlsx'])
+        self.assertEqual(entry.detail['file_count'], 3)
+        self.assertEqual(entry.detail['failure_reason'], '材料代码为空')
+        self.assertEqual(entry.detail['request_id'], response['X-Request-ID'])
+        self.assertFalse(ArrivalImport.objects.filter(project=self.project).exists())
+        self.assertFalse(Repository(self.project, self.user, 'PipeMaterialRow').rows())
+
     def test_arrival_import_updates_stock_and_refuses_renamed_duplicate(self):
         file = self.file(); raw = file.read(); file.seek(0)
         response = self.upload(file)

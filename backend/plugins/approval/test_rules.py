@@ -27,6 +27,23 @@ class AdvancedApprovalTests(TransactionTestCase):
     def publish(self,nodes):return workflows.publish(self.project,self.user,{'table_id':self.table.pk,'name':'审批','nodes':nodes})
     def start(self):return workflows.start(self.project,self.user,{'row_id':self.row.pk,'row_revision':self.row.revision})
 
+    def test_transfer_and_supplement(self):
+        self.publish([self.node(substitutes=[self.admin.pk],supplement='status')])
+        instance=self.start()
+        task=instance.tasks.get()
+        command=dict(action='transfer',revision=instance.revision,task_id=task.pk,comment='交接')
+        with self.assertRaises(PermissionDenied):
+            workflows.act(self.project,self.user,instance.pk,dict(command,target=self.user.pk))
+        instance=workflows.act(self.project,self.user,instance.pk,dict(command,target=self.admin.pk))
+        approve=dict(action='approve',revision=instance.revision,row_revision=0,schema_revision=1,supplement='核验通过')
+        with self.assertRaises(forms.TableError):
+            workflows.act(self.project,self.admin,instance.pk,approve)
+        instance=workflows.act(self.project,self.admin,instance.pk,dict(approve,row_revision=self.row.revision))
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.values['status'],'核验通过')
+        self.assertEqual(instance.status,'approved')
+        self.assertEqual(instance.snapshot['values']['status'],'draft')
+
     def test_canvas_layout_roundtrip_and_instance_snapshot(self):
         layout={'start':{'x':24,'y':32},'end':{'x':600,'y':720}}
         node=self.node(diagram={'x':240,'y':160},canvas=layout)

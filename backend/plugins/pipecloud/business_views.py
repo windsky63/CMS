@@ -6,6 +6,7 @@ import re
 from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.http import JsonResponse
+from django.db import OperationalError
 from django.views.decorators.http import require_http_methods
 from platform_core.context import Context
 from platform_core.data_access import scoped_rows
@@ -248,5 +249,14 @@ def operations(request, path):
         return JsonResponse({'error': str(exc)}, status=403)
     except ObjectDoesNotExist:
         return JsonResponse({'error': '应用、表单不存在或未获得共享授权'}, status=404)
+    except OperationalError as exc:
+        if exc.args and exc.args[0] in (1205, 1213, 3572):
+            return JsonResponse({'error': '当前项目正在写入数据，请等待当前导入或业务操作完成，勿重复提交', 'code': 'project_busy'}, status=409)
+        raise
     except (ValidationError, ValueError, TypeError) as exc:
-        return JsonResponse({'error': '；'.join(exc.messages) if isinstance(exc, ValidationError) else str(exc)}, status=400)
+        status = 409 if isinstance(exc, ValidationError) and getattr(exc, 'code', None) == 'project_busy' else 400
+        messages = exc.messages if isinstance(exc, ValidationError) else [str(exc)]
+        body = {'error': '；'.join(messages)}
+        if path == 'uploads/arrival-order/' and (len(messages) > 1 or len(body['error']) > 120):
+            body['errors'] = messages
+        return JsonResponse(body, status=status)

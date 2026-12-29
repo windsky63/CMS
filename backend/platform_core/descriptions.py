@@ -26,7 +26,7 @@ def catalog_descriptions(project,actor,tables,*,statistics=True,summary=False):
     groups={};dictionaries={};result=[]
     for table in tables:
         stats=counts.get(table.pk,{'stored':0,'active':0});own=table.project_id==project.pk
-        definition={'id':table.pk,'key':forms.custom_key(table),'name':table.name} if summary else forms.describe(table,row_count=stats['active'],has_stored_rows=stats['stored']>0,statistics=statistics,design_policy=design_policies.get(table.pk,{}))
+        definition={'id':table.pk,'key':forms.custom_key(table),'name':table.name,'revision':table.revision} if summary else forms.describe(table,row_count=stats['active'],has_stored_rows=stats['stored']>0,statistics=statistics,design_policy=design_policies.get(table.pk,{}))
         item={**definition,
               'owner_project_id':table.project_id,'shared':not own,'access':'owner' if own else modes.get(table.pk,'none')}
         if actor is not None:

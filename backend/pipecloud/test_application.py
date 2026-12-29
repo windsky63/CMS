@@ -61,11 +61,15 @@ class ApplicationDesignTests(TestCase):
 
     def test_presentation_columns_settings_and_conflicts(self):
         self.client.force_login(self.designer)
-        body = {'columns': ['amount', 'code'], 'description': '采购申请说明', 'title_field': 'code', 'revision': 0}
+        for views in ([], {'unknown': {}}, {'calendar': {'start': 'code'}}, {'gantt': {}}, {'kanban': {'group': []}}):
+            body = {'columns': ['code'], 'revision': 0, 'views': views}
+            self.assertEqual(self.write(self.settings_url, body).status_code, 400)
+        body = {'columns': ['amount', 'code'], 'views': {'cards': {}}, 'description': '采购申请说明', 'title_field': 'code', 'revision': 0}
         self.assertEqual(self.write(self.settings_url, body).status_code, 200)
         data = self.client.get(self.menu_url).json()['presentations'][0]
         self.assertEqual(data['columns'], ['amount', 'code'])
         self.assertEqual(data['description'], body['description'])
+        self.assertEqual(data['views'], body['views'])
         self.assertEqual(self.write(self.settings_url, body).status_code, 400)
         self.assertEqual(self.write(self.settings_url, {**body, 'revision': 1, 'columns': ['missing']}).status_code, 400)
         self.assertEqual(FormPresentation.objects.get(table=self.table).revision, 1)

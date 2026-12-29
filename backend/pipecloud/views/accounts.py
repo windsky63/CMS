@@ -138,8 +138,12 @@ def users(request):
                     bindings=[]; seen=set()
                     for item in assignments:
                         pid,rid=int(item['projectId']),int(item['roleId'])
-                        if (pid,rid) in seen or not Project.objects.filter(pk=pid).exists() or not AccessRole.objects.filter(pk=rid).exists(): raise ValueError('项目或角色无效')
+                        if (pid,rid) in seen: raise ValueError('项目或角色无效')
                         seen.add((pid,rid));bindings.append(UserProjectRole(user=user,project_id=pid,role_id=rid))
+                    project_ids={pid for pid,_ in seen};role_ids={rid for _,rid in seen}
+                    valid_projects=set(Project.objects.filter(pk__in=project_ids).values_list('pk',flat=True))
+                    valid_roles=set(AccessRole.objects.filter(pk__in=role_ids).values_list('pk',flat=True))
+                    if project_ids!=valid_projects or role_ids!=valid_roles: raise ValueError('项目或角色无效')
                     UserProjectRole.objects.filter(user=user).delete()
                     UserProjectRole.objects.bulk_create(bindings)
                     ProjectDashboardMember.objects.filter(user=user).delete()
@@ -198,12 +202,14 @@ def roles(request):
                     if 'all_applications' in body and type(body['all_applications']) is not bool: raise ValueError('全部应用设置无效')
                     if 'applications' in body or 'all_applications' in body: save_scopes(role, body.get('applications',[]),all_applications=body.get('all_applications',False))
     except (ValueError,TypeError,KeyError) as exc:return JsonResponse({'error':str(exc)},status=400)
-    from platform_core.form_access import accessible
+    from platform_core.form_access import catalogs_by_project
     from pipecloud.models import ApplicationMenu
+    projects=list(visible_applications(Project.objects.all()))
+    menus=dict(ApplicationMenu.objects.filter(project_id__in=[project.pk for project in projects]).values_list('project_id','nodes'))
+    tables=catalogs_by_project(projects)
     return JsonResponse({'roles':role_payload(), 'default_role_id': default_role().pk, 'permissions':[{'code':code,'group':group,'name':name} for code,(group,name) in PERMISSIONS.items()],
         'applications': [{'id': project.pk, 'name': project.project_name,
-            'nodes': (ApplicationMenu.objects.filter(project=project).values_list('nodes', flat=True).first() or []),
-            'tables': list(accessible(project).values('id', 'name'))} for project in visible_applications(Project.objects.all())]})
+            'nodes': menus.get(project.pk, []), 'tables': tables[project.pk]} for project in projects]})
 
 
 

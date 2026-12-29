@@ -22,6 +22,22 @@ class LinkageTests(TransactionTestCase):
     def body(self):
         return {'master':{'schemaRevision':1,'values':{'code':'O1','name':'客户一'}},'details':[{'table_id':self.child.pk,'field':'order','schemaRevision':1,'records':[{'values':{'code':'L1','customer':'伪造','order':'伪造'}}]}]}
 
+    def test_conditional_fields_and_layout(self):
+        condition = dict(field='code', op='eq', value='O1')
+        node=dict(id='lines', type='detail', table_id=self.child.pk, field='order')
+        master = forms.save_definition(self.project,dict(name='订单',revision=1,layout=[node],
+            fields=[self.master.fields[0],dict(self.master.fields[1],visible_if=condition,required_if=condition)]),self.master.pk)
+        body=self.body()
+        body['master']['schemaRevision']=master.revision
+        del body['master']['values']['name']
+        with self.assertRaisesRegex(forms.TableError,'客户'):
+            save(self.ctx,master.pk,body)
+        body['master']['values']['code']='O2'
+        save(self.ctx,master.pk,body)
+        self.assertEqual(master.presentation.layout,[node])
+        with self.assertRaises(forms.TableError):
+            forms.validate_fields(self.project,[master.fields[0],dict(master.fields[1],visible_if=dict(condition,field='name'))])
+
     def test_atomic_save_uses_server_lookup_and_parent_key(self):
         result=save(self.ctx,self.master.pk,self.body())
         row=result['details'][0]['rows'][0]
@@ -60,6 +76,28 @@ class LinkageTests(TransactionTestCase):
         self.assertEqual(response.status_code,200,response.content)
         self.assertEqual(response.json()['total'],1)
         self.assertEqual(self.client.post(url,self.body(),content_type='application/json').status_code,403)
+
+    def test_detail_summary(self):
+        from .master_detail import summary
+        node=dict(id='lines',type='detail',table_id=self.child.pk,field='order',
+                  summary=dict(op='count',where='code',value='L1'))
+        table=forms.save_definition(self.project,dict(name=self.master.name,fields=self.master.fields,
+                                    layout=[node],revision=1),self.master.pk)
+        body=self.body()
+        body['master']['schemaRevision']=table.revision
+        body['details'][0]['records'].append(dict(values=dict(code='L2')))
+        row=save(self.ctx,table.pk,body)['master']
+        self.assertEqual(summary(self.ctx,table.pk,row['id'],'lines')['value'],1)
+
+    def test_parent_chain_rejects_batch_cycle(self):
+        parent=dict(key='parent',label='父级',reference=dict(table=f'custom:{self.master.pk}',field='code',tree=True))
+        table=forms.save_definition(self.project,dict(name=self.master.name,revision=1,fields=[*self.master.fields,parent]),self.master.pk)
+        a=forms.save_row(self.project,table.pk,dict(schemaRevision=table.revision,values=dict(code='A')))
+        b=forms.save_row(self.project,table.pk,dict(schemaRevision=table.revision,values=dict(code='B',parent='A')))
+        with self.assertRaises(forms.TableError):
+            forms.update_rows(self.project,table.pk,[dict(id=a.pk,revision=a.revision,schemaRevision=table.revision,values=dict(parent='B'))])
+        a.refresh_from_db()
+        self.assertIsNone(a.values['parent'])
 
     def test_invalid_linkage_schema_rejected(self):
         fields=[dict(field) for field in self.child.fields]

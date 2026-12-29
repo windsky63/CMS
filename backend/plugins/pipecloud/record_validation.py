@@ -1,7 +1,7 @@
 """Keep owned PipeCloud form invariants in every write path, including ordinary CMS editing."""
 from django.core.exceptions import ValidationError
 from .models import FormBinding
-from .services import role_spec,check_table
+from .services import role_spec,check_table,retired_specs
 
 
 def private_forms():
@@ -9,7 +9,10 @@ def private_forms():
 
 
 def validate(context,table,values,previous,row,operation):
-    for binding in FormBinding.objects.filter(table=table,workspace__project_id=table.project_id).select_related('workspace__project'):
+    from .write_preparation import for_table
+    for binding in for_table(table):
+        if binding.role in retired_specs():
+            raise ValidationError('记录管理表已停用，请先备份并清理历史表单')
         identity = binding.fields['record_key']
         protected_key = str(previous.get(identity) or values.get(identity) or '')
         if binding.role in ('WeldStatusRow', 'WeldLibraryRow', 'MasterScheduleRow') and context.source not in (
@@ -49,3 +52,9 @@ def validate(context,table,values,previous,row,operation):
             # Native types and any persisted legacy controls have already been validated by CMS.
             if meta.get('source_type') in ('PositiveIntegerField', 'PositiveSmallIntegerField') and int(value) < 0:
                 raise ValidationError(f'{field["label"]}只接受非负整数')
+
+
+# This hook validates values and locked configuration, not prior records in a batch.
+validate.batch_safe = True
+from .write_preparation import prepare_hook_tables
+validate.prepare_tables = prepare_hook_tables

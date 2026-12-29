@@ -19,7 +19,17 @@ def choices_options(options):
 def validate(field,value):
     if value is None:return None
     kind=field['control'].split('.')[-1]
-    if kind=='email':
+    if kind=='people':
+        if (not isinstance(value,list) or not 1<=len(value)<=100
+                or any(type(pk) is not int or not 0<pk<2**63 for pk in value) or len(value)!=len(set(value))):
+            raise ValidationError('请选择 1 至 100 位不重复的成员')
+    elif kind=='signature':
+        if (not isinstance(value,list) or not 1<=len(value)<=100
+                or any(not isinstance(line,list) or not line or len(line)>2000 for line in value)
+                or any(not isinstance(p,list) or len(p)!=2 or any(type(v) is not int or not 0<=v<=1000 for v in p)
+                       for line in value for p in line)):
+            raise ValidationError('手写签名笔迹无效')
+    elif kind=='email':
         if len(value)>254:raise ValidationError('邮箱长度不能超过 254 个字符')
         validate_email(value)
     elif kind=='url':
@@ -42,3 +52,23 @@ def validate(field,value):
         if len(names)!=len(value) or any(PurePosixPath(name).suffix.lower() not in {'.png','.jpg','.jpeg','.gif','.webp'} for name in names):
             raise ValidationError('图片控件只支持 PNG、JPEG、GIF 和 WebP 文件')
     return value
+
+
+def validate_directory(context,table,values,previous,row,action):
+    if action=='delete':
+        return
+    from platform_core.directory import members
+    from platform_core.models import Department
+    for field in table.fields:
+        control = field.get('control')
+        key = field['key']
+        value = values.get(key)
+        if value is None or previous.get(key)==value:
+            continue
+        if control=='listing.people' and members(table.project).filter(pk__in=value).count()!=len(value):
+            raise ValidationError('请选择当前应用的有效成员')
+        if control=='listing.department' and not Department.objects.filter(pk=value).exists():
+            raise ValidationError('部门不存在')
+
+
+validate_directory.batch_safe=True

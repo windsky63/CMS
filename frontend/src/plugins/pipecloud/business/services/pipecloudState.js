@@ -12,6 +12,7 @@ export const runningKey = ref('')
 export const summary = ref({ modules: [], actions: [] })
 export const lastRun = ref(null)
 export const errorMessage = ref('')
+export const summaryError = ref('')
 let activeRun = null
 let summaryRequestId = 0
 
@@ -228,14 +229,14 @@ export async function loadSummary(options = {}) {
   const requestOptions = options?.signal ? options : {}
   const requestId = ++summaryRequestId
   loading.value = true
-  errorMessage.value = ''
+  summaryError.value = ''
   try {
     const payload = await fetchSummary(selectedProjectParams(), requestOptions)
     if (requestOptions.signal?.aborted || requestId !== summaryRequestId) return
     summary.value = payload
   } catch (error) {
     if (error?.name === 'AbortError' || requestId !== summaryRequestId) return
-    errorMessage.value = t('backendStatusReadFailed', { message: error.message })
+    summaryError.value = t('backendStatusReadFailed', { message: error.message })
   } finally {
     if (requestId === summaryRequestId) {
       loading.value = false
@@ -252,13 +253,19 @@ export function resetBusinessState() {
   summary.value = { modules: [], actions: [] }
   lastRun.value = null
   errorMessage.value = ''
+  summaryError.value = ''
 }
 
 export async function runAction(actionKey, options = {}) {
   const projectId = selectedProjectId.value
-  if (!projectId || activeRun) return false
+  if (activeRun) return false
+  if (!projectId) {
+    errorMessage.value = t('projectRequired')
+    return false
+  }
   const run = { projectId, controller: new AbortController() }
   activeRun = run
+  lastRun.value = null
   runningKey.value = actionKey
   errorMessage.value = ''
   const current = () => activeRun === run && projectId === selectedProjectId.value
@@ -266,6 +273,8 @@ export async function runAction(actionKey, options = {}) {
     run.submission = runWorkflowAction(projectId, actionKey, options)
     const { job } = await run.submission
     if (!current()) return false
+    if (!job?.id) throw Object.assign(new Error(t('writeUnconfirmed')), { uncertain: true })
+    run.jobId = job.id
     const result = await waitForJob(projectId, job, {
       signal: run.controller.signal,
       onProgress: task => {
@@ -273,15 +282,26 @@ export async function runAction(actionKey, options = {}) {
       },
     })
     if (!current()) return false
-    if (result.status !== 'succeeded') throw new Error(result.error || '任务已取消')
+    if (!['succeeded', 'failed', 'cancelled'].includes(result?.status)) throw new Error(t('pollingFailed'))
+    run.finished = true
+    if (result.status === 'cancelled') {
+      lastRun.value = { key: actionKey, ok: false, cancelled: true, stdout: t('taskCancelled') }
+      return false
+    }
+    if (result.status !== 'succeeded' || result.result?.ok === false) {
+      throw new Error(result.error || result.result?.message || t('taskFailed'))
+    }
+    if (!result.result || typeof result.result !== 'object') {
+      throw Object.assign(new Error(t('writeUnconfirmed')), { uncertain: true })
+    }
     lastRun.value = { ...result.result, ok: true, result: result.result.result || result.result, stdout: result.message || '任务已完成' }
-    await loadSummary()
     return current()
   } catch (error) {
     if (!current() || error.name === 'AbortError') return false
-    lastRun.value = { key: actionKey, ok: false, stderr: error.message }
-    errorMessage.value = t('actionRunFailed', { message: error.message })
-    return true
+    const message = run.jobId && !run.finished ? t('pollingFailed') : error.message
+    lastRun.value = { key: actionKey, ok: false, stderr: message }
+    errorMessage.value = error.uncertain || (run.jobId && !run.finished) ? message : t('actionRunFailed', { message })
+    return false
   } finally {
     if (activeRun === run) {
       activeRun = null

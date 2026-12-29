@@ -22,7 +22,7 @@ const assert = require('node:assert/strict')
     await page.reload()
     await page.getByText('已启用', { exact: true }).waitFor()
     assert.equal(await page.getByText('配置升级', { exact: true }).count(), 0)
-    assert.equal(await page.locator('details[data-node-id="pipecloud"] .form-item').count(), 45)
+    assert.equal(await page.locator('details[data-node-id="pipecloud"] .form-item').count(), 44)
     assert.deepEqual(errors, [])
   } finally {
     for (const context of browser.contexts()) for (const page of context.pages()) await page.unrouteAll({ behavior: 'wait' })

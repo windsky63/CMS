@@ -37,7 +37,7 @@ class FormTemplateTests(TransactionTestCase):
 
     def test_snapshot_copies_structure_and_presentation_but_no_data_or_access(self):
         BusinessTableRow.objects.create(table=self.table,values={'code':'private','quantity':42})
-        FormPresentation.objects.create(table=self.table,columns=['quantity','code'],description='Form description',title_field='code')
+        FormPresentation.objects.create(table=self.table,columns=['quantity','code'],description='Form description',title_field='code',views={'cards':{}})
         item=self.snapshot()
         self.assertEqual(item.definition['fields'],self.table.fields)
         self.assertNotIn('private',str(item.definition))
@@ -47,6 +47,7 @@ class FormTemplateTests(TransactionTestCase):
         self.assertEqual(created.project_id,self.target.pk)
         self.assertEqual(created.rows.count(),0)
         self.assertEqual(created.presentation.columns,['quantity','code'])
+        self.assertEqual(created.presentation.views,{'cards':{}})
         self.assertEqual(created.presentation.description,'Form description')
         self.assertEqual(created.presentation.title_field,'code')
         templates.remove(self.ctx,item.pk,1)

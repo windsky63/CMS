@@ -37,6 +37,21 @@ class FormCollectionTests(TransactionTestCase):
     def body(self,code='A'):
         return {'schemaRevision':self.table.revision,'values':{'code':code,'day':'2026-12-25'},'request_key':'802dc0b0-b0e8-4f56-a341-f36d04307358'}
 
+    def test_serial_is_private_and_retry_does_not_renumber(self):
+        self.table=business_tables.save_definition(self.project,dict(name='External',fields=[
+            dict(key='sn',label='流水号',serial={}),
+            dict(key='code',label='编号',initial=dict(mode='fixed',value='draft'))]))
+        self.create()
+        guest=Client()
+        fields=guest.get(self.public).json()['fields']
+        self.assertEqual([f['key'] for f in fields],['code'])
+        self.assertEqual(fields[0]['initial']['value'],'draft')
+        body={**self.body(),'values':{}}
+        for _ in range(2):
+            result=guest.post(self.public,body,content_type='application/json')
+            self.assertEqual(result.status_code,200,result.content)
+        self.assertEqual(self.table.rows.get().values,{'sn':'0001','code':'draft'})
+
     def test_anonymous_create_only_validation_and_idempotency(self):
         self.create();guest=Client()
         schema=guest.get(self.public)

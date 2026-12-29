@@ -5,6 +5,25 @@ import {installRequestTransport,previewRequest,registerPreviewState,discardPrevi
 import {savePreviewReturnPath,readPreviewReturnPath,consumePreviewReturnPath,clearPreviewReturnPath} from '../src/platform/previewNavigation.js'
 const example={project:{id:7,name:'教程示例应用'},table:{id:8,name:'台账',revision:1,fields:[{key:'code',label:'编号',required:true,unique:true,type:'text'}]},rows:[{code:'EXAMPLE-001'}]}
 
+test('queued preview requests cannot run inside a replacement preview',async()=>{
+ let calls=0
+ const remove=installRequestTransport(()=>({old:true}))
+ const request=previewRequest('/example/').response
+ remove()
+ const replacement=installRequestTransport(()=>{calls++;return {new:true}})
+ try { await assert.rejects(request,error=>error.name==='AbortError');assert.equal(calls,0) }
+ finally { replacement() }
+})
+
+test('responses from a disposed preview are discarded',async()=>{
+ let finish
+ const remove=installRequestTransport(()=>new Promise(resolve=>finish=resolve))
+ const request=previewRequest('/example/').response
+ await Promise.resolve()
+ remove();finish({old:true})
+ await assert.rejects(request,error=>error.name==='AbortError')
+})
+
 test('message center stays empty and read-only inside a tutorial',async()=>{
  const runtime=createTutorialRuntime(example,'platform.record')
  assert.deepEqual((await runtime.request('/platform/notifications/inbox/')).rows,[])

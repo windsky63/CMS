@@ -1,11 +1,11 @@
 from platform_core.registry import Plugin
 
 plugin = Plugin(
-    id='pipecloud', version='3.4.2', requires=('listing', 'pcf_idf', 'dashboard'),
+    id='pipecloud', version='3.4.9', requires=('listing', 'pcf_idf', 'dashboard'),
     application_extension={'name': 'PipeCloud', 'entry': '/pipecloud', 'permission': 'pipecloud.configure'},
     application_permissions=('pipecloud.view', 'form.view'),
     application_initializer='plugins.pipecloud.bootstrap.initialize',
-    application_init_version=5,
+    application_init_version=6,
     dashboard_panels={**{f'pipecloud.{key}':'plugins.pipecloud.dashboard.authorize_panel' for key in ('initialization','welding','anti-corrosion','cutting','arrival')},'pipecloud.analytics':'plugins.pipecloud.analytics.authorize'},
     ai_tools={
         'pipecloud_analytics_catalog': {'description':'读取 PipeCloud 施工分析指标、分组、来源、图表目录与组件示例；搭建施工分析看板前先读取。','parameters':{'type':'object','properties':{},'additionalProperties':False},'mode':'read','authorize':'plugins.pipecloud.analytics.authorize_catalog','handler':'plugins.pipecloud.analytics.catalog'},

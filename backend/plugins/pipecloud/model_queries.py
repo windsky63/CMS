@@ -16,8 +16,9 @@ def normalize(value):
 
 
 def spools(ctx, params):
-    _, versions = plan_queries.rows(ctx, 'IdfModelVersion')
-    active = next((row for row in reversed(versions) if row['values'].get('status') == 'ready'), None)
+    versions = Repository(ctx.project, ctx.user, 'IdfModelVersion')
+    current = versions.matching({'status': 'ready'}).order_by('-pk').first()
+    active = {'values': versions.values(current)} if current is not None else None
     groups = defaultdict(lambda: {'welds': [], 'indices': []})
     _, welds = plan_queries.rows(ctx, 'WeldLibraryRow')
     for row in welds:
@@ -30,11 +31,9 @@ def spools(ctx, params):
             'materialCode1': values.get('material_code_1'), 'materialCode2': values.get('material_code_2'),
             'librarySeq': values.get('library_seq')})
     if active:
-        _, indices = plan_queries.rows(ctx, 'IdfComponent')
+        _, indices = plan_queries.rows(ctx, 'IdfComponent', filters={'model': active['values']['record_key']})
         for row in indices:
             values = row['values']
-            if values.get('model') != active['values']['record_key']:
-                continue
             key = normalize(values.get('pipeline_name') or values.get('pipeline_id'))
             groups[key].setdefault('lineNo', values.get('pipeline_name') or values.get('pipeline_id'))
             groups[key]['indices'].append(values)

@@ -1,4 +1,5 @@
 ﻿<script setup>
+import ActionDrawer from '../../components/ActionDrawer.vue'
 import {language as uiLocale} from '../../i18n'
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '../../components/PageHeader.vue'
@@ -27,7 +28,14 @@ onMounted(load)
 </script>
 <template>
   <div class="plugin-management">
-    <PageHeader :title="$label(&quot;插件管理&quot;)"><template #actions><v-btn variant="tonal" prepend-icon="mdi-refresh" :disabled="busy||loading" @click="load"> {{ $label("刷新") }} </v-btn></template></PageHeader>
+    <PageHeader :title="$label(&quot;插件管理&quot;)"><template #actions>
+      <ActionDrawer :heading="$label('运行与维护')" icon="mdi-server-outline">
+        <section><h3> {{ $label("最近变更计划") }} </h3><p> {{ $label("记录插件启停方案。“待执行”表示仅生成了计划，尚未改变运行状态。") }} </p><v-table><thead><tr><th> {{ $label("编号") }} </th><th> {{ $label("操作人") }} </th><th> {{ $label("状态") }} </th><th> {{ $label("目标启用插件") }} </th><th> {{ $label("创建时间") }} </th></tr></thead><tbody><tr v-for="plan in plans" :key="plan.id"><td>#{{plan.id}}</td><td>{{plan.actor__username||'—'}}</td><td>{{statusName(plan.status)}}</td><td>{{plan.enabled.map(nameOf).join('、')||$label("无")}}</td><td>{{time(plan.created_at)}}</td></tr><tr v-if="!plans.length"><td colspan="5" class="empty"> {{ $label("暂无变更计划") }} </td></tr></tbody></v-table></section>
+        <section><h3> {{ $label("事件投递状态") }} </h3><p> {{ $label("插件之间的消息送达情况，例如审批变化后向消息通知插件发送通知。重试耗尽的消息需要维护人员排查。") }} </p><div class="chips"><v-chip v-for="state in states" :key="state[0]" :color="state[2]" variant="tonal">{{state[1]}}：{{events.find(e=>e.status===state[0])?.count||0}}</v-chip></div></section>
+        <section><h3> {{ $label("事件工作进程") }} </h3><p> {{ $label("在后台持续投递消息，并重试失败任务。心跳表示进程最近有响应；点击页面顶部“刷新”获取最新状态。") }} </p><p v-if="!workers.length" class="empty"> {{ $label("尚未收到工作进程心跳，请维护人员确认后台事件服务已启动。") }} </p><v-list v-else bg-color="transparent"><v-list-item v-for="worker in workers" :key="worker.worker_id" :title="worker.worker_id" :subtitle="$label(&quot;最近心跳：{p0}&quot;,{p0:(time(worker.last_seen))})"><template #append><v-chip size="small" :color="Date.now()-new Date(worker.last_seen).getTime()<90000?'success':'warning'">{{Date.now()-new Date(worker.last_seen).getTime()<90000?$label("最近有响应"):$label("心跳过期")}}</v-chip></template></v-list-item></v-list></section>
+        <section><h3> {{ $label("最近失败记录") }} </h3><p> {{ $label("保留历史失败信息，消息后续重试成功后，这里的历史记录仍会保留。") }} </p><p v-if="!failures.length" class="empty"> {{ $label("暂无失败记录") }} </p><v-list v-else bg-color="transparent"><v-list-item v-for="(failure,index) in failures" :key="index" :title="$label(&quot;投递 #{p0} · {p1} · {p2}&quot;,{p0:(failure.delivery_id),p1:(statusName(failure.status)),p2:(time(failure.created_at))})"><p class="failure-detail">{{failure.error}}</p></v-list-item></v-list></section>
+      </ActionDrawer>
+      <v-btn variant="tonal" prepend-icon="mdi-refresh" :disabled="busy||loading" @click="load"> {{ $label("刷新") }} </v-btn></template></PageHeader>
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{$label(error)}}</v-alert>
     <v-alert v-if="message" type="success" variant="tonal" class="mb-4">{{$label(message)}}</v-alert>
     <div class="catalog-heading"><div><h2> {{ $label("功能插件") }} </h2><p> {{ $label("按业务需要选择插件，组合你的工作空间。") }} </p></div><v-chip size="small" variant="tonal"> {{ $label("当前已启用") }} {{current.length}} / {{plugins.length}}</v-chip></div>
@@ -44,15 +52,6 @@ onMounted(load)
     <p v-if="!loading&&!plugins.length&&!error" class="empty"> {{ $label("暂无可用插件") }} </p>
     <div class="plan-bar"><div><strong>{{changed?$label("已选择 {p0} 项变更",{p0:(changed)}):$label("插件配置与当前运行状态一致")}}</strong><p v-if="changed"><span v-if="added.length"> {{ $label("启用：") }} {{added.map(nameOf).join('、')}}。</span><span v-if="removed.length"> {{ $label("停用：") }} {{removed.map(nameOf).join('、')}}。</span></p><p> {{ $label("生成计划后需由部署人员应用并重启服务；停用插件会保留历史数据。") }} </p></div><div class="plan-actions"><v-btn variant="text" :disabled="!changed||busy||loading" @click="enabled=[...current];message=''"> {{ $label("撤销选择") }} </v-btn><v-btn color="primary" :loading="busy" :disabled="loading||!changed||!!missing.length" @click="propose"> {{ $label("预检并生成计划") }} </v-btn></div></div>
     <v-alert v-if="missing.length" type="warning" variant="tonal" class="mt-3">{{missing.join('；')}} {{ $label("。请先补齐依赖，或关闭依赖这些功能的插件。") }} </v-alert>
-    <v-expansion-panels class="maintenance" variant="accordion"><v-expansion-panel>
-      <v-expansion-panel-title><div><strong> {{ $label("运行与维护") }} </strong><p class="muted caption"> {{ $label("查看启停计划、消息投递及后台服务状态") }} </p></div></v-expansion-panel-title>
-      <v-expansion-panel-text>
-        <section><h3> {{ $label("最近变更计划") }} </h3><p> {{ $label("记录插件启停方案。“待执行”表示仅生成了计划，尚未改变运行状态。") }} </p><v-table><thead><tr><th> {{ $label("编号") }} </th><th> {{ $label("操作人") }} </th><th> {{ $label("状态") }} </th><th> {{ $label("目标启用插件") }} </th><th> {{ $label("创建时间") }} </th></tr></thead><tbody><tr v-for="plan in plans" :key="plan.id"><td>#{{plan.id}}</td><td>{{plan.actor__username||'—'}}</td><td>{{statusName(plan.status)}}</td><td>{{plan.enabled.map(nameOf).join('、')||$label("无")}}</td><td>{{time(plan.created_at)}}</td></tr><tr v-if="!plans.length"><td colspan="5" class="empty"> {{ $label("暂无变更计划") }} </td></tr></tbody></v-table></section>
-        <section><h3> {{ $label("事件投递状态") }} </h3><p> {{ $label("插件之间的消息送达情况，例如审批变化后向消息通知插件发送通知。重试耗尽的消息需要维护人员排查。") }} </p><div class="chips"><v-chip v-for="state in states" :key="state[0]" :color="state[2]" variant="tonal">{{state[1]}}：{{events.find(e=>e.status===state[0])?.count||0}}</v-chip></div></section>
-        <section><h3> {{ $label("事件工作进程") }} </h3><p> {{ $label("在后台持续投递消息，并重试失败任务。心跳表示进程最近有响应；点击页面顶部“刷新”获取最新状态。") }} </p><p v-if="!workers.length" class="empty"> {{ $label("尚未收到工作进程心跳，请维护人员确认后台事件服务已启动。") }} </p><v-list v-else bg-color="transparent"><v-list-item v-for="worker in workers" :key="worker.worker_id" :title="worker.worker_id" :subtitle="$label(&quot;最近心跳：{p0}&quot;,{p0:(time(worker.last_seen))})"><template #append><v-chip size="small" :color="Date.now()-new Date(worker.last_seen).getTime()<90000?'success':'warning'">{{Date.now()-new Date(worker.last_seen).getTime()<90000?$label("最近有响应"):$label("心跳过期")}}</v-chip></template></v-list-item></v-list></section>
-        <section><h3> {{ $label("最近失败记录") }} </h3><p> {{ $label("保留历史失败信息，消息后续重试成功后，这里的历史记录仍会保留。") }} </p><p v-if="!failures.length" class="empty"> {{ $label("暂无失败记录") }} </p><v-list v-else bg-color="transparent"><v-list-item v-for="(failure,index) in failures" :key="index" :title="$label(&quot;投递 #{p0} · {p1} · {p2}&quot;,{p0:(failure.delivery_id),p1:(statusName(failure.status)),p2:(time(failure.created_at))})"><p class="failure-detail">{{failure.error}}</p></v-list-item></v-list></section>
-      </v-expansion-panel-text>
-    </v-expansion-panel></v-expansion-panels>
   </div>
 </template>
 <style scoped>
@@ -75,7 +74,7 @@ onMounted(load)
 .plugin-activation.is-active :deep(.v-switch__thumb){background:var(--panel);color:rgb(var(--v-theme-success))}
 .plugin-activation :deep(.v-selection-control--disabled){opacity:.6}
 .plan-bar{margin-top:22px;padding:20px 24px;background:rgb(var(--v-theme-surface));border:1px solid rgba(var(--v-theme-on-surface),.12);border-radius:14px;flex-wrap:wrap}.plan-bar strong{font-size:14px}.plan-actions{flex-wrap:wrap}
-.maintenance{margin-top:30px}.caption{font-size:12px;margin-top:6px;line-height:1.6}section{padding:20px 0}section+section{border-top:1px solid rgba(var(--v-theme-on-surface),.08)}section h3{font-size:15px}section>.chips,section .v-table{margin-top:14px}
+.caption{font-size:12px;margin-top:6px;line-height:1.6}section{padding:20px 0}section+section{border-top:1px solid rgba(var(--v-theme-on-surface),.08)}section h3{font-size:15px}section>.chips,section .v-table{margin-top:14px}
 .empty{padding:20px 0;color:rgba(var(--v-theme-on-surface),.55);font-size:13px}.failure-detail{white-space:pre-wrap;overflow-wrap:anywhere;color:rgb(var(--v-theme-error));font-size:13px}
 @media(max-width:600px){.plugin-grid{grid-template-columns:1fr}.plan-bar{padding:18px}.plan-actions{width:100%}.plan-actions .v-btn{flex:1}}
 </style>

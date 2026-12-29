@@ -67,6 +67,16 @@ class FormLayoutTests(TransactionTestCase):
         table = forms.save_definition(self.project, {'name': table.name, 'fields': FIELDS[:1], 'revision': table.revision}, table.pk)
         self.assertEqual(table.presentation.layout[2]['pages'][0]['fields'], [])
 
+    def test_removed_date_disables_only_affected_views(self):
+        dates = [{'key': 'start', 'type': 'date', 'label': '开始'}, {'key': 'end', 'type': 'date', 'label': '结束'}]
+        table = forms.save_definition(self.project, {'name': 'Schedule', 'fields': FIELDS + dates})
+        views = {'calendar': {'start': 'start'}, 'gantt': {'start': 'start', 'end': 'end'}}
+        FormPresentation.objects.create(table=table, columns=['code'], views=views)
+        updated = forms.save_definition(self.project, {'name': table.name, 'fields': FIELDS + dates[:1],
+                                                       'revision': table.revision}, table.pk)
+        self.assertEqual(updated.presentation.views, {'calendar': {'start': 'start'}})
+        self.assertEqual(updated.presentation.revision, 2)
+
     def test_read_only_user_cannot_save_layout(self):
         table = self.create()
         reader = get_user_model().objects.create_user('layout-reader')

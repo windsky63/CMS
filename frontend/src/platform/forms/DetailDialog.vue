@@ -1,13 +1,18 @@
 <script setup>
+import { useRecordDeletion } from './confirmDeletion'
+const confirmDeletion = useRecordDeletion()
+import RecordSection from './RecordSection.vue'
+import {visibleFields} from './conditions'
 import {translateUi as uiCopy} from "../../i18n"
 import { computed, ref, watch } from 'vue'
 import { requestJson, postJson } from '../../api/http'
 import { selectedProjectParams, selectedProjectId } from '../../services/projectState'
+import {initialValues} from './initialValues'
 import NativeField from './NativeField.vue'
 import { useConfirmation } from '../confirmation'
 import { onBeforeRouteLeave } from 'vue-router'
 const confirmUnsaved=useConfirmation()
-const props = defineProps({ table:Object, row:Object, tables:Array, permissions:Array })
+const props = defineProps({ actorId:Number, table:Object, row:Object, tables:Array, permissions:Array })
 const emit = defineEmits(['changed'])
 const open = defineModel()
 const choice = ref(null), rows = ref([]), removed = ref([]), busy = ref(false), uploading = ref(false), error = ref(''), total = ref(0)
@@ -36,7 +41,12 @@ async function load() {
   } catch (cause) { if (current === generation) error.value = cause.message }
   finally { if (current === generation) busy.value = false }
 }
-function remove(index) { const row = rows.value.splice(index,1)[0]; if (row.id) removed.value.push({id:row.id,revision:row.revision,delete:true}) }
+async function remove(index) {
+  const row = rows.value[index]
+  if (row.id && (!await confirmDeletion(active.value.table,1,true) || row !== rows.value[index])) return
+  rows.value.splice(index,1)
+  if (row.id) removed.value.push({id:row.id,revision:row.revision,delete:true})
+}
 async function save() {
   const current = generation
   busy.value = true; error.value = ''
@@ -56,14 +66,14 @@ watch(selectedProjectId, () => { generation++; open.value = false })
     <p class="mb-3"> {{ $label("主记录 #") }} {{ row?.id }} · {{ table?.name }} {{ $label("。关联键由后端带入，保存时主记录与本组明细一起提交。关闭会放弃未保存的明细编辑。") }} </p>
     <v-select :model-value="choice" :items="relations" :label="$label(&quot;子表&quot;)" :disabled="busy || uploading" @update:model-value="changeChoice" />
     <v-alert v-if="total > 500" type="warning"> {{ $label("此主记录超过 500 条明细，请进入子表筛选维护。本窗口只读显示前 500 条。") }} </v-alert>
-    <v-expansion-panels variant="accordion"><v-expansion-panel v-for="(item,index) in rows" :key="item.id || `new-${index}`"><v-expansion-panel-title> {{ $label("明细") }} {{ index+1 }} · {{ Object.values(item.values).slice(0,2).join(' / ') }}</v-expansion-panel-title><v-expansion-panel-text>
-      <div v-for="field in fields" :key="field.key" class="mb-3"><label class="d-block mb-1">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
-        <NativeField v-if="['date','integer','money','datetime','enum','json','attachment','member','dictionary'].includes(field.type)" v-model="item.values[field.key]" :field="field" :table="active.table" :disabled="!editable || busy || !!field.lookup || total > 500" @busy="uploading = $event" />
-        <v-select v-else-if="field.type === 'boolean'" v-model="item.values[field.key]" :items="[{title:$label(&quot;是&quot;),value:true},{title:$label(&quot;否&quot;),value:false}]" :disabled="!editable || busy || !!field.lookup || total > 500" clearable />
-        <v-text-field v-else v-model="item.values[field.key]" :type="field.type === 'number' ? 'number' : 'text'" :disabled="!editable || busy || !!field.lookup || total > 500" hide-details />
+    <div><RecordSection v-for="(item,index) in rows" :key="item.id || `new-${index}`"><template #heading> {{ $label("明细") }} {{ index+1 }} · {{ Object.values(item.values).slice(0,2).join(' / ') }}</template>
+      <div v-for="field in visibleFields(fields,item.values)" :key="field.key" class="mb-3"><label class="d-block mb-1">{{ field.label }}{{ field.required ? ' *' : '' }}</label>
+        <NativeField v-if="['date','integer','money','datetime','enum','json','attachment','member','dictionary'].includes(field.type)" v-model="item.values[field.key]" :field="field" :table="active.table" :disabled="!editable || busy || !!field.serial || !!field.lookup || total > 500" @busy="uploading = $event" />
+        <v-select v-else-if="field.type === 'boolean'" v-model="item.values[field.key]" :items="[{title:$label(&quot;是&quot;),value:true},{title:$label(&quot;否&quot;),value:false}]" :disabled="!editable || busy || !!field.serial || !!field.lookup || total > 500" clearable />
+        <v-text-field v-else v-model="item.values[field.key]" :type="field.type === 'number' ? 'number' : 'text'" :disabled="!editable || busy || !!field.serial || !!field.lookup || total > 500" hide-details />
       </div>
       <v-btn v-if="permissions?.includes('form.record.delete')" color="error" variant="text" :disabled="!editable || busy || uploading || total > 500" @click="remove(index)"> {{ $label("删除此明细") }} </v-btn>
-    </v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
-    <v-btn v-if="permissions?.includes('form.record.create') && active" class="mt-3" prepend-icon="mdi-plus" :disabled="!editable || busy || uploading || rows.length >= 500 || total > 500" @click="rows.push({values:{}})"> {{ $label("添加明细") }} </v-btn>
+    </RecordSection></div>
+    <v-btn v-if="permissions?.includes('form.record.create') && active" class="mt-3" prepend-icon="mdi-plus" :disabled="!editable || busy || uploading || rows.length >= 500 || total > 500" @click="rows.push({values:initialValues(fields,actorId)})"> {{ $label("添加明细") }} </v-btn>
   </v-card-text><v-card-actions><v-spacer /><v-btn :disabled="busy || uploading" @click="close"> {{ $label("关闭") }} </v-btn><v-btn color="primary" :loading="busy" :disabled="!active || !editable || uploading || total > 500" @click="save"> {{ $label("保存主子表") }} </v-btn></v-card-actions></v-card></v-dialog>
 </template>

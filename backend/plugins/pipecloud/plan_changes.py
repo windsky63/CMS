@@ -13,6 +13,7 @@ from pipecloud.services.rbac import require_permission
 from . import plan_queries as query
 from .plan_execution import authorize, number, save, STATUS_FIELDS
 from .services import process_sequence, role_spec
+from .write_preparation import prepared_operation
 
 DATE_FIELDS = {'anti-corrosion': 'anti_corrosion_date', 'cutting': 'cut_date', 'welding': 'weld_date'}
 ORDER_FIELDS = {'anti-corrosion': 'anti_corrosion_order_no', 'cutting': 'cut_order_no', 'welding': 'weld_order_no'}
@@ -80,6 +81,7 @@ def validate_dates(ctx, key, masters, target, *, withdraw=False):
 
 
 @transaction.atomic
+@prepared_operation
 def change(ctx, key, body, *, withdraw=False):
     Project.objects.select_for_update().get(pk=ctx.project.pk)
     authorize(ctx)
@@ -123,14 +125,18 @@ def change(ctx, key, body, *, withdraw=False):
         save(source_repo, source, {'source_key': file['sourceKey'], 'relative_path': file['path']}, source='pipecloud.compute')
     for target_repo, rows in groups:
         available = {field['key'] for field in role_spec(target_repo.role)['fields']}
+        pending = []
         for row in rows:
             changes = {field: target for field in ('plan_date', 'plan_folder', DATE_FIELDS[key], 'commission_date' if key == 'anti-corrosion' else DATE_FIELDS[key]) if field in available}
-            save(target_repo, row, changes)
+            pending.append({'id':row['id'],'revision':row['revision'],'values':changes})
+        for _ in target_repo.save_batches(pending, schema_revision=target_repo.table.revision, source='pipecloud.execution'): pass
+    pending = []
     for row in masters:
         changes = {DATE_FIELDS[key]: target}
         if row['values'].get('production_start_stage') == key:
             changes['production_start_date'] = target
-        save(master_repo, row, changes)
+        pending.append({'id':row['id'],'revision':row['revision'],'values':changes})
+    for _ in master_repo.save_batches(pending, schema_revision=master_repo.table.revision, source='pipecloud.execution'): pass
     saved = save(repo, plan, {'plan_date': target, 'plan_folder': target, 'relative_path': f'erp://plans/{key}/{target}',
                             'files': updated_files, 'folder_updated_at': timezone.now().timestamp()})
     return {'ok': True, 'plan': query.plan_payload({'id': saved.pk, 'revision': saved.revision, 'values': repo.values(saved)})}

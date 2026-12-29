@@ -27,6 +27,12 @@ def table_detail(request, project, body, table_id):
     if request.method == 'DELETE':
         service.delete_definition(project, table_id, body.get('revision'))
         return {'deleted': True}
+    if request.GET.get('recycleBinSummary') == 'true':
+        from platform_core.role_access import require, allows
+        from platform_core.record_lifecycle import trash_summary
+        require(request.user, project, 'form.design', table)
+        if table.project_id != project.pk: raise PermissionDenied('共享表单由所属应用管理')
+        return {**trash_summary(table), 'canEmpty': allows(request.user, project, 'form.record.delete', table)}
     return {'table': data.describe(data.DataContext(request.user,project,'http'),table)}
 
 
@@ -47,7 +53,7 @@ def row_detail(request, project, body, table_id, row_id):
     if request.method == 'PATCH':
         return {'row': data.write(data.DataContext(request.user,project,'http'),table_id,body,row_id)}
     from platform_core.record_lifecycle import delete
-    return delete(project,request.user,table_id,row_id,body.get('revision'))
+    return delete(project,request.user,table_id,row_id,body.get('revision'),schema_revision=body.get('schemaRevision') or 0)
 
 
 @form_api({'GET'})
@@ -61,6 +67,13 @@ def target_options(request, project, body):
         table=target['table']
         if field not in data_access.queryable_fields(project,request.user,table): raise PermissionDenied('关联字段不可查询')
         visible=data_access.scoped_rows(project,request.user,table)
+        if request.GET.get('candidate'):
+            from platform_core.query_language import compile_filter
+            condition=json.loads(request.GET['candidate'])
+            if not isinstance(condition,dict) or set(condition)!={'field','value'}:
+                raise service.TableError('候选条件无效')
+            visible=compile_filter(visible,table,{**condition,'op':'eq'},request.user,
+                                   data_access.queryable_fields(project,request.user,table))
         keys = models.BusinessTableKey.objects.filter(table=table,row__in=visible,field=field,value__icontains=search).order_by('value').values_list('value',flat=True)[:30]
     else:
         keys = target['query'].filter(**{f'{target["lookup"]}__icontains': search}).exclude(**{target['lookup']: ''}).order_by(target['lookup']).values_list(target['lookup'], flat=True).distinct()[:30]
@@ -72,21 +85,5 @@ def linked_records(request, project, body, table_id, row_id):
     table=resolve(project, table_id)
     row = data_access.scoped_rows(project,request.user,table).get(pk=row_id)
     visible=data_access.row_fields(project,request.user,table,row)
-    linked = []
-    for field in row.table.fields:
-        if field['key'] not in visible:continue
-        reference = field.get('reference')
-        value = row.values.get(field['key'])
-        if not reference or value is None:
-            continue
-        try:
-            target, record = service.resolve_reference(project, reference, value)
-            if 'table' in target:
-                allowed=data_access.row_fields(project,request.user,target['table'],record)
-                values = {f['label']: record.values.get(f['key']) for f in target['fields'] if f['key'] in allowed}
-            else:
-                values = {str(f.verbose_name): getattr(record, f.name) for f in target['model']._meta.fields if not f.is_relation and f.name not in {'id'}}
-            linked.append({'field': field['label'], 'table': target['name'], 'key': value, 'values': values})
-        except service.TableError as exc:
-            linked.append({'field': field['label'], 'key': value, 'error': str(exc)})
-    return {'links': linked}
+    from platform_core.reference_expansion import legacy_links
+    return {'links': legacy_links(data.DataContext(request.user,project,'http'),table,row,visible)}

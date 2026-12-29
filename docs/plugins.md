@@ -29,7 +29,7 @@
 | 平台 | backend/platform_core、frontend/src/platform | 插件清单、依赖排序、权限汇总、事件、前端扩展点 |
 | 表单与应用基础 | backend/pipecloud、frontend/src/views/Application.vue、TableBuilder | 用户、应用范围、表单字段/数据、菜单、动态物理表 |
 | approval | plugins/approval | 流程定义与流转服务、API、设计页签、待办 |
-| listing | plugins/listing | 表单展示配置API、列表设计、表单设置 |
+| listing | plugins/listing | 表单展示配置API、视图设计、表单设置 |
 | dashboard | plugins/dashboard | 看板API、权限服务、看板页面 |
 | assistant | plugins/assistant | AI接口、知识检索、工具调用、AI页面；依赖dashboard公开能力 |
 | pipecloud | plugins/pipecloud | 管道施工表单角色、绑定、业务隔离与施工操作，依赖 listing，范围见 docs/pipecloud-integration.md |
@@ -38,6 +38,26 @@
 目录表中的 plugins 分别位于 backend/ 和 frontend/src/ 下。旧 pipecloud 模型及迁移仍由原 Django app 管理，禁止直接改变 app_label、表名、历史迁移。代码分离不自动迁移存量数据；未来若迁移模型归属须另做状态迁移和数据升级方案。
 
 已删除助手、审批和看板的旧页面与 Python 转发模块，以及基座视图对看板和列表插件的反向导入。PipeCloud 2.0 已移除重复的私有项目与任务接口，迁移对应关系见[接入说明](pipecloud-integration.md)。新代码引用所属插件的正式实现，避免再添加兼容导入。插件不得直接修改其他插件的数据；通过其服务接口协作，核心表单写入始终调用已有业务表服务。
+
+### 公共批量新增与更新
+
+`pipecloud.services.business_tables.create_rows(project, table_id, payloads)` 接受同表 1 至 500 条新增记录，单条格式为 `{schemaRevision, values}`。`update_rows(project, table_id, payloads)` 接受 `{id, revision, schemaRevision, values}`，其中 values 是部分字段补丁。两者通过当前 `record_context.mutation(actor, project, source)` 校验权限及业务规则，维护关联、物理表镜像、元数据、审计和事件，返回按输入顺序排列的记录模型及其真实主键、版本与审计凭据。批量失败整体回滚，可嵌套在更大的应用事务中。
+
+批量更新只对唯一键和关联键保持不变的记录采用集合更新；涉及键变更、重复修改同一记录、未声明批量安全的钩子时回退到逐条写入，保持原版本冲突、引用保护和顺序语义。审批锁、业务状态、附件及更新前后审计仍逐项验证。`platform_core.data.batch` 统一承接公开批量入口，按输入顺序处理连续新增/更新组；主子表保存保持删除与写入的原始顺序。单条写入继续使用现有接口。
+
+插件 `record_hooks` 中的校验函数，只有确认其不依赖本批前序记录写入、不在校验时修改数据库，才可显式声明 `validate.batch_safe = True`。任何已启用钩子未声明时，公共批量接口自动回退到事务内逐条 `save_row`，保持现有校验语义；不得为了启用批量而跳过钩子。
+
+只读钩子还可提供 `validate.prepare_tables(project, owned_tables)` 上下文管理器。公共写入准备服务在按应用 ID 排序获得所有者写锁后调用它，用于单事务内预取插件绑定配置；异常和正常退出均恢复上下文。共享表不加入本应用的结构快照，仍实时检查共享授权；准备上下文不得缓存用户权限。未声明批量安全的钩子不使用该准备能力，规则读取保持当前态。
+
+MySQL 批量插入不保证返回各条自增 ID，服务在表所有者的应用写锁下读取数据库实际分配的记录，通过唯一标识恢复输入顺序，不推算连续 ID。规则配置仅在持有应用写锁的准备上下文内复用，权限和用户授权不缓存。跨请求不得保留配置快照。
+
+`platform_core.events.publish_many(event, payloads)` 接受 1 至 500 个事件载荷，不返回事件 ID。无订阅者时批量保存事件；有订阅者时使用原逐事件发布、事务提交后投递及重试机制。`publish` 的单事件返回值保持不变，禁用订阅者的历史投递积压不会被清除。
+
+### 公共批量文件读取
+
+`platform_core.files.get_many(ctx, file_ids, write=False, include_deleted=False)` 返回以文件 ID 为键的 StoredFile 模型字典，并预取版本。全部文件逐项检查存在性、回收站及访问边界；同一调用中复用同应用/表单的授权结果，下一调用重新检查。缺失或无权文件导致整次失败，不返回部分可见集合。使用预取版本时迭代 `item.versions.all()`，避免在循环中重新执行 `versions.get()`。
+
+列表权限批读通过现有 `grants_by_project`、`allowed_codes` 及应用隔离的层级缓存完成，快照仅在当前读取操作内使用，不能保存在跨请求单例中。审批、通知、开放接口及文件服务继续各自维护状态流转和事务，不使用一个任意表名/SQL 的通用执行入口。
 
 ### 新建表单与记录侧栏
 
@@ -49,11 +69,11 @@
 
 ### 集中系统设置
 
-CMS 账号菜单的“系统设置”进入 `/settings`，统一设置界面语言、前台/后台主题、后台跟随前台和悬浮提示。主题仅保留明亮、灰色、深色，后台默认跟随前台；此前保存的管理灰、管理深色分别归一为灰色、深色。普通登录用户可调整本浏览器偏好，无需管理员权限；这些偏好不改变业务权限。
+CMS 账号菜单的“系统设置”进入 `/settings`，统一设置界面语言、前台/后台主题、后台跟随前台和悬浮提示。主题仅保留明亮、灰色、深色，后台默认跟随前台；此前保存的管理灰、管理深色分别归一为灰色、深色。首页的应用与快捷入口、消息中心均可点击放大镜即时搜索。收起搜索框后，图标上的圆点表示筛选仍然生效，清空关键词可恢复全部结果。普通登录用户可调整本浏览器偏好，无需管理员权限；这些偏好不改变业务权限。
 
 插件通过前端清单 `settingsPanels` 注册分区：`id` 必须以插件 ID 加 `.` 开头，`load` 为异步组件加载器，可提供 `reset` 恢复默认函数及 `applicationPlugin` 限定可访问的应用类型。公共页面仅加载已启用且适用的分区，不直接导入插件实现。`/settings` 是保留路由。
 
-多语言由基础平台统一管理，语言设置在未启用 PipeCloud 时仍可使用。语言偏好保存到 `erp.language`，首次读取时迁移并移除旧 `pipecloud.language`；Vuetify 组件语言与基础导航、账号菜单使用同一语言实例。PipeCloud 分区只保留侧栏折叠、首页组件、业务看板和导航偏好，标题为“PipeCloud”；组件按首页、业务看板及其业务模块层级展开，可单独选择或整组切换。旧系统设置页、路由及重复入口完全删除，不保留重定向。主题与悬浮提示沿用原本地存储键。前后端插件版本须配套部署，本次界面调整无新增数据库迁移。
+多语言由基础平台统一管理，语言设置在未启用 PipeCloud 时仍可使用。语言偏好保存到 `erp.language`，首次读取时迁移并移除旧 `pipecloud.language`；Vuetify 组件语言与基础导航、账号菜单使用同一语言实例。PipeCloud 分区只保留侧栏折叠、首页组件、业务看板和导航偏好，标题为“PipeCloud”；通过「首页组件」「业务看板」「业务导航」三个页签切换。组件支持单项或整组切换。旧系统设置页、路由及重复入口完全删除，不保留重定向。主题与悬浮提示沿用原本地存储键。前后端插件版本须配套部署，本次界面调整无新增数据库迁移。
 
 ### 应用菜单删除
 
@@ -128,7 +148,7 @@ python backend/manage.py process_events --watch
 
 应用计划受MySQL部署锁保护，文件原子替换；进程中途退出留下applying状态时可重新执行同一计划恢复。维护窗口是必须条件，不能在流量持续写入时应用计划。固定ERP_ENABLED_PLUGINS的部署拒绝通过状态文件应用，须由部署配置系统统一发布。
 
-开发脚本start-dev.cmd会做source-only诊断并启动后端、前端及事件工作进程三个终端；正式计划始终要求已构建前端。生产环境需用进程管理器守护`process_events --watch`。插件管理页展示心跳（90秒无更新显示过期）、队列数量和最近失败记录。排错可执行`process_events`单轮处理、`process_events --retry-dead`重新排队；也保留rebuild_notifications幂等补偿命令。每次失败/成功尝试以及手工重新排队保留记录，重新排队记录操作系统账号。失败事件不会自动删除，升级时移除仍有积压的订阅接口会被预检拦截。
+开发脚本start-dev.cmd会做source-only诊断并启动后端、前端及事件工作进程三个终端；正式计划始终要求已构建前端。生产环境需用进程管理器守护`process_events --watch`。插件管理页顶部的「运行与维护」展示心跳（90秒无更新显示过期）、队列数量和最近失败记录。排错可执行`process_events`单轮处理、`process_events --retry-dead`重新排队；也保留rebuild_notifications幂等补偿命令。每次失败/成功尝试以及手工重新排队保留记录，重新排队记录操作系统账号。失败事件不会自动删除，升级时移除仍有积压的订阅接口会被预检拦截。
 
 完成事件的保留策略由部署方确定。可先运行`prune_events --days 90`只预览，检查备份与业务保留要求后再由运维人员运行`prune_events --days 90 --apply`。清理只针对过期且没有pending/dead投递的事件，分批处理并写操作审计；不得用这个命令清除未解决的失败队列。
 
@@ -196,6 +216,10 @@ python backend/manage.py upgrade_plugin_config 插件ID --project 应用ID --act
 
 预览或教程可通过公共 `platform/requestTransport.js` 的 `installRequestTransport(handler)` 接管 JSON、表单及 Blob 请求，调用返回的清理函数恢复正常传输。预览必须完整接管请求，未支持的操作应明确失败，不得回退到业务写入。插件可用 `registerPreviewState([ref...])` 登记需要在退出时恢复的界面偏好；延迟加载的状态同样会被保存。`discardPreviewChanges(action)` 仅用于用户明确退出临时预览时放弃临时草稿，真实业务页面的离开检查必须先于安装预览执行。
 
+JSON 请求只在收到有效响应时派发成功事件。HTTP 204、205、HEAD 允许空响应，其他确实允许空正文的 JSON 接口需要明确传入 `allowEmpty: true`。提交结果未知时检查异常的 `uncertain` 属性，不自动重发。读取错误可使用 `platform/LoadFailure.vue` 并传入只读的 `retry` 函数。没有局部反馈的用户操作可使用 `platform/feedback.js` 的 `showNotice(type, text, detail)`，同一次操作只选一个展示位置。
+
+内部请求可通过响应头 `X-Request-ID` 关联操作日志中的 `detail.request_id`。现有写操作审计范围不变，失败记录提供分类原因 `failure_reason`。批量上传记录 `file_count` 和最多 100 个文件基本名，不记录文件内容或原始响应。任务异常细节保留在服务端，客户端可凭任务编号排查。
+
 公共 `platform/previewNavigation.js` 提供 `savePreviewReturnPath/readPreviewReturnPath/clearPreviewReturnPath` 管理仅限站内的返回地址，首次路由导航通过 `consumePreviewReturnPath` 消费刷新恢复信息。教程使用插件自己的内部中转路由卸载业务组件后再切换传输，清理完成立即返回原地址；不修改中央页面的渲染机制。
 
 表单查询、批量维护及业务规则设计的服务与界面约定见[平台易用性](platform-usability.md)。`batch-delete/`（POST）与 `capabilities/`（GET）位于公共 `platform/data/tables/<id>/` 下。个人常用查询功能与 `views/` 接口已移除；批量变更必须携带记录及结构版本，不能直接改写JSON字段跳过公共服务。
@@ -234,3 +258,9 @@ python backend/manage.py upgrade_plugin_config 插件ID --project 应用ID --act
 后端 `Plugin.form_design_policy` 可声明插件自身的回调路径。回调接收表单 ID 列表，一次返回 `{table_id: {schema_locked, behavior_locked, delete_locked, owner}}`。平台通过注册契约调用，不导入具体业务插件；查询目录时批量加载策略，响应中的 `design_policy` 用于界面提示及禁用相应设计行为。
 
 `schema_locked` 保护字段集合及所有非展示属性，允许字段标签、布局和排列调整；`behavior_locked` 禁止通用业务规则更改；`delete_locked` 禁止直接删表。保存定义、通用结构升级提议与执行、业务规则写入和删除均重新验证，不能只靠前端隐藏。策略使用已发现插件声明，以保护停用后保留的业务契约。插件正式结构升级须使用明确、受权限及版本约束的专用服务，不开放来自请求体的绕过标志。
+
+## 记录详情扩展
+
+设计入口可通过 `designTabs[].visibleFor(table)` 根据当前表单决定是否显示，未选择表单时参数可能为空。菜单与旧页签链接共用该判断，服务端仍独立校验设计权限与插件保护策略。
+
+前端清单的可选 recordTools 异步加载器由平台按插件启用状态挂载。详情传入 table、row、heading，设计器传入 design、table、disabled，载入草稿通过 restore 事件交回原有撤销栈。列表插件的草稿接口为 GET/POST `projects/<project_id>/forms/<table_id>/draft/`，评论接口为 GET/POST `projects/<project_id>/forms/<table_id>/rows/<row_id>/comments/`。升级时执行 Django migrate 应用 erp_listing.0002_comments_and_drafts，新增个人草稿、评论两张表，保留原有业务数据。

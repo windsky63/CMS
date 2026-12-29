@@ -3,6 +3,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.db.models import Q, Case, When, Value, CharField
 from django.db.models.expressions import RawSQL
+from .pagination import page_number
 from . import file_folders, files
 from .data_access import authorize
 from .form_access import accessible
@@ -92,7 +93,7 @@ def manifest(ctx,explicit,selection):
 def preview(ctx,explicit,selection,*,search='',page=1):
     rows,entry=prepare(ctx,explicit,selection)
     if search: rows=rows.filter(name__icontains=str(search)[:120])
-    page=max(1,int(page));total=rows.count()
+    page=page_number(page);total=rows.count()
     items=list(metadata(rows).select_related('table','folder').order_by('name','id')[(page-1)*50:page*50])
     parent_map={}
     folder_ids=list({item.folder_id for item in items if item.folder_id})

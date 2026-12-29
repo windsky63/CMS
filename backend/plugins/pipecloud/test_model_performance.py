@@ -9,10 +9,21 @@ from .model_queries import spools
 class ModelProjectionPerformanceTests(SimpleTestCase):
     def project(self,params):
         indices=[{'values':{'model':'active','pipeline_name':f'L-{index:04}','payload':{'file_id':index+1,'index':0}}} for index in range(501)]
-        def rows(ctx,role):return None,{'IdfModelVersion':[{'values':{'status':'ready','record_key':'active'}}],'WeldLibraryRow':[],'IdfComponent':indices}[role]
+        def rows(ctx,role,*,filters=None):
+            if role=='IdfComponent':self.assertEqual(filters,{'model':'active'})
+            return None,{'WeldLibraryRow':[],'IdfComponent':indices}[role]
         def download(*args):return None,BytesIO(json.dumps({'model':{'components':[{'id':'part','start':[0,0,0]}]}}).encode())
-        with patch('plugins.pipecloud.model_queries.plan_queries.rows',side_effect=rows),patch('plugins.pipecloud.model_queries.ParseStage.objects.get'),patch('plugins.pipecloud.model_queries.files.download',side_effect=download) as reads:
-            result=spools(SimpleNamespace(project=SimpleNamespace(pk=1)),params)
+        ctx=SimpleNamespace(project=SimpleNamespace(pk=1),user=SimpleNamespace(pk=1))
+        with patch('plugins.pipecloud.model_queries.Repository') as repository,patch('plugins.pipecloud.model_queries.plan_queries.rows',side_effect=rows),patch('plugins.pipecloud.model_queries.ParseStage.objects.get'),patch('plugins.pipecloud.model_queries.files.download',side_effect=download) as reads:
+            versions=repository.return_value
+            latest=SimpleNamespace(values={'status':'ready','record_key':'active'})
+            versions.matching.return_value.order_by.return_value.first.return_value=latest
+            versions.values.side_effect=lambda row:row.values
+            result=spools(ctx,params)
+            repository.assert_called_once_with(ctx.project,ctx.user,'IdfModelVersion')
+            versions.matching.assert_called_once_with({'status':'ready'})
+            versions.matching.return_value.order_by.assert_called_once_with('-pk')
+            versions.values.assert_called_once_with(latest)
         print(f'PERF spool files read: {reads.call_count}')
         return result,reads.call_count
 

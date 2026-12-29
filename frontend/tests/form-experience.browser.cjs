@@ -33,17 +33,55 @@ const assert=require('node:assert/strict');
   assert.equal(await icon.evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(18, 52, 86)');
   await page.goto(`${ui}/apps/${app}/design?form=${table}&tab=list`);
   await page.locator('.list-designer').waitFor();
+  await page.getByRole('tab',{name:'视图设计',exact:true}).waitFor()
   await page.locator('[data-column-key="flag"]').dragTo(page.locator('[data-column-key="code"]'));
   assert.deepEqual(await page.locator('.column-order [data-column-key]').evaluateAll(nodes=>nodes.map(el=>el.dataset.columnKey)),['flag','code','zero','note','payload']);
   await page.getByRole('button',{name:'移除显示字段 附加信息',exact:true}).click();
   assert.deepEqual(await page.locator('.list-preview th').allTextContents(),['是否完成','编号','数量','备注']);
+  await page.locator('.view-item').filter({hasText:'分组看板'}).locator('label').first().click()
+  assert.equal(await page.getByRole('button',{name:'保存视图设计',exact:true}).isDisabled(),true)
+  await page.getByRole('combobox',{name:'分组字段'}).press('ArrowDown')
+  await page.getByRole('option',{name:'是否完成'}).click()
+  for(const [mode,fields] of [['日历',[['日历日期','计划开工']]],['甘特图',[['开始日期','计划开工'],['结束日期','计划完工']]],['时间轴',[['时间轴日期','计划开工']]]]){
+    const item=page.locator('.view-item').filter({hasText:mode})
+    await item.locator('label').first().click()
+    for(const [label,value] of fields){
+      await item.getByRole('combobox',{name:label}).press('ArrowDown')
+      await page.getByRole('listbox',{name:label,exact:true}).getByRole('option',{name:value,exact:true}).click()
+    }
+  }
   const saved=page.waitForResponse(response=>response.request().method()==='PATCH'&&new URL(response.url()).pathname.endsWith('/presentation/'));
-  await page.getByRole('button',{name:'保存列表设计',exact:true}).click();assert.equal((await saved).status(),200);
+  await page.getByRole('button',{name:'保存视图设计',exact:true}).click();assert.equal((await saved).status(),200);
   await page.reload();await page.locator('.list-designer').waitFor();
   assert.deepEqual(await page.locator('.column-order [data-column-key]').evaluateAll(nodes=>nodes.map(el=>el.dataset.columnKey)),['flag','code','zero','note']);
   const viewer=await open(process.env.ERP_TEST_VIEW_SESSION);
   await viewer.goto(`${ui}/apps/${app}?form=${table}`);
   const row=viewer.getByRole('row').filter({hasText:'ROW-1'});await row.waitFor();
+  await viewer.getByRole('button',{name:'列表设置'}).click()
+  await viewer.getByText('紧凑行高',{exact:true}).waitFor()
+  await viewer.keyboard.press('Escape')
+  await viewer.getByRole('listbox').waitFor({state:'hidden'})
+  await viewer.locator('.view-picker').click()
+  assert.equal(await viewer.getByRole('option',{name:'卡片'}).count(),0)
+  await viewer.getByRole('option',{name:'分组看板'}).click()
+  await viewer.locator('.kanban h4').filter({hasText:'否'}).waitFor()
+  await viewer.getByRole('listbox').waitFor({state:'hidden'})
+  await viewer.locator('.view-picker').click()
+  await viewer.getByRole('option',{name:'日历',exact:true}).click()
+  await viewer.locator('.calendar section').nth(11).locator('button').waitFor()
+  await viewer.getByRole('listbox').waitFor({state:'hidden'})
+  await viewer.locator('.view-picker').click()
+  await viewer.getByRole('option',{name:'甘特图',exact:true}).click()
+  await viewer.locator('tbody th').filter({hasText:'2026-05-12 / 2026-05-15'}).waitFor()
+  assert.equal(await viewer.locator('tbody td.bg-primary').count(),4)
+  await viewer.getByRole('listbox').waitFor({state:'hidden'})
+  await viewer.locator('.view-picker').click()
+  await viewer.getByRole('option',{name:'时间轴',exact:true}).click()
+  await viewer.locator('.timeline h4').filter({hasText:'2026-05-12'}).waitFor()
+  await viewer.getByRole('listbox').waitFor({state:'hidden'})
+  await viewer.locator('.view-picker').click()
+  await viewer.getByRole('option',{name:'列表',exact:true}).click()
+  await row.waitFor()
   assert.equal(await row.getByRole('button',{name:'编辑',exact:true}).count(),0);
   assert.equal(await row.getByRole('button',{name:'删除',exact:true}).count(),0);
   await row.getByRole('button',{name:'查看',exact:true}).click();
@@ -51,7 +89,7 @@ const assert=require('node:assert/strict');
   await view.getByText('查看记录',{exact:true}).waitFor();
   assert.equal((await view.locator('.record-title').innerText()).trim(),'否');
   assert.equal(await view.getByRole('button',{name:'保存记录',exact:true}).count(),0);
-  assert.equal(await view.locator('input,textarea').count(),0);
+  assert.equal(await view.locator('.record-detail-fields input,.record-detail-fields textarea').count(),0);
   await view.getByText('0',{exact:true}).waitFor();
   await view.getByText('完整备注内容'.repeat(40),{exact:true}).waitFor();
   await view.getByText(/"count": 0/).waitFor();

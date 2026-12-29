@@ -17,6 +17,7 @@ export function validateManifests(manifests) {
   for(const p of manifests){
     if(!/^[a-z][a-z0-9_]{0,39}$/.test(p.id)||ids.has(p.id)||p.apiVersion!==1||!/^\d+\.\d+\.\d+$/.test(p.version))throw Error(`Invalid plugin: ${p.id}`)
     ids.add(p.id)
+    if(p.recordTools!==undefined&&typeof p.recordTools!=='function')throw Error('Invalid record tools')
     if(p.dashboardPanels!==undefined&&!Array.isArray(p.dashboardPanels))throw Error(`Invalid dashboard panels: ${p.id}`)
     for(const panel of p.dashboardPanels||[]){
       if(!panel.id?.startsWith(p.id+'.')||dashboardPanels.has(panel.id)||typeof panel.title!=='string'||typeof panel.load!=='function'||panel.editorLoad!==undefined&&typeof panel.editorLoad!=='function')throw Error(`Invalid dashboard panel: ${panel.id}`)
@@ -43,6 +44,7 @@ export function validateManifests(manifests) {
       settings.add(panel.id)
     }
     for(const tab of p.designTabs||[]){
+      if(tab.visibleFor!==undefined&&typeof tab.visibleFor!=='function')throw Error(`Invalid design visibility: ${tab.id}`)
       if(tab.scope!==undefined&&!['table','application'].includes(tab.scope)||tab.applicationPlugin!==undefined&&tab.applicationPlugin!==p.id||tab.permissions!==undefined&&(!Array.isArray(tab.permissions)||tab.permissions.some(code=>typeof code!=='string')))throw Error(`Invalid design scope: ${tab.id}`)
     }
     for(const topic of p.helpTopics||[]){

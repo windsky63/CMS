@@ -6,6 +6,7 @@ from django.http import JsonResponse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from pipecloud.services.rbac import require_permission
+from .pagination import page_number
 from .context import Context
 from .models import Job, JobSchedule, WorkerHeartbeat
 from . import jobs
@@ -58,7 +59,7 @@ def collection(request,ctx,body):
     rows=Job.objects.filter(project=ctx.project,actor=ctx.user).order_by('-id')
     if request.GET.get('category') == 'imports':
         rows=rows.filter(kind__in=['platform.import_records','platform.preflight_import','platform.bulk_import'])
-    page=max(1,int(request.GET.get('page',1)));total=rows.count()
+    page=page_number(request.GET.get('page',1));total=rows.count()
     live=WorkerHeartbeat.objects.filter(worker_id__startswith='jobs:',last_seen__gt=timezone.now()-timedelta(seconds=60)).exists()
     return {'jobs':[payload(job) for job in rows[(page-1)*50:page*50]],'total':total,'page':page,'worker_online':live}
 
@@ -69,8 +70,11 @@ def detail(request,ctx,body,job_id):
     jobs.authorize(ctx,job.kind,job.payload)
     from .models import BulkImport
     run=BulkImport.objects.filter(job=job,project=ctx.project,actor=ctx.user).first()
-    return {'job':{**payload(job),'result':job.result,'error':job.error,'bulk_run':{'id':run.pk,'status':run.status,'completed':run.completed,'total':run.total} if run else None},
-            'attempts':list(job.history.order_by('-id').values('number','status','error','started_at','finished_at'))}
+    attempts = list(job.history.order_by('-id').values('number','status','error','started_at','finished_at'))
+    for attempt in attempts:
+        attempt['error'] = jobs.public_error(attempt['error'], job.pk)
+    return {'job':{**payload(job),'result':job.result,'error':jobs.public_error(job.error, job.pk),'bulk_run':{'id':run.pk,'status':run.status,'completed':run.completed,'total':run.total} if run else None},
+            'attempts':attempts}
 
 
 @endpoint(['POST'])
@@ -85,7 +89,7 @@ def retry(request,ctx,body,job_id):
 
 def schedule_payload(item):
     return {'id':item.pk,'kind':item.kind,'title':item.title,'payload':item.payload,'interval':item.interval,
-            'next_run':item.next_run,'enabled':item.enabled,'revision':item.revision,'last_job':item.last_job_id,'error':item.error}
+            'next_run':item.next_run,'enabled':item.enabled,'revision':item.revision,'last_job':item.last_job_id,'error':jobs.public_error(item.error, item.last_job_id)}
 
 
 @endpoint(['GET','POST'])

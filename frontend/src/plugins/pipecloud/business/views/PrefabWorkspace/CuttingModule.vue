@@ -1,4 +1,6 @@
 <script setup>
+import LoadFailure from '../../../../../platform/LoadFailure.vue'
+import GenerationDialog from './GenerationDialog.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import DataVTable from '../../components/DataVTable.vue'
 import InfoTooltip from '../../components/InfoTooltip.vue'
@@ -17,9 +19,7 @@ const props = defineProps({
   dashboardLoading: { type: Boolean, default: false },
   dashboardError: { type: String, default: '' },
   preScheduleTitleKey: { type: String, default: 'cuttingPreSchedule' },
-  resultTitleKey: { type: String, default: 'preScheduleResult' },
-  resultTipKey: { type: String, default: 'preScheduleResultTip' },
-  showResultHeader: { type: Boolean, default: true },
+  resultTipKey: String,
   preScheduleLoading: { type: Boolean, default: false },
   preScheduleData: { type: Object, required: true },
   preScheduleActiveSheet: { type: String, default: '' },
@@ -66,6 +66,7 @@ const emit = defineEmits([
   'execute-action',
   'change-pre-schedule-sheet',
   'table-container-ready',
+  'retry-selection',
   'manual-selection-change',
   'result-selection-change',
   'release-selected-materials',
@@ -116,6 +117,8 @@ onBeforeUnmount(() => {
     emit('table-container-ready', null)
   }
 })
+const generation = ref(null)
+const locking = ref(null)
 </script>
 
 <template>
@@ -136,8 +139,9 @@ onBeforeUnmount(() => {
 
     <v-card class="module-panel cutting-pre-schedule-card" :loading="preScheduleLoading">
       <div class="section-head">
-        <div>
+        <div class="section-title-with-tip">
           <h2>{{ t(preScheduleTitleKey) }}</h2>
+          <InfoTooltip v-if="resultTipKey" :text="t(resultTipKey)" />
         </div>
         <div class="module-actions pre-schedule-actions">
           <v-btn
@@ -145,147 +149,139 @@ onBeforeUnmount(() => {
             color="primary"
             variant="tonal"
             :loading="runningKey === cuttingPreScheduleAction.key"
-            :disabled="Boolean(runningKey)"
-            @click="$emit('execute-action', cuttingPreScheduleAction.key)"
+            :disabled="Boolean(runningKey) || releaseMaterialsLoading"
+            @click="showPreScheduleOptions ? locking.show(cuttingPreScheduleAction.key, localizedActionName(cuttingPreScheduleAction)) : $emit('execute-action', cuttingPreScheduleAction.key)"
           >
             {{ localizedActionName(cuttingPreScheduleAction) }}
+          </v-btn>
+          <v-btn
+            v-if="showPreScheduleOptions"
+            color="warning"
+            variant="tonal"
+            :loading="releaseMaterialsLoading"
+            :disabled="!!runningKey || releaseMaterialsLoading || !preScheduleResultSelectable || !preScheduleResultSelectedCount"
+            @click="$emit('release-selected-materials')"
+          >
+            {{ t('releaseSelectedMaterials') }}
+          </v-btn>
+          <v-btn
+            v-for="action in cuttingOverviewActions"
+            :key="action.key" :data-tour="`workflow-${action.key}`"
+            color="primary"
+            variant="flat"
+            :loading="runningKey === action.key"
+            :disabled="Boolean(runningKey)"
+            @click="generation.show(action.key, localizedActionName(action))"
+          >
+            {{ localizedActionName(action) }}
           </v-btn>
         </div>
       </div>
 
-      <v-expansion-panels
-        v-if="showPreScheduleOptions && preScheduleOptions"
-        class="pre-schedule-config future-schedule-config"
-        variant="accordion"
-      >
-        <v-expansion-panel value="options">
-          <v-expansion-panel-title>
+      <GenerationDialog v-if="showPreScheduleOptions && preScheduleOptions" ref="locking" :options="preScheduleOptions" :busy="!!runningKey||releaseMaterialsLoading"
+        :confirm-label="$label('确认匹配与锁定')" @begin="$emit('manual-selection-change',{rows:[]})"
+        :warning="preScheduleOptions.selectionMode==='manual'&&!manualSelectionSelectedCount ? t('manualMaterialLockingNeedsSelection') : ''"
+        @confirm="$emit('execute-action',$event)">
+        <div class="pre-schedule-config-grid">
+          <label class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('materialLockingSelectionMode') }}</span>
+            <v-select
+              v-model="preScheduleOptions.selectionMode"
+              :items="selectionModeOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :disabled="runningKey === cuttingPreScheduleAction?.key"
+            />
+            <small>{{ preScheduleOptions.selectionMode === 'manual' ? t('manualSelectWeldsHint') : t('autoSelectWeldsHint') }}</small>
+          </label>
+          <label class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('pipelineConcentrationDimension') }}</span>
+            <v-select
+              v-model="preScheduleOptions.concentrationDimension"
+              :items="concentrationDimensionOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :disabled="runningKey === cuttingPreScheduleAction?.key"
+            />
+          </label>
+          <label class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('pipelineConcentrationThreshold') }}</span>
+            <v-text-field
+              v-model.number="preScheduleOptions.concentrationThresholdPercent"
+              type="number"
+              min="0"
+              max="100"
+              step="1"
+              suffix="%"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :disabled="runningKey === cuttingPreScheduleAction?.key"
+            />
+            <small>{{ t('pipelineConcentrationHint') }}</small>
+          </label>
+          <label class="future-schedule-field pre-schedule-switch-field">
+            <span>{{ t('onlyAutoWeld') }}</span>
+            <v-switch
+              v-model="preScheduleOptions.onlyAutoWeld"
+              color="primary"
+              density="compact"
+              hide-details
+              inset
+              :disabled="runningKey === cuttingPreScheduleAction?.key"
+            />
+            <small>{{ preScheduleOptions.onlyAutoWeld ? t('onlyAutoWeldHint') : t('allUnfinishedHint') }}</small>
+          </label>
+          <label class="future-schedule-field pre-schedule-switch-field">
+            <span>{{ t('preserveMatchedResults') }}</span>
+            <v-switch
+              v-model="preScheduleOptions.preserveMatchedResults"
+              color="primary"
+              density="compact"
+              hide-details
+              inset
+              :disabled="runningKey === cuttingPreScheduleAction?.key"
+            />
+            <small>
+              {{ preScheduleOptions.preserveMatchedResults
+                ? t('preserveMatchedResultsHint')
+                : t('releaseMatchedResultsHint') }}
+            </small>
+          </label>
+        </div>
+        <div v-if="preScheduleOptions.selectionMode === 'manual'" class="manual-selection-panel">
+          <div class="manual-selection-head">
             <div>
-              <strong>{{ t('materialLockingParams') }}</strong>
+              <strong>{{ t('manualMaterialLockingTitle') }}</strong>
+              <span>{{ t('manualMaterialLockingHint') }}</span>
             </div>
-          </v-expansion-panel-title>
-          <v-expansion-panel-text>
-            <div class="pre-schedule-config-grid">
-              <label class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('materialLockingSelectionMode') }}</span>
-                <v-select
-                  v-model="preScheduleOptions.selectionMode"
-                  :items="selectionModeOptions"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :disabled="runningKey === cuttingPreScheduleAction?.key"
-                />
-                <small>{{ preScheduleOptions.selectionMode === 'manual' ? t('manualSelectWeldsHint') : t('autoSelectWeldsHint') }}</small>
-              </label>
-              <label class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('pipelineConcentrationDimension') }}</span>
-                <v-select
-                  v-model="preScheduleOptions.concentrationDimension"
-                  :items="concentrationDimensionOptions"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :disabled="runningKey === cuttingPreScheduleAction?.key"
-                />
-              </label>
-              <label class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('pipelineConcentrationThreshold') }}</span>
-                <v-text-field
-                  v-model.number="preScheduleOptions.concentrationThresholdPercent"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="1"
-                  suffix="%"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :disabled="runningKey === cuttingPreScheduleAction?.key"
-                />
-                <small>{{ t('pipelineConcentrationHint') }}</small>
-              </label>
-              <label class="future-schedule-field pre-schedule-switch-field">
-                <span>{{ t('onlyAutoWeld') }}</span>
-                <v-switch
-                  v-model="preScheduleOptions.onlyAutoWeld"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  inset
-                  :disabled="runningKey === cuttingPreScheduleAction?.key"
-                />
-                <small>{{ preScheduleOptions.onlyAutoWeld ? t('onlyAutoWeldHint') : t('allUnfinishedHint') }}</small>
-              </label>
-              <label class="future-schedule-field pre-schedule-switch-field">
-                <span>{{ t('preserveMatchedResults') }}</span>
-                <v-switch
-                  v-model="preScheduleOptions.preserveMatchedResults"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  inset
-                  :disabled="runningKey === cuttingPreScheduleAction?.key"
-                />
-                <small>
-                  {{ preScheduleOptions.preserveMatchedResults
-                    ? t('preserveMatchedResultsHint')
-                    : t('releaseMatchedResultsHint') }}
-                </small>
-              </label>
-            </div>
-            <div v-if="preScheduleOptions.selectionMode === 'manual'" class="manual-selection-panel">
-              <div class="manual-selection-head">
-                <div>
-                  <strong>{{ t('manualMaterialLockingTitle') }}</strong>
-                  <span>{{ t('manualMaterialLockingHint') }}</span>
-                </div>
-                <v-chip color="primary" variant="tonal">
-                  {{ t('selectedRows') }}：{{ manualSelectionSelectedCount }}
-                </v-chip>
-              </div>
-              <DataVTable
-                :records="manualSelectionRows"
-                :columns="manualSelectionColumns"
-                :height="420"
-                :empty-text="t('noPrefabWeldLibraryRows')"
-                filterable
-                selectable
-                row-key="库序号"
-                @selection-change="$emit('manual-selection-change', $event)"
-              />
-              <v-progress-linear
-                v-if="manualSelectionLoading"
-                indeterminate
-                color="primary"
-                height="2"
-              />
-            </div>
-          </v-expansion-panel-text>
-        </v-expansion-panel>
-      </v-expansion-panels>
+            <v-chip color="primary" variant="tonal">
+              {{ t('selectedRows') }}：{{ manualSelectionSelectedCount }}
+            </v-chip>
+          </div>
+          <LoadFailure v-if="manualSelectionError" :message="manualSelectionError" :retry="() => $emit('retry-selection')" />
+          <DataVTable v-else
+            :records="manualSelectionRows"
+            :columns="manualSelectionColumns"
+            :height="420"
+            :empty-text="t('noPrefabWeldLibraryRows')"
+            filterable
+            selectable
+            row-key="库序号"
+            @selection-change="$emit('manual-selection-change', $event)"
+          />
+          <v-progress-linear
+            v-if="manualSelectionLoading"
+            indeterminate
+            color="primary"
+            height="2"
+          />
+        </div>
+      </GenerationDialog>
 
       <v-sheet class="pre-schedule-result-section" color="transparent">
-        <div v-if="showResultHeader" class="section-head compact-section-head">
-          <div>
-            <div class="section-title-with-tip">
-              <h2>{{ t(resultTitleKey) }}</h2>
-              <InfoTooltip :text="t(resultTipKey)" />
-            </div>
-          </div>
-          <div v-if="preScheduleResultSelectable" class="module-actions">
-            <v-btn
-              color="warning"
-              variant="tonal"
-              :loading="releaseMaterialsLoading"
-              :disabled="releaseMaterialsLoading || !preScheduleResultSelectedCount"
-              @click="$emit('release-selected-materials')"
-            >
-              {{ t('releaseSelectedMaterials') }}
-            </v-btn>
-          </div>
-        </div>
-
         <div class="library-toolbar">
           <v-tabs :model-value="preScheduleActiveSheet" color="primary" @update:model-value="$emit('change-pre-schedule-sheet', $event)">
             <v-tab v-for="sheet in preScheduleData.sheets" :key="sheet" :value="sheet">{{ sheet }}</v-tab>
@@ -299,7 +295,8 @@ onBeforeUnmount(() => {
           <span>{{ t('selectedRows') }}：{{ resultSelectedCount }}</span>
         </div>
 
-        <DataVTable
+        <LoadFailure v-if="preScheduleError" :message="preScheduleError" />
+        <DataVTable v-else
           :records="preScheduleData.rows"
           :columns="preScheduleTableColumns"
           :height="420"
@@ -341,6 +338,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
+        <LoadFailure v-if="cuttingError" :message="cuttingError" />
         <div v-if="!cuttingData.rows.length && !cuttingError" class="empty-cutting">{{ t('noCuttingVisualization') }}</div>
         <div ref="tableContainer" class="cutting-vtable-host" @wheel.stop @touchmove.stop />
         <div
@@ -355,200 +353,168 @@ onBeforeUnmount(() => {
       <v-divider v-if="cuttingOverviewActions.length" class="schedule-section-divider" />
 
       <section v-if="cuttingOverviewActions.length" class="schedule-generation-section cutting-overview-card">
-      <div class="section-head">
-        <div>
-          <div class="section-title-with-tip">
-            <h2>{{ activeModuleTitle }}</h2>
-            <InfoTooltip :text="localizedModuleDescription(activeModule)" />
-          </div>
+      <GenerationDialog v-if="cuttingScheduleOptions" ref="generation" :options="cuttingScheduleOptions" :busy="!!runningKey"
+        :hint="localizedModuleDescription(activeModule)"
+        :warning="cuttingScheduleOptions.selectionMode==='manual'&&!manualSelectionSelectedCount ? t('manualCuttingScheduleNeedsSelection') : ''"
+        @confirm="$emit('execute-action',$event)">
+        <div class="pre-schedule-config-grid">
+          <label class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('cuttingScheduleSelectionMode') }}</span>
+            <v-select
+              v-model="cuttingScheduleOptions.selectionMode"
+              :items="selectionModeOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :disabled="runningKey === 'cutting-schedule'"
+            />
+            <small>{{ cuttingScheduleOptions.selectionMode === 'manual' ? t('manualCuttingScheduleHint') : t('autoCuttingScheduleHint') }}</small>
+          </label>
+          <label class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('targetDiameterPerOrder') }}</span>
+            <v-text-field
+              v-model="cuttingScheduleOptions.targetDiameter"
+              type="number"
+              min="1"
+              step="0.1"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :placeholder="String(cuttingScheduleDefaults.targetDiameter || '')"
+              :disabled="runningKey === 'cutting-schedule'"
+            />
+            <small>{{ t('defaultValue', { value: cuttingScheduleDefaults.targetDiameter || '-' }) }}</small>
+          </label>
+          <label class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('ordersPerDay') }}</span>
+            <v-text-field
+              v-model="cuttingScheduleOptions.ordersPerDay"
+              type="number"
+              min="1"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :placeholder="String(cuttingScheduleDefaults.ordersPerDay || '')"
+              :disabled="runningKey === 'cutting-schedule'"
+            />
+            <small>{{ t('defaultValue', { value: cuttingScheduleDefaults.ordersPerDay || '-' }) }}</small>
+          </label>
+          <label class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('dateGenerationMode') }}</span>
+            <v-select
+              v-model="cuttingScheduleOptions.dateMode"
+              :items="dateModeOptions"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :disabled="runningKey === 'cutting-schedule'"
+            />
+            <small>{{ t('cuttingScheduleDateModeHint') }}</small>
+          </label>
+          <label v-if="cuttingScheduleOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('cuttingScheduleStartDate') }}</span>
+            <v-menu v-model="cuttingStartDateMenu" :close-on-content-click="false" location="bottom">
+              <template #activator="{ props }">
+                <v-text-field
+                  v-bind="props"
+                  :model-value="cuttingScheduleOptions.weldStartDate"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  readonly
+                  append-inner-icon="mdi-calendar"
+                  :disabled="runningKey === 'cutting-schedule'"
+                  :placeholder="t('today')"
+                />
+              </template>
+              <ScheduleCalendar
+                :model-value="cuttingScheduleOptions.weldStartDate"
+                :min="scheduleCalendarStart"
+                :max="scheduleCalendarEnd"
+                @update:model-value="updateCuttingStartDate"
+              />
+            </v-menu>
+            <small>{{ t('cuttingScheduleStartDateHint') }}</small>
+          </label>
+          <label v-if="cuttingScheduleOptions.dateMode === 'manual'" class="future-schedule-field pre-schedule-control-field is-wide">
+            <span>{{ t('cuttingScheduleManualDates') }}</span>
+            <v-menu v-model="manualCuttingDatesMenu" :close-on-content-click="false" location="bottom">
+              <template #activator="{ props }">
+                <v-text-field
+                  v-bind="props"
+                  :model-value="t('openManualWeldCalendar')"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  readonly
+                  append-inner-icon="mdi-calendar-multiselect"
+                  :disabled="runningKey === 'cutting-schedule'"
+                />
+              </template>
+              <ScheduleCalendar
+                :model-value="manualDateList"
+                multiple
+                :min="scheduleCalendarStart"
+                :max="scheduleCalendarEnd"
+                :highlighted-dates="holidayCalendarDateList"
+                @update:model-value="$emit('update-cutting-manual-date-list', $event)"
+              />
+            </v-menu>
+            <small>{{ t('cuttingScheduleManualDatesHint') }}</small>
+          </label>
+          <label v-if="cuttingScheduleOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
+            <span>{{ t('maxGeneratedDays') }}</span>
+            <v-text-field
+              v-model="cuttingScheduleOptions.maxDays"
+              type="number"
+              min="1"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :disabled="runningKey === 'cutting-schedule'"
+              :placeholder="t('untilAllScheduled')"
+            />
+            <small>{{ t('cuttingScheduleMaxDaysHint') }}</small>
+          </label>
+          <label class="future-schedule-field pre-schedule-switch-field">
+            <span>{{ t('skipHolidays') }}</span>
+            <v-switch
+              v-model="cuttingScheduleOptions.skipHolidays"
+              color="primary"
+              density="compact"
+              hide-details
+              inset
+              :disabled="runningKey === 'cutting-schedule'"
+            />
+            <small>{{ t('skipHolidaysHint') }}</small>
+          </label>
+          <label v-if="cuttingScheduleOptions.skipHolidays" class="future-schedule-field pre-schedule-control-field is-wide">
+            <span>{{ t('holidayDates') }}</span>
+            <v-menu v-model="cuttingHolidayDatesMenu" :close-on-content-click="false" location="bottom">
+              <template #activator="{ props }">
+                <v-text-field
+                  v-bind="props"
+                  :model-value="t('openHolidayCalendar')"
+                  density="compact"
+                  variant="outlined"
+                  hide-details
+                  readonly
+                  append-inner-icon="mdi-calendar-remove"
+                  :disabled="runningKey === 'cutting-schedule'"
+                />
+              </template>
+              <ScheduleCalendar
+                :model-value="holidayCalendarDateList"
+                multiple
+                :min="scheduleCalendarStart"
+                :max="scheduleCalendarEnd"
+                @update:model-value="$emit('update-cutting-holiday-date-list', $event)"
+              />
+            </v-menu>
+            <small>{{ t('holidayDatesHint') }}</small>
+          </label>
         </div>
-        <div class="module-actions">
-          <v-btn
-            v-for="action in cuttingOverviewActions"
-            :key="action.key" :data-tour="`workflow-${action.key}`"
-            color="primary"
-            variant="tonal"
-            :loading="runningKey === action.key"
-            :disabled="Boolean(runningKey)"
-            @click="$emit('execute-action', action.key)"
-          >
-            {{ localizedActionName(action) }}
-          </v-btn>
-        </div>
-      </div>
-
-      <v-expansion-panels
-        v-if="cuttingScheduleOptions"
-        class="pre-schedule-config future-schedule-config"
-        variant="accordion"
-      >
-        <v-expansion-panel value="cutting-schedule-options">
-          <v-expansion-panel-title>
-            <div>
-              <strong>{{ t('cuttingScheduleParams') }}</strong>
-            </div>
-          </v-expansion-panel-title>
-          <v-expansion-panel-text>
-            <div class="pre-schedule-config-grid">
-              <label class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('cuttingScheduleSelectionMode') }}</span>
-                <v-select
-                  v-model="cuttingScheduleOptions.selectionMode"
-                  :items="selectionModeOptions"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :disabled="runningKey === 'cutting-schedule'"
-                />
-                <small>{{ cuttingScheduleOptions.selectionMode === 'manual' ? t('manualCuttingScheduleHint') : t('autoCuttingScheduleHint') }}</small>
-              </label>
-              <label class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('targetDiameterPerOrder') }}</span>
-                <v-text-field
-                  v-model="cuttingScheduleOptions.targetDiameter"
-                  type="number"
-                  min="1"
-                  step="0.1"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :placeholder="String(cuttingScheduleDefaults.targetDiameter || '')"
-                  :disabled="runningKey === 'cutting-schedule'"
-                />
-                <small>{{ t('defaultValue', { value: cuttingScheduleDefaults.targetDiameter || '-' }) }}</small>
-              </label>
-              <label class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('ordersPerDay') }}</span>
-                <v-text-field
-                  v-model="cuttingScheduleOptions.ordersPerDay"
-                  type="number"
-                  min="1"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :placeholder="String(cuttingScheduleDefaults.ordersPerDay || '')"
-                  :disabled="runningKey === 'cutting-schedule'"
-                />
-                <small>{{ t('defaultValue', { value: cuttingScheduleDefaults.ordersPerDay || '-' }) }}</small>
-              </label>
-              <label class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('dateGenerationMode') }}</span>
-                <v-select
-                  v-model="cuttingScheduleOptions.dateMode"
-                  :items="dateModeOptions"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :disabled="runningKey === 'cutting-schedule'"
-                />
-                <small>{{ t('cuttingScheduleDateModeHint') }}</small>
-              </label>
-              <label v-if="cuttingScheduleOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('cuttingScheduleStartDate') }}</span>
-                <v-menu v-model="cuttingStartDateMenu" :close-on-content-click="false" location="bottom">
-                  <template #activator="{ props }">
-                    <v-text-field
-                      v-bind="props"
-                      :model-value="cuttingScheduleOptions.weldStartDate"
-                      density="compact"
-                      variant="outlined"
-                      hide-details
-                      readonly
-                      append-inner-icon="mdi-calendar"
-                      :disabled="runningKey === 'cutting-schedule'"
-                      :placeholder="t('today')"
-                    />
-                  </template>
-                  <ScheduleCalendar
-                    :model-value="cuttingScheduleOptions.weldStartDate"
-                    :min="scheduleCalendarStart"
-                    :max="scheduleCalendarEnd"
-                    @update:model-value="updateCuttingStartDate"
-                  />
-                </v-menu>
-                <small>{{ t('cuttingScheduleStartDateHint') }}</small>
-              </label>
-              <label v-if="cuttingScheduleOptions.dateMode === 'manual'" class="future-schedule-field pre-schedule-control-field is-wide">
-                <span>{{ t('cuttingScheduleManualDates') }}</span>
-                <v-menu v-model="manualCuttingDatesMenu" :close-on-content-click="false" location="bottom">
-                  <template #activator="{ props }">
-                    <v-text-field
-                      v-bind="props"
-                      :model-value="t('openManualWeldCalendar')"
-                      density="compact"
-                      variant="outlined"
-                      hide-details
-                      readonly
-                      append-inner-icon="mdi-calendar-multiselect"
-                      :disabled="runningKey === 'cutting-schedule'"
-                    />
-                  </template>
-                  <ScheduleCalendar
-                    :model-value="manualDateList"
-                    multiple
-                    :min="scheduleCalendarStart"
-                    :max="scheduleCalendarEnd"
-                    :highlighted-dates="holidayCalendarDateList"
-                    @update:model-value="$emit('update-cutting-manual-date-list', $event)"
-                  />
-                </v-menu>
-                <small>{{ t('cuttingScheduleManualDatesHint') }}</small>
-              </label>
-              <label v-if="cuttingScheduleOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
-                <span>{{ t('maxGeneratedDays') }}</span>
-                <v-text-field
-                  v-model="cuttingScheduleOptions.maxDays"
-                  type="number"
-                  min="1"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  :disabled="runningKey === 'cutting-schedule'"
-                  :placeholder="t('untilAllScheduled')"
-                />
-                <small>{{ t('cuttingScheduleMaxDaysHint') }}</small>
-              </label>
-              <label class="future-schedule-field pre-schedule-switch-field">
-                <span>{{ t('skipHolidays') }}</span>
-                <v-switch
-                  v-model="cuttingScheduleOptions.skipHolidays"
-                  color="primary"
-                  density="compact"
-                  hide-details
-                  inset
-                  :disabled="runningKey === 'cutting-schedule'"
-                />
-                <small>{{ t('skipHolidaysHint') }}</small>
-              </label>
-              <label v-if="cuttingScheduleOptions.skipHolidays" class="future-schedule-field pre-schedule-control-field is-wide">
-                <span>{{ t('holidayDates') }}</span>
-                <v-menu v-model="cuttingHolidayDatesMenu" :close-on-content-click="false" location="bottom">
-                  <template #activator="{ props }">
-                    <v-text-field
-                      v-bind="props"
-                      :model-value="t('openHolidayCalendar')"
-                      density="compact"
-                      variant="outlined"
-                      hide-details
-                      readonly
-                      append-inner-icon="mdi-calendar-remove"
-                      :disabled="runningKey === 'cutting-schedule'"
-                    />
-                  </template>
-                  <ScheduleCalendar
-                    :model-value="holidayCalendarDateList"
-                    multiple
-                    :min="scheduleCalendarStart"
-                    :max="scheduleCalendarEnd"
-                    @update:model-value="$emit('update-cutting-holiday-date-list', $event)"
-                  />
-                </v-menu>
-                <small>{{ t('holidayDatesHint') }}</small>
-              </label>
-            </div>
-          </v-expansion-panel-text>
-        </v-expansion-panel>
-      </v-expansion-panels>
+      </GenerationDialog>
 
       <StagedPlanPreview
         :stage="cuttingPendingStage"
@@ -656,25 +622,6 @@ onBeforeUnmount(() => {
 .cutting-file-button.is-active {
   border-color: var(--primary);
   background: var(--panel-soft);
-}
-
-.pre-schedule-config {
-  margin-bottom: 14px;
-}
-
-.future-schedule-config :deep(.v-expansion-panel) {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-}
-
-.future-schedule-config :deep(.v-expansion-panel-title) {
-  min-height: 42px;
-  padding: 0 14px;
-  color: var(--strong);
-  font-size: 14px;
-  font-weight: 800;
 }
 
 .pre-schedule-config-grid {

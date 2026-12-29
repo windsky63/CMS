@@ -2,7 +2,9 @@
 from collections import defaultdict
 from datetime import datetime, time, timedelta
 from django.core.exceptions import ValidationError
+from django.db.models import Prefetch
 from django.utils import timezone
+from platform_core.models import FileVersion
 from .models import ArrivalImport
 from .services import Repository, role_spec
 from .arrivals import decimal, file_payload
@@ -34,9 +36,11 @@ def summary(rows):
 
 
 def files(ctx, include_withdrawn=False):
-    receipts = ArrivalImport.objects.filter(project=ctx.project).select_related('file').order_by('-pk')
+    receipts = ArrivalImport.objects.filter(project=ctx.project).select_related('file').prefetch_related(
+        Prefetch('file__versions', queryset=FileVersion.objects.filter(number=1), to_attr='_arrival_original_versions')).order_by('-pk')
     if not include_withdrawn: receipts = receipts.filter(withdrawn_at__isnull=True)
-    return {'path': f'erp://apps/{ctx.project.pk}/arrival', 'files': [file_payload(item) for item in receipts], 'total': receipts.count()}
+    rows = [file_payload(item) for item in receipts]
+    return {'path': f'erp://apps/{ctx.project.pk}/arrival', 'files': rows, 'total': len(rows)}
 
 
 def detail(ctx, name=None, sheet=None, today=False):

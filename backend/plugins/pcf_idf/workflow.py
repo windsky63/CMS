@@ -57,14 +57,23 @@ def authorize_inputs(ctx, payload, *, external=False, source_context=None, allow
         raise ValidationError('请选择至少一个设计文件')
     seen, names = set(), set()
     entries = [*payload['files'], *([payload['external']] if external and payload['external'] else [])]
-    for index, entry in enumerate(entries):
+    for entry in entries:
         if (not isinstance(entry, dict) or set(entry) != {'id', 'revision', 'unit'} or type(entry['id']) is not int
                 or type(entry['revision']) is not int or entry['id'] in seen):
             raise ValidationError('输入文件标识或版本无效')
         seen.add(entry['id'])
+    groups = {}
+    for index, entry in enumerate(entries):
+        owner_context = (source_context or ctx) if index < len(payload['files']) else ctx
+        group = groups.setdefault(owner_context.project.pk, {'context': owner_context, 'ids': []})
+        group['ids'].append(entry['id'])
+    stored_files = {}
+    for group in groups.values():
+        stored_files.update(files.get_many(group['context'], group['ids']))
+    for index, entry in enumerate(entries):
         is_source = index < len(payload['files'])
         owner_context = (source_context or ctx) if is_source else ctx
-        stored = files.get(owner_context, entry['id'])
+        stored = stored_files[entry['id']]
         safe_segment(stored.name, max_length=240)
         safe_segment(entry['unit'])
         allowed = {'.xlsx'} if index == len(payload['files']) else {'.idf', '.pcf'}
@@ -75,7 +84,8 @@ def authorize_inputs(ctx, payload, *, external=False, source_context=None, allow
         if identity in names:
             raise ValidationError('同一单元中不能上传同名文件，请调整单元或文件名')
         names.add(identity)
-        stored.versions.get(number=entry['revision'])
+        if not any(version.number == entry['revision'] for version in stored.versions.all()):
+            raise stored.versions.model.DoesNotExist()
 
 
 @transaction.atomic
@@ -125,11 +135,10 @@ def authorize(ctx, payload):
 
 
 def materialize(ctx, entry, root):
-    stored = files.get(ctx, entry['id'])
-    destination = filesystem_path(root / safe_segment(entry['unit']) / safe_segment(stored.name, max_length=240))
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    _, stream = files.download(ctx, stored.pk, entry['revision'])
+    version, stream = files.download(ctx, entry['id'], entry['revision'])
     try:
+        destination = filesystem_path(root / safe_segment(entry['unit']) / safe_segment(version.file.name, max_length=240))
+        destination.parent.mkdir(parents=True, exist_ok=True)
         with destination.open('wb') as output:
             while chunk := stream.read(1024 * 1024):
                 output.write(chunk)
@@ -208,11 +217,13 @@ def read_result(ctx, job_id, *, kind='pcf_idf.parse'):
     if item.kind != kind or item.status != 'succeeded':
         raise ValidationError('任务尚未完成或类型不符')
     reference = next(row for row in item.result['files'] if row['name'] == 'result.json')
-    stored = files.get(ctx, reference['id'])
-    if stored.project_id != ctx.project.pk:
-        raise PermissionDenied('结果不属于当前应用')
-    _, stream = files.download(ctx, stored.pk, reference['revision'])
     try:
+        version, stream = files.download(ctx, reference['id'], reference['revision'])
+    except FileNotFoundError as exc:
+        raise ValidationError('结果文件缺失，请恢复文件备份或重新上传设计文件并重新解析。') from exc
+    try:
+        if version.file.project_id != ctx.project.pk:
+            raise PermissionDenied('结果不属于当前应用')
         data = json.load(stream)
     finally:
         stream.close()

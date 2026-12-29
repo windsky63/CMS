@@ -119,6 +119,8 @@ class BooleanFieldUpgradeTests(TransactionTestCase):
         self.assertIs(row.values['completed_flag'], True)
 
     def test_deleted_records_and_original_record_history_are_preserved(self):
+        self.table.recycle_bin_enabled = True
+        self.table.save(update_fields=['recycle_bin_enabled'])
         from . import record_lifecycle
         from .record_context import mutation
         row = self.row('False')

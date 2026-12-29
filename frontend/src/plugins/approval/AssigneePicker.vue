@@ -6,4 +6,5 @@ defineProps({ node: Object, members: Array, departments: Array })
   <v-select v-if="!node.assignee || node.assignee.type === 'users'" v-model="node.users" :items="members" item-title="username" item-value="id" :label="$label(&quot;处理人员&quot;)" multiple chips />
   <v-select v-else-if="node.assignee.type === 'department_manager'" v-model="node.assignee.department_code" :items="departments" item-title="name" item-value="code" :label="$label(&quot;审批部门&quot;)" />
   <p v-if="node.assignee && node.assignee.type !== 'users'" class="text-caption mb-4">{{ $label("发起时读取当前部门负责人，已发起的流程保留当时的处理人。") }}</p>
+  <v-select v-if="node.kind==='approval'" v-model="node.substitutes" multiple chips :items="members" item-title="username" item-value="id" :label="$label('允许转交给（留空禁用）')"/>
 </template>

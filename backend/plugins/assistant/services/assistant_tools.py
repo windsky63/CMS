@@ -159,7 +159,7 @@ class AssistantToolExecutor:
                     if set(arguments)-{'table_id','search'}:raise ValueError('表结构查询参数无效')
                     from platform_core.record_context import mutation
                     with mutation(self.user,self.project,source='assistant.read'):
-                        data=catalog(self.project)
+                        data=catalog(self.project, statistics=False, summary='table_id' not in arguments)
                     rows=data['tables']
                     if 'table_id' in arguments:
                         if type(arguments['table_id'])is not int:raise ValueError('表单编号无效')

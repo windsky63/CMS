@@ -10,14 +10,14 @@ const open = defineModel()
 const file = ref(null), fileId = ref(null), headers = ref([]), sample = ref([]), total = ref(0), mapping = ref({}), key = ref(null), mode = ref('error'), result = ref(null), busy = ref(false), error = ref(''), done = ref(false)
 const bulk = ref(false), step = ref(1), tab = ref('import'), job = ref(null), templateBusy = ref(false)
 const steps = ['上传文件','预览数据','校验数据','导入数据']
-const uniqueFields = computed(() => (props.table?.fields || []).filter(field => field.required && field.unique))
-const writableFields = computed(() => (props.table?.fields || []).filter(field => !field.lookup))
+const uniqueFields = computed(() => (props.table?.fields || []).filter(field => field.required && field.unique && !field.serial))
+const writableFields = computed(() => (props.table?.fields || []).filter(field => !field.lookup && !field.serial))
 const canUpdate = computed(() => props.table?.permissions?.includes('form.record.edit'))
 const selectedMapping = computed(() => Object.fromEntries(Object.entries(mapping.value).filter(([,value]) => value)))
 const mappingError = computed(() => {
   const values = Object.values(selectedMapping.value)
   if (values.length !== new Set(values).size) return '同一个目标字段不能映射多次'
-  if (!key.value || !values.includes(key.value)) return '请选择已映射的必填唯一键'
+  if (uniqueFields.value.length && (!key.value || !values.includes(key.value))) return '请选择已映射的必填唯一键'
   return ''
 })
 const path = suffix => `/platform/jobs/${suffix}?${selectedProjectParams()}`
@@ -86,21 +86,21 @@ function setMode(value){mode.value=value;result.value=null}
           <template v-if="step===1">
             <section class="import-section"><h3>{{ $label('选择导入方式') }}</h3><div class="import-modes">
               <button type="button" :class="{chosen:mode!=='update'}" :aria-pressed="mode!=='update'" :disabled="busy" @click="setMode('error')"><v-icon icon="mdi-file-plus-outline"/><span>{{ $label('添加新数据') }}<small>{{ $label('按唯一键检查重复记录') }}</small></span><v-icon v-if="mode!=='update'" icon="mdi-check-circle" size="18"/></button>
-              <button type="button" :class="{chosen:mode==='update'}" :aria-pressed="mode==='update'" :disabled="busy || !canUpdate" @click="setMode('update')"><v-icon icon="mdi-sync"/><span>{{ $label('新增或更新数据') }}<small>{{ $label('匹配唯一键后更新，未匹配则新增') }}</small></span><v-icon v-if="mode==='update'" icon="mdi-check-circle" size="18"/></button>
+              <button type="button" :class="{chosen:mode==='update'}" :aria-pressed="mode==='update'" :disabled="busy || !canUpdate || !uniqueFields.length" @click="setMode('update')"><v-icon icon="mdi-sync"/><span>{{ $label('新增或更新数据') }}<small>{{ $label('匹配唯一键后更新，未匹配则新增') }}</small></span><v-icon v-if="mode==='update'" icon="mdi-check-circle" size="18"/></button>
             </div><p v-if="!canUpdate" class="import-note">{{ $label('更新已有数据需要编辑记录权限。') }}</p>
             <v-checkbox density="compact" v-model="bulk" :label="$label('后台预检与分批导入（最多 10000 行）')" :disabled="busy" hide-details/>
             <p class="import-note">{{ bulk ? $label('每 100 行提交一批，失败保留已完成批次，可在任务中心继续处理。') : $label('普通导入最多 500 行；校验通过后确认提交，执行失败时整批回滚。') }}</p></section>
             <section class="import-section"><div class="import-section-heading"><h3>{{ $label('选择文件') }}</h3><v-btn variant="text" color="primary" prepend-icon="mdi-download-outline" :loading="templateBusy" :disabled="busy" @click="template">{{ $label('下载标准模板') }}</v-btn></div>
               <FileUpload data-tour="import-file" v-model="file" class="import-file-picker" :label="$label('选择导入文件')" accept=".csv,.xlsx" :hint="$label('支持 UTF-8 CSV、XLSX 第一张工作表；首行为列名，最多 80 列。')" :disabled="busy"/>
             </section>
-            <v-expansion-panels variant="accordion"><v-expansion-panel :title="$label('导入规则')"><v-expansion-panel-text><p>{{ $label('请保留模板中的列名。日期使用 YYYY-MM-DD，日期时间需包含时区；编号和带前导零的内容请按文本填写，公式先转换为值。') }}</p><p>{{ $label('预览与校验不会保存业务记录。重复处理遵循所选唯一键，回收站中占用的唯一键不能覆盖。') }}</p></v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
+            <section class="import-section import-note"><h3>{{ $label('导入规则') }}</h3><p>{{ $label('请保留模板中的列名。日期使用 YYYY-MM-DD，日期时间需包含时区；编号和带前导零的内容请按文本填写，公式先转换为值。') }}</p><p>{{ $label('预览与校验不会保存业务记录。重复处理遵循所选唯一键，回收站中占用的唯一键不能覆盖。') }}</p></section>
           </template>
           <template v-else-if="step===2">
             <section class="import-section"><h3>{{ $label('预览数据与字段映射') }}</h3><p class="import-note">{{ file?.name }} · {{ $label('共 {rows} 行、{columns} 列，预览前 {sample} 行。',{rows:total,columns:headers.length,sample:sample.length}) }}</p>
               <div class="import-preview"><v-table density="compact"><thead><tr><th v-for="header in headers" :key="header">{{ header }}</th></tr></thead><tbody><tr v-for="(row,index) in sample" :key="index"><td v-for="(value,column) in row" :key="column">{{ value }}</td></tr></tbody></v-table></div>
             </section>
             <section class="import-section"><h3>{{ $label('确认字段对应关系') }}</h3><div class="import-mapping"><div v-for="header in headers" :key="header" class="import-mapping-row"><strong>{{ header }}</strong><v-icon icon="mdi-arrow-right" size="18"/><v-select v-model="mapping[header]" :items="writableFields.map(field=>({...field,props:{disabled:Object.entries(mapping).some(([column,value])=>column!==header && value===field.key)}}))" item-title="label" item-value="key" :label="$label('目标字段（留空忽略）')" clearable hide-details density="compact" :disabled="busy" @update:model-value="invalidate"/></div></div>
-              <div class="import-options"><v-select v-model="key" :items="uniqueFields" item-title="label" item-value="key" :label="$label('匹配唯一键')" :disabled="busy" hide-details @update:model-value="invalidate"/><v-select v-if="mode!=='update'" v-model="mode" :items="[{title:$label('重复时报错'),value:'error'},{title:$label('跳过已有记录'),value:'skip'}]" :label="$label('重复处理')" :disabled="busy" hide-details @update:model-value="invalidate"/></div>
+              <p v-if="!uniqueFields.length" class="import-note">{{ $label('新增时自动生成流水号') }}</p><div v-else class="import-options"><v-select v-model="key" :items="uniqueFields" item-title="label" item-value="key" :label="$label('匹配唯一键')" :disabled="busy" hide-details @update:model-value="invalidate"/><v-select v-if="mode!=='update'" v-model="mode" :items="[{title:$label('重复时报错'),value:'error'},{title:$label('跳过已有记录'),value:'skip'}]" :label="$label('重复处理')" :disabled="busy" hide-details @update:model-value="invalidate"/></div>
               <p v-if="mappingError" class="import-note">{{ $label(mappingError) }}</p><p v-if="mode==='update'" class="import-note">{{ $label('只更新映射字段，未映射的原字段保留。') }}</p>
             </section>
           </template>

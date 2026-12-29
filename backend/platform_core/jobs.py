@@ -1,5 +1,6 @@
 """Durable application jobs. MySQL leases fence stale workers and atomic writes."""
 import json
+import re
 import uuid
 from contextlib import contextmanager
 from datetime import timedelta
@@ -112,6 +113,16 @@ def retry(ctx, job_id):
         from .data import DataContext
         return enqueue_upgrade(DataContext(ctx.user,ctx.project),job.payload['table_id'],job.payload['plan_id'])
     return enqueue(ctx, job.kind, job.payload, title=job.title, retry_of=job)
+
+
+def public_error(message, job_id=None):
+    """Keep exception details in the worker log and database, out of client payloads."""
+    if not message:
+        return ''
+    if re.search(r'^[\w.]+(?:Error|Exception|Denied|DoesNotExist):|Traceback|SQLSTATE|\bSELECT\b.+\bFROM\b|[a-z]:[\\/]|/(?:home|usr|var|tmp|opt)/|erp://', message, re.I):
+        ref = f'（任务 #{job_id}）' if job_id else ''
+        return f'任务处理异常{ref}，请联系管理员核查'
+    return message
 
 
 def _attempt(job, status, error=''):

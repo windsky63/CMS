@@ -6,6 +6,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 from pipecloud.models import Project
 from pipecloud.services.business_tables import TableError, record_payload
+from .pagination import page_number
 from .context import Context
 from .data import DataContext, query, write, batch, receipt
 from .form_access import resolve
@@ -50,6 +51,8 @@ def records(request,ctx,table_id,body):
 def master_detail(request,ctx,table_id,body):
     from . import master_detail as service
     if request.method=='POST':return service.save(ctx,table_id,body)
+    if request.GET.get('summary'):
+        return service.summary(ctx,table_id,int(request.GET.get('row_id','')),request.GET['summary'])
     return service.children(ctx,table_id,int(request.GET.get('row_id','')),int(request.GET.get('child_table_id','')),request.GET.get('field'))
 
 
@@ -87,8 +90,27 @@ def batch_delete(request,ctx,table_id,body):
     if not isinstance(records,list) or not 1<=len(records)<=500:raise ValidationError('每批接受1至500条记录')
     if any(not isinstance(item,dict) or set(item)!={'id','revision'} or type(item['id'])is not int or type(item['revision'])is not int for item in records):raise ValidationError('删除参数须包含记录及版本')
     if len({item['id'] for item in records})!=len(records):raise ValidationError('批量记录不能重复')
-    for item in records:record_lifecycle.delete(ctx.project,ctx.actor,table_id,item['id'],item['revision'])
+    for item in records:record_lifecycle.delete(ctx.project,ctx.actor,table_id,item['id'],item['revision'],schema_revision=body['schemaRevision'])
     return {'deleted':len(records)}
+
+
+@endpoint(['POST'])
+def preview_formulas(request,ctx,table_id,body):
+    from .record_rules import prepare, formula
+    from .role_access import require
+    table = resolve(ctx.project,table_id)
+    values = body.get('values',{})
+    if not isinstance(values,dict) or len(values)>80:
+        raise ValidationError('公式预览参数无效')
+    from pipecloud.services.business_tables import normalize
+    sample = {f['key']:normalize(dict(f,required=False),values.get(f['key']))
+              for f in table.fields if f['type'] in ('number','integer','money','date','text','boolean') and not f.get('serial')}
+    if 'expression' in body:
+        require(ctx.actor,ctx.project,'form.design',table)
+        return {'result':formula(body['expression'],sample)}
+    config = FormBehavior.objects.filter(table=table).first()
+    result = prepare(table,sample)
+    return {'values':{key:result[key] for key in config.formulas} if config else {}}
 
 
 @endpoint(['GET'])
@@ -98,7 +120,7 @@ def capabilities(request,ctx,table_id,body):
     config=FormBehavior.objects.filter(table=table).first()
     from .role_access import allows
     permissions={code for code in permissions_for(ctx.actor,ctx.project) if allows(ctx.actor,ctx.project,code,table)}
-    return {'computed_fields':list(config.formulas) if config else [],
+    return {'actor_id':ctx.actor.pk,'behavior_revision':config.revision if config else 0,'has_formulas':bool(config and config.formulas),'computed_fields':(list(config.formulas) if config else []) + [f['key'] for f in table.fields if f.get('serial')],
         'actions':[{'id':key,'label':value.get('label') or key,'from':value['from'],'to':value['to']}
             for key,value in (config.transitions.items() if config else []) if value['permission'] in permissions and 'form.record.edit' in permissions]}
 
@@ -142,8 +164,9 @@ def history(request,ctx,table_id,body,row_id):
 @endpoint(['GET'])
 def trash(request,ctx,table_id,body):
     ctx.require('form.view');ctx.require('form.record.edit');table=resolve(ctx.project,table_id)
+    if not table.recycle_bin_enabled: raise ValidationError('表单未启用回收站')
     rows=scoped_rows(ctx.project,ctx.actor,table,include_deleted=True).filter(platform_metadata__deleted_at__isnull=False).order_by('-platform_metadata__deleted_at')
-    page=max(1,int(request.GET.get('page',1)));total=rows.count()
+    page=page_number(request.GET.get('page',1));total=rows.count()
     return {'total':total,'page':page,'rows':[record_payload(row) for row in rows[(page-1)*50:page*50]]}
 
 
@@ -161,22 +184,5 @@ def purge(request,ctx,table_id,body,row_id):
 @endpoint(['POST'])
 @transaction.atomic
 def action(request,ctx,table_id,body,row_id,action_id):
-    ctx.require('form.record.edit');table=resolve(ctx.project,table_id,write=True)
-    Project.objects.select_for_update().get(pk=table.project_id)
-    row=scoped_rows(ctx.project,ctx.actor,table,'update').get(pk=row_id)
-    config=FormBehavior.objects.filter(table=table).first()
-    transition=config.transitions.get(action_id) if config else None
-    if not transition:raise ValidationError('业务动作未注册')
-    ctx.require(transition['permission'])
-    from .role_access import require
-    require(ctx.actor, ctx.project, transition['permission'], table)
-    meta,_=RecordMetadata.objects.get_or_create(row=row,defaults={'created_by':ctx.actor})
-    if meta.state not in transition['from']:raise ValidationError('当前状态不允许此动作')
-    if row.revision!=body.get('revision'):raise ValidationError('记录版本已变化')
-    with mutation(ctx.actor,ctx.project,source='business_action',action=action_id):
-        from pipecloud.services.business_tables import save_row
-        row=save_row(ctx.project,table_id,{'values':{**row.values,**transition.get('set',{})},'revision':body.get('revision'),'schemaRevision':body.get('schemaRevision')},row_id)
-        meta.state=transition['to'];meta.save(update_fields=['state'])
-        row.platform_metadata=meta
-        RecordRevision.objects.filter(pk=row._platform_revision_id).update(current=record_lifecycle.snapshot(row))
-    return {'row':receipt(ctx,row)}
+    from .record_actions import perform
+    return perform(ctx,table_id,body,row_id,action_id)

@@ -8,10 +8,12 @@ def validate(project,fields):
     for field in fields:
         config=field.get('lookup')
         if not config:continue
-        if not isinstance(config,dict) or set(config)!={'source','field'} or not isinstance(config.get('source'),str) or not isinstance(config.get('field'),str):raise ValidationError('联动字段配置无效')
+        if not isinstance(config,dict) or set(config)-{'source','field','live'} or type(config.get('live',False)) is not bool or not isinstance(config.get('source'),str) or not isinstance(config.get('field'),str):raise ValidationError('联动字段配置无效')
         source=known.get(config['source'])
         if not source or not source.get('reference') or source['key']==field['key'] or field.get('reference') or field.get('unique') or field['type'] in {'attachment','member','json','dictionary'}:raise ValidationError('联动来源须为关联字段，目标须为普通标量字段')
         target=target_descriptor(project,source['reference']['table'])
+        if config.get('live') and 'table' not in target:
+            raise ValidationError('实时展示需要业务表单')
         remote=next((item for item in target['fields'] if item['key']==config['field']),None)
         if not remote or remote['type']!=field['type'] or remote.get('lookup'):raise ValidationError('联动来源类型不匹配或包含间接联动')
         if field['type']=='enum' and remote.get('options')!=field.get('options'):raise ValidationError('联动枚举选项须保持一致')

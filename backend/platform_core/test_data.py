@@ -125,6 +125,25 @@ class CommonDataTests(TransactionTestCase):
         self.assertFalse(RecordRevision.objects.filter(table_id_value=self.table.pk).exists())
         self.assertFalse(Event.objects.filter(name='record.created').exists())
 
+    def test_numeric_required_and_current_user_default(self):
+        fields=[*self.table.fields,dict(key='responsible',type='member',label='经办人',initial={'mode':'actor'})]
+        fields[4]={**fields[4],'required_if':dict(field='quantity',op='gt',value='9.00')}
+        self.table=forms.save_definition(self.project,dict(name='订单',fields=fields,revision=1),self.table.pk)
+        self.assertEqual(self.create('A',8)['values']['responsible'],self.editor.pk)
+        with self.assertRaises(forms.TableError):
+            self.create('B',10)
+        self.assertEqual(self.create('B',10,category='X')['values']['category'],'X')
+
+    def test_formula_preview_is_scoped_and_does_not_write(self):
+        self.client.put(self.url('behavior/'),dict(revision=0,formulas=dict(total='quantity * price')),content_type='application/json')
+        sample=dict(values=dict(quantity=5,price=4))
+        url=self.url('formula-preview/')
+        self.assertEqual(self.client.post(url,{**sample,'expression':'round(quantity / price,2)'},content_type='application/json').json()['result'],'1.25')
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.post(url,sample,content_type='application/json').json()['values'],{'total':'20'})
+        self.assertEqual(self.client.post(url,{**sample,'expression':'price'},content_type='application/json').status_code,403)
+        self.assertFalse(self.table.rows.exists())
+
     def test_formulas_and_validation_apply_to_legacy_http_and_raw_service(self):
         response=self.client.put(self.url('behavior/'),{'revision':0,'formulas':{'total':'round(quantity * price, 2)'},
             'rules':[{'field':'quantity','op':'gte','value':0,'message':'数量不能为负数'}]},content_type='application/json')
@@ -147,7 +166,75 @@ class CommonDataTests(TransactionTestCase):
             with self.assertRaises(ValidationError):forms.save_row(self.project,self.table.pk,{'schemaRevision':1,'values':{'code':'DENY'}})
         self.assertFalse(self.table.rows.exists())
 
+    def test_default_permanent_delete_and_stale_confirmation(self):
+        row = self.create('A')
+        self.assertFalse(forms.describe(self.table)['recycleBinEnabled'])
+        url = f"/api/pipecloud/business-tables/{self.table.pk}/rows/{row['id']}/?project_id={self.project.pk}"
+        self.client.force_login(self.editor)
+        for version in (None, self.table.revision + 1):
+            result = self.client.delete(url, {'revision':row['revision'],'schemaRevision':version},content_type='application/json')
+            self.assertEqual(result.status_code,400,result.content)
+        self.assertTrue(self.table.rows.exists())
+        result = self.client.delete(url, {'revision':row['revision'],'schemaRevision':self.table.revision},content_type='application/json')
+        self.assertTrue(result.json()['purged'])
+        self.assertFalse(BusinessTableRow.all_objects.filter(pk=row['id']).exists())
+        self.assertTrue(RecordRevision.objects.filter(row_id_value=row['id'],action='purged').exists())
+        self.create('A')
+
+    def test_form_setting_preserves_previous_trash(self):
+        def configure(enabled):
+            self.table = forms.save_definition(self.project, dict(forms.describe(self.table),recycleBinEnabled=enabled), self.table.pk)
+        with self.assertRaises(forms.TableError): configure('false')
+        configure(True)
+        row = self.create('A')
+        self.assertFalse(delete(self.project,self.editor,self.table.pk,row['id'],row['revision'])['purged'])
+        configure(False)
+        item = BusinessTableRow.all_objects.get(pk=row['id'])
+        self.assertEqual(self.client.get(self.url('trash/')).status_code,400)
+        with self.assertRaises(ValidationError):
+            delete(self.project,self.editor,self.table.pk,item.pk,item.revision,purge=True)
+        with self.assertRaises(ValidationError):
+            restore(self.project,self.editor,self.table.pk,item.pk,item.revision,self.table.revision)
+        configure(True)
+        self.assertEqual(self.client.get(self.url('trash/')).json()['total'],1)
+        restore(self.project,self.editor,self.table.pk,item.pk,item.revision,self.table.revision)
+        self.assertTrue(self.table.rows.filter(pk=item.pk).exists())
+
+    def test_empty_trash_checks_snapshot_and_permissions_and_rolls_back(self):
+        from .record_lifecycle import trash_summary, empty_and_disable
+        self.table.recycle_bin_enabled = True
+        self.table.save(update_fields=['recycle_bin_enabled'])
+        a,b = self.create('A'), self.create('B')
+        delete(self.project,self.editor,self.table.pk,a['id'],a['revision'])
+        previous = trash_summary(self.table)
+        delete(self.project,self.editor,self.table.pk,b['id'],b['revision'])
+        summary = trash_summary(self.table)
+        url = f'/api/pipecloud/business-tables/{self.table.pk}/?project_id={self.project.pk}'
+        body = dict(forms.describe(self.table),recycleBinEnabled=False,emptyTrashVersion=previous['version'])
+        response = self.client.patch(url,body,content_type='application/json')
+        self.assertEqual(response.status_code,400,response.content)
+        with self.assertRaises(PermissionDenied):
+            empty_and_disable(self.project,self.viewer,self.table,summary['version'])
+        original = storage.delete_row
+        def fail_second(table, row):
+            if row.pk == b['id']: raise ValidationError('删除中断')
+            original(table, row)
+        with patch.object(storage,'delete_row',side_effect=fail_second), self.assertRaises(ValidationError):
+            empty_and_disable(self.project,self.admin,self.table,summary['version'])
+        self.table.refresh_from_db()
+        self.assertTrue(self.table.recycle_bin_enabled)
+        self.assertEqual(trash_summary(self.table),summary)
+        self.assertEqual(storage.table_model(self.table).objects.count(),2)
+        body['emptyTrashVersion'] = summary['version']
+        response = self.client.patch(url,body,content_type='application/json')
+        self.assertEqual(response.status_code,200,response.content)
+        self.assertFalse(response.json()['table']['recycleBinEnabled'])
+        self.assertEqual(trash_summary(self.table)['count'],0)
+        self.assertEqual(storage.table_model(self.table).objects.count(),0)
+
     def test_soft_delete_restore_identity_and_history(self):
+        self.table.recycle_bin_enabled = True
+        self.table.save(update_fields=['recycle_bin_enabled'])
         row=self.create('A','3')
         delete(self.project,self.editor,self.table.pk,row['id'],row['revision'])
         self.assertFalse(BusinessTableRow.objects.filter(pk=row['id']).exists())
@@ -163,6 +250,8 @@ class CommonDataTests(TransactionTestCase):
         self.assertEqual(len(response.json()['revisions']),3)
 
     def test_trash_reserves_unique_keys_and_prevents_destructive_schema_changes(self):
+        self.table.recycle_bin_enabled = True
+        self.table.save(update_fields=['recycle_bin_enabled'])
         row=self.create('A','3');delete(self.project,self.editor,self.table.pk,row['id'],row['revision'])
         with self.assertRaises(forms.TableError):self.create('A','4')
         fields=[f for f in self.table.fields if f['key']!='quantity']
@@ -173,6 +262,8 @@ class CommonDataTests(TransactionTestCase):
         self.create('A','4')
 
     def test_trash_uses_existing_view_and_edit_permissions_and_sharing(self):
+        self.table.recycle_bin_enabled = True
+        self.table.save(update_fields=['recycle_bin_enabled'])
         row=self.create('A','3')
         delete(self.project,self.editor,self.table.pk,row['id'],row['revision'])
         self.client.force_login(self.viewer)

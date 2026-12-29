@@ -1,4 +1,6 @@
 <script setup>
+import LoadFailure from '../../../../../platform/LoadFailure.vue'
+import GenerationDialog from './GenerationDialog.vue'
 import { ref } from 'vue'
 import DataVTable from '../../components/DataVTable.vue'
 import InfoTooltip from '../../components/InfoTooltip.vue'
@@ -30,6 +32,7 @@ const props = defineProps({
   commissionPreviewError: { type: String, default: '' },
   commissionPreviewData: { type: Object, default: () => ({ sheets: [], rows: [], columns: [], total: 0 }) },
   commissionPreviewColumns: { type: Array, default: () => [] },
+  preScheduleError: String,
   preScheduleLoading: { type: Boolean, default: false },
   preScheduleData: { type: Object, required: true },
   preScheduleActiveSheet: { type: String, default: '' },
@@ -58,6 +61,7 @@ function updateStartDate(value) {
   emit('update-start-date', value)
   commissionStartDateMenu.value = false
 }
+const generation = ref(null)
 </script>
 
 <template>
@@ -95,6 +99,17 @@ function updateStartDate(value) {
         >
           {{ localizedActionName(preScheduleAction) }}
         </v-btn>
+        <v-btn
+          v-for="action in overviewActions"
+          :key="action.key" :data-tour="`workflow-${action.key}`"
+          color="primary"
+          variant="flat"
+          :loading="runningKey === action.key"
+          :disabled="Boolean(runningKey)"
+          @click="generation.show(action.key, localizedActionName(action))"
+        >
+          {{ localizedActionName(action) }}
+        </v-btn>
       </div>
     </div>
 
@@ -114,7 +129,8 @@ function updateStartDate(value) {
       <span>{{ t('columnCount') }}：{{ preScheduleData.columns.length }}</span>
     </div>
 
-    <DataVTable
+    <LoadFailure v-if="preScheduleError" :message="preScheduleError" />
+    <DataVTable v-else
       :records="preScheduleData.rows"
       :columns="preScheduleTableColumns"
       :height="520"
@@ -127,197 +143,169 @@ function updateStartDate(value) {
     <v-divider class="schedule-section-divider" />
 
     <section class="schedule-generation-section commission-panel">
-    <div class="section-head">
-      <div>
-        <div class="section-title-with-tip">
-          <h2>{{ t('antiCorrosionCommissionConfig') }}</h2>
-          <InfoTooltip :text="t('antiCorrosionCommissionConfigHint')" />
-        </div>
-      </div>
-      <div class="module-actions">
-        <v-btn
-          v-for="action in overviewActions"
-          :key="action.key" :data-tour="`workflow-${action.key}`"
-          color="primary"
-          variant="tonal"
-          :loading="runningKey === action.key"
-          :disabled="Boolean(runningKey)"
-          @click="$emit('execute-action', action.key)"
-        >
-          {{ localizedActionName(action) }}
-        </v-btn>
-      </div>
-    </div>
-
-    <v-expansion-panels class="pre-schedule-config future-schedule-config" variant="accordion">
-      <v-expansion-panel value="commission-options">
-        <v-expansion-panel-title>
-          <div>
-            <strong>{{ t('antiCorrosionCommissionParams') }}</strong>
-          </div>
-        </v-expansion-panel-title>
-        <v-expansion-panel-text>
-          <div class="commission-config-grid">
-            <label class="future-schedule-field pre-schedule-control-field">
-              <span>{{ t('antiCorrosionCommissionSelectionMode') }}</span>
-              <v-select
-                v-model="commissionOptions.selectionMode"
-                :items="selectionModeOptions"
-                density="compact"
-                variant="outlined"
-                hide-details
-                :disabled="runningKey === 'anti-corrosion-schedule'"
-              />
-              <small>
-                {{ commissionOptions.selectionMode === 'manual'
-                  ? t('manualAntiCorrosionCommissionHint', { count: selectedPreScheduleCount })
-                  : t('autoAntiCorrosionCommissionHint') }}
-              </small>
-            </label>
-            <label class="future-schedule-field pre-schedule-control-field">
-              <span>{{ t('antiCorrosionCommissionArea') }}</span>
+    <GenerationDialog ref="generation" :options="commissionOptions" :busy="!!runningKey"
+      :hint="t('antiCorrosionCommissionConfigHint')"
+      :warning="!preScheduleData.path ? t('antiCorrosionCommissionNeedsPreSchedule') : commissionOptions.selectionMode==='manual'&&!selectedPreScheduleCount ? t('manualAntiCorrosionCommissionNeedsSelection') : ''"
+      @confirm="$emit('execute-action',$event)">
+      <div class="commission-config-grid">
+        <label class="future-schedule-field pre-schedule-control-field">
+          <span>{{ t('antiCorrosionCommissionSelectionMode') }}</span>
+          <v-select
+            v-model="commissionOptions.selectionMode"
+            :items="selectionModeOptions"
+            density="compact"
+            variant="outlined"
+            hide-details
+            :disabled="runningKey === 'anti-corrosion-schedule'"
+          />
+          <small>
+            {{ commissionOptions.selectionMode === 'manual'
+              ? t('manualAntiCorrosionCommissionHint', { count: selectedPreScheduleCount })
+              : t('autoAntiCorrosionCommissionHint') }}
+          </small>
+        </label>
+        <label class="future-schedule-field pre-schedule-control-field">
+          <span>{{ t('antiCorrosionCommissionArea') }}</span>
+          <v-text-field
+            v-model.number="commissionOptions.commissionArea"
+            type="number"
+            min="0"
+            step="0.01"
+            density="compact"
+            variant="outlined"
+            hide-details
+            :disabled="runningKey === 'anti-corrosion-schedule'"
+          />
+          <small>{{ t('antiCorrosionCommissionAreaHint') }}</small>
+        </label>
+        <label class="future-schedule-field pre-schedule-control-field">
+          <span>{{ t('dateGenerationMode') }}</span>
+          <v-select
+            v-model="commissionOptions.dateMode"
+            :items="dateModeOptions"
+            density="compact"
+            variant="outlined"
+            hide-details
+            :disabled="runningKey === 'anti-corrosion-schedule'"
+          />
+          <small>{{ t('antiCorrosionCommissionDateModeHint') }}</small>
+        </label>
+        <label v-if="commissionOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
+          <span>{{ t('antiCorrosionCommissionStartDate') }}</span>
+          <v-menu
+            v-model="commissionStartDateMenu"
+            :close-on-content-click="false"
+            location="bottom"
+          >
+            <template #activator="{ props }">
               <v-text-field
-                v-model.number="commissionOptions.commissionArea"
-                type="number"
-                min="0"
-                step="0.01"
+                v-bind="props"
+                :model-value="commissionOptions.weldStartDate"
                 density="compact"
                 variant="outlined"
                 hide-details
+                readonly
+                append-inner-icon="mdi-calendar"
                 :disabled="runningKey === 'anti-corrosion-schedule'"
+                :placeholder="t('today')"
               />
-              <small>{{ t('antiCorrosionCommissionAreaHint') }}</small>
-            </label>
-            <label class="future-schedule-field pre-schedule-control-field">
-              <span>{{ t('dateGenerationMode') }}</span>
-              <v-select
-                v-model="commissionOptions.dateMode"
-                :items="dateModeOptions"
-                density="compact"
-                variant="outlined"
-                hide-details
-                :disabled="runningKey === 'anti-corrosion-schedule'"
-              />
-              <small>{{ t('antiCorrosionCommissionDateModeHint') }}</small>
-            </label>
-            <label v-if="commissionOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
-              <span>{{ t('antiCorrosionCommissionStartDate') }}</span>
-              <v-menu
-                v-model="commissionStartDateMenu"
-                :close-on-content-click="false"
-                location="bottom"
-              >
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="commissionOptions.weldStartDate"
-                    density="compact"
-                    variant="outlined"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar"
-                    :disabled="runningKey === 'anti-corrosion-schedule'"
-                    :placeholder="t('today')"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="commissionOptions.weldStartDate"
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  @update:model-value="updateStartDate"
-                />
-              </v-menu>
-              <small>{{ t('antiCorrosionCommissionStartDateHint') }}</small>
-            </label>
-            <label v-if="commissionOptions.dateMode === 'manual'" class="future-schedule-field pre-schedule-control-field is-wide">
-              <span>{{ t('antiCorrosionCommissionManualDates') }}</span>
-              <v-menu
-                v-model="manualCommissionDatesMenu"
-                :close-on-content-click="false"
-                location="bottom"
-              >
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="t('openManualWeldCalendar')"
-                    density="compact"
-                    variant="outlined"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar-multiselect"
-                    :disabled="runningKey === 'anti-corrosion-schedule'"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="manualDateList"
-                  multiple
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  :highlighted-dates="holidayCalendarDateList"
-                  @update:model-value="$emit('update-manual-date-list', $event)"
-                />
-              </v-menu>
-              <small>{{ t('antiCorrosionCommissionManualDatesHint') }}</small>
-            </label>
-            <label v-if="commissionOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
-              <span>{{ t('maxGeneratedDays') }}</span>
+            </template>
+            <ScheduleCalendar
+              :model-value="commissionOptions.weldStartDate"
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              @update:model-value="updateStartDate"
+            />
+          </v-menu>
+          <small>{{ t('antiCorrosionCommissionStartDateHint') }}</small>
+        </label>
+        <label v-if="commissionOptions.dateMode === 'manual'" class="future-schedule-field pre-schedule-control-field is-wide">
+          <span>{{ t('antiCorrosionCommissionManualDates') }}</span>
+          <v-menu
+            v-model="manualCommissionDatesMenu"
+            :close-on-content-click="false"
+            location="bottom"
+          >
+            <template #activator="{ props }">
               <v-text-field
-                v-model="commissionOptions.maxDays"
-                type="number"
-                min="1"
+                v-bind="props"
+                :model-value="t('openManualWeldCalendar')"
                 density="compact"
                 variant="outlined"
                 hide-details
+                readonly
+                append-inner-icon="mdi-calendar-multiselect"
                 :disabled="runningKey === 'anti-corrosion-schedule'"
-                :placeholder="t('untilAllScheduled')"
               />
-              <small>{{ t('antiCorrosionCommissionMaxDaysHint') }}</small>
-            </label>
-            <label class="future-schedule-field pre-schedule-switch-field">
-              <span>{{ t('skipHolidays') }}</span>
-              <v-switch
-                v-model="commissionOptions.skipHolidays"
-                color="primary"
+            </template>
+            <ScheduleCalendar
+              :model-value="manualDateList"
+              multiple
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              :highlighted-dates="holidayCalendarDateList"
+              @update:model-value="$emit('update-manual-date-list', $event)"
+            />
+          </v-menu>
+          <small>{{ t('antiCorrosionCommissionManualDatesHint') }}</small>
+        </label>
+        <label v-if="commissionOptions.dateMode !== 'manual'" class="future-schedule-field pre-schedule-control-field">
+          <span>{{ t('maxGeneratedDays') }}</span>
+          <v-text-field
+            v-model="commissionOptions.maxDays"
+            type="number"
+            min="1"
+            density="compact"
+            variant="outlined"
+            hide-details
+            :disabled="runningKey === 'anti-corrosion-schedule'"
+            :placeholder="t('untilAllScheduled')"
+          />
+          <small>{{ t('antiCorrosionCommissionMaxDaysHint') }}</small>
+        </label>
+        <label class="future-schedule-field pre-schedule-switch-field">
+          <span>{{ t('skipHolidays') }}</span>
+          <v-switch
+            v-model="commissionOptions.skipHolidays"
+            color="primary"
+            density="compact"
+            hide-details
+            inset
+            :disabled="runningKey === 'anti-corrosion-schedule'"
+          />
+          <small>{{ t('skipHolidaysHint') }}</small>
+        </label>
+        <label v-if="commissionOptions.skipHolidays" class="future-schedule-field pre-schedule-control-field is-wide">
+          <span>{{ t('holidayDates') }}</span>
+          <v-menu
+            v-model="commissionHolidayDatesMenu"
+            :close-on-content-click="false"
+            location="bottom"
+          >
+            <template #activator="{ props }">
+              <v-text-field
+                v-bind="props"
+                :model-value="t('openHolidayCalendar')"
                 density="compact"
+                variant="outlined"
                 hide-details
-                inset
+                readonly
+                append-inner-icon="mdi-calendar-remove"
                 :disabled="runningKey === 'anti-corrosion-schedule'"
               />
-              <small>{{ t('skipHolidaysHint') }}</small>
-            </label>
-            <label v-if="commissionOptions.skipHolidays" class="future-schedule-field pre-schedule-control-field is-wide">
-              <span>{{ t('holidayDates') }}</span>
-              <v-menu
-                v-model="commissionHolidayDatesMenu"
-                :close-on-content-click="false"
-                location="bottom"
-              >
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="t('openHolidayCalendar')"
-                    density="compact"
-                    variant="outlined"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar-remove"
-                    :disabled="runningKey === 'anti-corrosion-schedule'"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="holidayCalendarDateList"
-                  multiple
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  @update:model-value="$emit('update-holiday-date-list', $event)"
-                />
-              </v-menu>
-              <small>{{ t('holidayDatesHint') }}</small>
-            </label>
-          </div>
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
+            </template>
+            <ScheduleCalendar
+              :model-value="holidayCalendarDateList"
+              multiple
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              @update:model-value="$emit('update-holiday-date-list', $event)"
+            />
+          </v-menu>
+          <small>{{ t('holidayDatesHint') }}</small>
+        </label>
+      </div>
+    </GenerationDialog>
 
     <StagedPlanPreview
       :stage="commissionPendingStage"
@@ -338,24 +326,6 @@ function updateStartDate(value) {
 </template>
 
 <style scoped>
-.pre-schedule-config {
-  margin-bottom: 14px;
-}
-
-.future-schedule-config :deep(.v-expansion-panel) {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-}
-
-.future-schedule-config :deep(.v-expansion-panel-title) {
-  min-height: 42px;
-  padding: 0 14px;
-  color: var(--strong);
-  font-size: 14px;
-  font-weight: 800;
-}
 
 .pre-schedule-config-grid {
   display: grid;
@@ -411,13 +381,6 @@ function updateStartDate(value) {
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
   padding-right: 4px;
-}
-
-.commission-date-panels :deep(.v-expansion-panel) {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
 }
 
 .commission-date-title {

@@ -1,4 +1,6 @@
 <script setup>
+import LoadFailure from '../../../../../platform/LoadFailure.vue'
+import GenerationDialog from './GenerationDialog.vue'
 import { ref } from 'vue'
 import DataVTable from '../../components/DataVTable.vue'
 import InfoTooltip from '../../components/InfoTooltip.vue'
@@ -49,12 +51,12 @@ defineEmits([
   'change-welding-pre-schedule-sheet',
 ])
 
-const configPanels = ref(['config'])
 const dashboardCollapsed = ref(false)
 const weldStartDateMenu = ref(false)
 const manualWeldDatesMenu = ref(false)
 const holidayDatesMenu = ref(false)
 
+const generation = ref(null)
 </script>
 
 <template>
@@ -92,6 +94,17 @@ const holidayDatesMenu = ref(false)
         >
           {{ localizedActionName(action) }}
         </v-btn>
+        <v-btn
+          v-for="action in activeModule.actions.filter((item) => item.key !== 'welding-pre-schedule')"
+          :key="action.key" :data-tour="`workflow-${action.key}`"
+          color="primary"
+          variant="flat"
+          :loading="runningKey === action.key"
+          :disabled="Boolean(runningKey)"
+          @click="generation.show(action.key, localizedActionName(action))"
+        >
+          {{ localizedActionName(action) }}
+        </v-btn>
       </div>
     </div>
 
@@ -111,7 +124,8 @@ const holidayDatesMenu = ref(false)
       <span>{{ t('columnCount') }}：{{ weldingPreScheduleData.columns.length }}</span>
     </div>
 
-    <DataVTable
+    <LoadFailure v-if="weldingPreScheduleError" :message="weldingPreScheduleError" />
+    <DataVTable v-else
       :records="weldingPreScheduleData.rows"
       :columns="weldingPreScheduleTableColumns"
       :height="420"
@@ -123,167 +137,139 @@ const holidayDatesMenu = ref(false)
     <v-divider class="schedule-section-divider" />
 
     <section class="schedule-generation-section welding-actions-card">
-    <div class="section-head">
-      <div>
-        <div class="section-title-with-tip">
-          <h2>{{ activeModuleTitle }}</h2>
-          <InfoTooltip :text="localizedModuleDescription(activeModule)" />
-        </div>
+    <GenerationDialog ref="generation" :options="weldingScheduleConfig" :busy="!!runningKey" :hint="localizedModuleDescription(activeModule)"
+      @confirm="$emit('execute-action',$event)">
+      <div class="welding-schedule-config-grid">
+        <label class="welding-schedule-field">
+          <span>{{ t('dateGenerationMode') }}</span>
+          <v-select
+            v-model="weldingScheduleConfig.dateMode"
+            :items="dateModeOptions"
+            density="compact"
+            hide-details
+          />
+          <small>{{ t('dateGenerationModeHint') }}</small>
+        </label>
+        <label v-if="weldingScheduleConfig.dateMode !== 'manual'" class="welding-schedule-field">
+          <span>{{ t('firstWeldDate') }}</span>
+          <v-menu v-model="weldStartDateMenu" :close-on-content-click="false" location="bottom">
+            <template #activator="{ props }">
+              <v-text-field
+                v-bind="props"
+                :model-value="weldingScheduleConfig.weldStartDate"
+                density="compact"
+                hide-details
+                readonly
+                append-inner-icon="mdi-calendar"
+                :placeholder="weldingScheduleDefaults.weldStartDate || weldingScheduleDefaults.weldDate || t('today')"
+              />
+            </template>
+            <ScheduleCalendar
+              :model-value="weldingScheduleConfig.weldStartDate"
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              @update:model-value="$emit('update-welding-start-date', $event); weldStartDateMenu = false"
+            />
+          </v-menu>
+          <small>{{ t('defaultValue', { value: weldingScheduleDefaults.weldStartDate || weldingScheduleDefaults.weldDate || t('today') }) }}</small>
+        </label>
+        <label v-if="weldingScheduleConfig.dateMode === 'manual'" class="welding-schedule-field is-wide">
+          <span>{{ t('manualWeldDates') }}</span>
+          <v-menu v-model="manualWeldDatesMenu" :close-on-content-click="false" location="bottom">
+            <template #activator="{ props }">
+              <v-text-field
+                v-bind="props"
+                :model-value="t('openManualWeldCalendar')"
+                density="compact"
+                hide-details
+                readonly
+                append-inner-icon="mdi-calendar-multiselect"
+              />
+            </template>
+            <ScheduleCalendar
+              :model-value="manualDateList"
+              multiple
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              :highlighted-dates="holidayCalendarDateList"
+              @update:model-value="$emit('update-welding-manual-date-list', $event)"
+            />
+          </v-menu>
+          <small>{{ t('manualWeldDatesHint') }}</small>
+        </label>
+        <label v-if="weldingScheduleConfig.dateMode !== 'manual'" class="welding-schedule-field">
+          <span>{{ t('maxGeneratedDays') }}</span>
+          <v-text-field
+            v-model="weldingScheduleConfig.maxDays"
+            type="number"
+            min="1"
+            density="compact"
+            hide-details
+            :placeholder="weldingScheduleDefaults.maxDays || t('untilAllScheduled')"
+          />
+          <small>{{ t('defaultValue', { value: weldingScheduleDefaults.maxDays || t('untilAllScheduled') }) }}</small>
+        </label>
+        <label class="welding-schedule-field">
+          <span>{{ t('targetDiameterPerOrder') }}</span>
+          <v-text-field
+            v-model="weldingScheduleConfig.targetDiameter"
+            type="number"
+            min="1"
+            step="0.1"
+            density="compact"
+            hide-details
+            :placeholder="String(weldingScheduleDefaults.targetDiameter || '')"
+          />
+          <small>{{ t('defaultValue', { value: weldingScheduleDefaults.targetDiameter || '-' }) }}</small>
+        </label>
+        <label class="welding-schedule-field">
+          <span>{{ t('ordersPerDay') }}</span>
+          <v-text-field
+            v-model="weldingScheduleConfig.ordersPerDay"
+            type="number"
+            min="1"
+            density="compact"
+            hide-details
+            :placeholder="String(weldingScheduleDefaults.ordersPerDay || '')"
+          />
+          <small>{{ t('defaultValue', { value: weldingScheduleDefaults.ordersPerDay || '-' }) }}</small>
+        </label>
+        <label class="welding-schedule-field welding-schedule-switch-field">
+          <span>{{ t('skipHolidays') }}</span>
+          <v-switch
+            v-model="weldingScheduleConfig.skipHolidays"
+            color="primary"
+            density="compact"
+            hide-details
+            inset
+          />
+          <small>{{ t('skipHolidaysHint') }}</small>
+        </label>
+        <label v-if="weldingScheduleConfig.skipHolidays" class="welding-schedule-field is-wide">
+          <span>{{ t('holidayDates') }}</span>
+          <v-menu v-model="holidayDatesMenu" :close-on-content-click="false" location="bottom">
+            <template #activator="{ props }">
+              <v-text-field
+                v-bind="props"
+                :model-value="t('openHolidayCalendar')"
+                density="compact"
+                hide-details
+                readonly
+                append-inner-icon="mdi-calendar-remove"
+              />
+            </template>
+            <ScheduleCalendar
+              :model-value="holidayCalendarDateList"
+              multiple
+              :min="scheduleCalendarStart"
+              :max="scheduleCalendarEnd"
+              @update:model-value="$emit('update-welding-holiday-date-list', $event)"
+            />
+          </v-menu>
+          <small>{{ t('holidayDatesHint') }}</small>
+        </label>
       </div>
-      <div class="module-actions welding-dashboard-module-actions">
-        <v-btn
-          v-for="action in activeModule.actions.filter((item) => item.key !== 'welding-pre-schedule')"
-          :key="action.key" :data-tour="`workflow-${action.key}`"
-          color="primary"
-          variant="tonal"
-          :loading="runningKey === action.key"
-          :disabled="Boolean(runningKey)"
-          @click="$emit('execute-action', action.key)"
-        >
-          {{ localizedActionName(action) }}
-        </v-btn>
-      </div>
-    </div>
-
-    <v-expansion-panels v-model="configPanels" class="welding-schedule-config" variant="accordion">
-      <v-expansion-panel value="config">
-        <v-expansion-panel-title>
-          {{ t('generatedConfig') }}
-        </v-expansion-panel-title>
-        <v-expansion-panel-text>
-          <div class="welding-schedule-config-grid">
-            <label class="welding-schedule-field">
-              <span>{{ t('dateGenerationMode') }}</span>
-              <v-select
-                v-model="weldingScheduleConfig.dateMode"
-                :items="dateModeOptions"
-                density="compact"
-                hide-details
-              />
-              <small>{{ t('dateGenerationModeHint') }}</small>
-            </label>
-            <label v-if="weldingScheduleConfig.dateMode !== 'manual'" class="welding-schedule-field">
-              <span>{{ t('firstWeldDate') }}</span>
-              <v-menu v-model="weldStartDateMenu" :close-on-content-click="false" location="bottom">
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="weldingScheduleConfig.weldStartDate"
-                    density="compact"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar"
-                    :placeholder="weldingScheduleDefaults.weldStartDate || weldingScheduleDefaults.weldDate || t('today')"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="weldingScheduleConfig.weldStartDate"
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  @update:model-value="$emit('update-welding-start-date', $event); weldStartDateMenu = false"
-                />
-              </v-menu>
-              <small>{{ t('defaultValue', { value: weldingScheduleDefaults.weldStartDate || weldingScheduleDefaults.weldDate || t('today') }) }}</small>
-            </label>
-            <label v-if="weldingScheduleConfig.dateMode === 'manual'" class="welding-schedule-field is-wide">
-              <span>{{ t('manualWeldDates') }}</span>
-              <v-menu v-model="manualWeldDatesMenu" :close-on-content-click="false" location="bottom">
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="t('openManualWeldCalendar')"
-                    density="compact"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar-multiselect"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="manualDateList"
-                  multiple
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  :highlighted-dates="holidayCalendarDateList"
-                  @update:model-value="$emit('update-welding-manual-date-list', $event)"
-                />
-              </v-menu>
-              <small>{{ t('manualWeldDatesHint') }}</small>
-            </label>
-            <label v-if="weldingScheduleConfig.dateMode !== 'manual'" class="welding-schedule-field">
-              <span>{{ t('maxGeneratedDays') }}</span>
-              <v-text-field
-                v-model="weldingScheduleConfig.maxDays"
-                type="number"
-                min="1"
-                density="compact"
-                hide-details
-                :placeholder="weldingScheduleDefaults.maxDays || t('untilAllScheduled')"
-              />
-              <small>{{ t('defaultValue', { value: weldingScheduleDefaults.maxDays || t('untilAllScheduled') }) }}</small>
-            </label>
-            <label class="welding-schedule-field">
-              <span>{{ t('targetDiameterPerOrder') }}</span>
-              <v-text-field
-                v-model="weldingScheduleConfig.targetDiameter"
-                type="number"
-                min="1"
-                step="0.1"
-                density="compact"
-                hide-details
-                :placeholder="String(weldingScheduleDefaults.targetDiameter || '')"
-              />
-              <small>{{ t('defaultValue', { value: weldingScheduleDefaults.targetDiameter || '-' }) }}</small>
-            </label>
-            <label class="welding-schedule-field">
-              <span>{{ t('ordersPerDay') }}</span>
-              <v-text-field
-                v-model="weldingScheduleConfig.ordersPerDay"
-                type="number"
-                min="1"
-                density="compact"
-                hide-details
-                :placeholder="String(weldingScheduleDefaults.ordersPerDay || '')"
-              />
-              <small>{{ t('defaultValue', { value: weldingScheduleDefaults.ordersPerDay || '-' }) }}</small>
-            </label>
-            <label class="welding-schedule-field welding-schedule-switch-field">
-              <span>{{ t('skipHolidays') }}</span>
-              <v-switch
-                v-model="weldingScheduleConfig.skipHolidays"
-                color="primary"
-                density="compact"
-                hide-details
-                inset
-              />
-              <small>{{ t('skipHolidaysHint') }}</small>
-            </label>
-            <label v-if="weldingScheduleConfig.skipHolidays" class="welding-schedule-field is-wide">
-              <span>{{ t('holidayDates') }}</span>
-              <v-menu v-model="holidayDatesMenu" :close-on-content-click="false" location="bottom">
-                <template #activator="{ props }">
-                  <v-text-field
-                    v-bind="props"
-                    :model-value="t('openHolidayCalendar')"
-                    density="compact"
-                    hide-details
-                    readonly
-                    append-inner-icon="mdi-calendar-remove"
-                  />
-                </template>
-                <ScheduleCalendar
-                  :model-value="holidayCalendarDateList"
-                  multiple
-                  :min="scheduleCalendarStart"
-                  :max="scheduleCalendarEnd"
-                  @update:model-value="$emit('update-welding-holiday-date-list', $event)"
-                />
-              </v-menu>
-              <small>{{ t('holidayDatesHint') }}</small>
-            </label>
-          </div>
-        </v-expansion-panel-text>
-      </v-expansion-panel>
-    </v-expansion-panels>
+    </GenerationDialog>
 
     <StagedPlanPreview
       :stage="weldingPendingStage"
@@ -305,9 +291,6 @@ const holidayDatesMenu = ref(false)
 </template>
 
 <style scoped>
-.welding-schedule-config {
-  margin: 4px 0 16px;
-}
 
 .welding-actions-card {
   min-width: 0;
@@ -396,21 +379,6 @@ const holidayDatesMenu = ref(false)
 .welding-file-button.is-active {
   border-color: var(--primary);
   background: var(--panel-soft);
-}
-
-.welding-schedule-config :deep(.v-expansion-panel) {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
-  color: var(--text);
-}
-
-.welding-schedule-config :deep(.v-expansion-panel-title) {
-  min-height: 42px;
-  padding: 0 14px;
-  color: var(--strong);
-  font-size: 14px;
-  font-weight: 800;
 }
 
 .welding-schedule-config-grid {

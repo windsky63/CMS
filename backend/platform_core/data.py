@@ -1,5 +1,6 @@
 """Public, permission-aware form data contract. Plugins pass an explicit user/application context."""
 from dataclasses import dataclass
+from .grouping import group_column
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction, models
 from pipecloud.models import BusinessTableRow, Project
@@ -48,7 +49,7 @@ def describe(context, table, *, row_count=None, count_rows=True):
 def _record_query(context, table_id, spec, row_scope=None):
     context.require('form.view')
     spec = {} if spec is None else spec
-    if not isinstance(spec, dict) or set(spec)-{'filter','sort','fields','page','page_size','group_by','metrics','expand','cursor'}: raise ValidationError('查询参数无效')
+    if not isinstance(spec, dict) or set(spec)-{'filter','sort','fields','page','page_size','group_by','metrics','expand','cursor','system'}: raise ValidationError('查询参数无效')
     table = resolve(context.project, table_id)
     if table.schema_busy:
         raise ValidationError('表结构正在升级，请完成升级后再查询记录')
@@ -70,7 +71,7 @@ def _record_query(context, table_id, spec, row_scope=None):
     return table,rows,columns,queryable
 
 
-def query(context, table_id, spec=None, *, row_scope=None):
+def query(context, table_id, spec=None, *, row_scope=None, periods=None):
     spec = {} if spec is None else spec
     table,rows,columns,queryable=_record_query(context,table_id,spec,row_scope)
     group=spec.get('group_by',[]);metrics=spec.get('metrics',[])
@@ -79,18 +80,18 @@ def query(context, table_id, spec=None, *, row_scope=None):
     if any(fields_for(table)[key]['type'] in STRUCTURED for key in group):raise ValidationError('结构字段不能分组')
     if metrics or group:
         annotations={};aliases=[]
-        for key in group: rows,alias=typed(rows,table,key);aliases.append(alias)
+        for key in group: rows,alias=group_column(rows,table,key,periods or {});aliases.append(alias)
         for metric in metrics:
             if not isinstance(metric,dict) or set(metric)-{'name','op','field'}: raise ValidationError('指标格式无效')
             name,op,key=metric.get('name'),metric.get('op'),metric.get('field')
             if not isinstance(name,str) or not name.isidentifier() or name.startswith('_') or name in annotations or name in group: raise ValidationError('指标名称无效或重复')
             if op=='count' and key is None: expression=models.Count('pk')
             else:
-                if key not in queryable or op not in ('count','sum','avg','min','max'): raise PermissionDenied('指标字段或操作不可用')
+                if key not in queryable or op not in ('count','distinct','sum','avg','min','max'): raise PermissionDenied('指标字段或操作不可用')
                 if fields_for(table)[key]['type'] in STRUCTURED:raise ValidationError('结构字段不支持指标')
                 if op in ('sum','avg') and fields_for(table)[key]['type'] not in NUMERIC: raise ValidationError('求和与平均仅支持数字字段')
                 rows,alias=typed(rows,table,key)
-                expression={'count':models.Count,'sum':models.Sum,'avg':models.Avg,'min':models.Min,'max':models.Max}[op](alias)
+                expression=models.Count(alias,distinct=True) if op=='distinct' else {'count':models.Count,'sum':models.Sum,'avg':models.Avg,'min':models.Min,'max':models.Max}[op](alias)
             annotations[name]=expression
         if aliases:
             result=list(rows.order_by().values(*aliases).annotate(**annotations).order_by(*aliases)[:1001])
@@ -119,6 +120,36 @@ def query(context, table_id, spec=None, *, row_scope=None):
         if expansions:
             from .reference_expansion import expand
             expand(context,table,page_rows,records,expansions,queryable)
+    from .registry import field_control
+    directory = {f['key']:(field_control(f['control']) or {}).get('directory')
+                 for f in table.fields if f.get('control') and f['key'] in columns}
+    if directory:
+        from .directory import members, label, Department
+        people = {pk for rec in records for key,kind in directory.items() if kind=='people'
+                  for pk in (rec['values'].get(key) or [])}
+        departments = {rec['values'][key] for rec in records for key,kind in directory.items()
+                       if kind=='department' and rec['values'].get(key)}
+        names = {user.pk:label(user) for user in members(table.project).filter(pk__in=people)} if people else {}
+        units = {str(row.pk):row.name for row in Department.objects.filter(pk__in=departments)}
+        for rec in records:
+            rec['directoryNames']={}
+            for key,kind in directory.items():
+                value=rec['values'].get(key)
+                if value and kind=='people':
+                    rec['directoryNames'][key]='、'.join(names.get(pk,'历史成员') for pk in value)
+                if value and kind=='department':
+                    rec['directoryNames'][key]=units.get(str(value),'历史部门')
+    if spec.get('system') is True and records:
+        from .models import RecordRevision
+        from django.db.models import Min
+        created = dict(RecordRevision.objects.filter(table_id_value=table.pk, row_id_value__in=[r.pk for r in page_rows],
+                       previous={}).values('row_id_value').annotate(first=Min('created_at')).values_list('row_id_value','first'))
+        from .directory import label
+        from django.contrib.auth import get_user_model
+        creators = {row.pk:row.platform_metadata.created_by_id for row in page_rows if hasattr(row,'platform_metadata')}
+        users = {u.pk:label(u) for u in get_user_model().objects.filter(pk__in=set(creators.values()))}
+        for rec,row in zip(records,page_rows):
+            rec['system']={'created':created.get(row.pk),'updated':row.updated_at,'creator':users.get(creators.get(row.pk))}
     attachment_keys=[f['key'] for f in table.fields if f['type']=='attachment' and f['key'] in columns]
     member_keys=[f['key'] for f in table.fields if f['type']=='member' and f['key'] in columns]
     if member_keys:
@@ -188,8 +219,16 @@ def receipt(context,row):
 @transaction.atomic
 def batch(context, table_id, payload):
     if not isinstance(payload,dict) or not isinstance(payload.get('records'),list) or not 1<=len(payload['records'])<=500: raise ValidationError('每批接受 1 至 500 项记录')
+    from itertools import groupby
+    from .write_preparation import prepared_writes
     results=[]
     for item in payload['records']:
         if not isinstance(item,dict) or set(item)-{'id','revision','values'}: raise ValidationError('批量记录格式无效')
-        results.append(write(context,table_id,{'schemaRevision':payload.get('schemaRevision'),'revision':item.get('revision'),'values':item.get('values')},item.get('id')))
+        context.require('form.record.edit' if item.get('id') else 'form.record.create')
+    with prepared_writes(context.project, [table_id]), mutation(context.actor, context.project, context.source):
+        for updating, records in groupby(payload['records'], key=lambda item: bool(item.get('id'))):
+            context.require('form.record.edit' if updating else 'form.record.create')
+            entries=[{'schemaRevision':payload.get('schemaRevision'), **item} for item in records]
+            saved=(forms.update_rows if updating else forms.create_rows)(context.project, table_id, entries)
+            results.extend(receipt(context,row) for row in saved)
     return results

@@ -1,5 +1,6 @@
 <script setup>
-import {language as uiLocale} from '../../i18n'
+import ActionDrawer from '../../components/ActionDrawer.vue'
+import {language as uiLocale,t} from '../../i18n'
 import { computed, inject, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import PageHeader from '../../components/PageHeader.vue'
@@ -17,7 +18,13 @@ const detail = ref(null), detailOpen = ref(false)
 const statuses = { queued: '排队中', running: '执行中', succeeded: '已完成', failed: '失败', cancelled: '已取消' }
 const colors = { queued: 'secondary', running: 'primary', succeeded: 'success', failed: 'error', cancelled: 'secondary' }
 const active = item => ['queued', 'running'].includes(item.status)
-const hasActive = computed(() => rows.value.some(active))
+const hasActive = computed(() => rows.value.some(active) || (detailOpen.value && detail.value && active(detail.value.job)))
+const refreshError = ref('')
+const dialogError = ref('')
+const scheduleError = ref('')
+const scheduleStale = ref(false)
+const initializationFailed = ref(false)
+watch([detailOpen, scheduleOpen], () => { dialogError.value = '' })
 const date = value => value ? new Date(value).toLocaleString(uiLocale.value) : '—'
 let generation = 0, timer
 
@@ -26,7 +33,7 @@ async function load(silent = false) {
   const current = ++generation
   if (!selectedProjectId.value) { rows.value = []; return }
   if (!silent) loading.value = true
-  error.value = ''
+  if (!silent) error.value = ''
   try {
     const data = await fetchJobs(page.value)
     if (current !== generation) return
@@ -35,8 +42,10 @@ async function load(silent = false) {
       const updated = await fetchJob(detail.value.job.id)
       if (current === generation) detail.value = updated
     }
-  } catch (cause) { if (current === generation) error.value = cause.message }
-  finally {
+    if (current === generation) refreshError.value = ''
+  } catch (cause) {
+    if (current === generation) refreshError.value = cause.message
+  } finally {
     if (current === generation) {
       loading.value = false
       if (hasActive.value) timer = setTimeout(() => load(true), 5000)
@@ -46,6 +55,8 @@ async function load(silent = false) {
 
 async function initialize() {
   clearTimeout(timer); const current = ++generation
+  refreshError.value = ''
+  scheduleError.value = ''; scheduleStale.value = false; initializationFailed.value = false
   rows.value = []; schedules.value = []; detailOpen.value = false; scheduleOpen.value = false; canSchedule.value = false; tables.value = []; page.value = 1
   if (!selectedProjectId.value) { loading.value = false; return }
   loading.value = true; error.value = ''
@@ -65,23 +76,54 @@ async function initialize() {
     }
     await load()
     if (route.query.job && selectedProjectId.value && /^\d+$/.test(String(route.query.job))) await showDetail({ id: Number(route.query.job) })
-  } catch (cause) { if (current === generation) { error.value = cause.message; loading.value = false } }
+  } catch (cause) { if (current === generation) { initializationFailed.value = true; error.value = cause.message; loading.value = false } }
 }
 
-async function act(operation) {
+async function act(operation, inDrawer = false) {
   clearTimeout(timer)
   const current = generation
   busy.value = true; error.value = ''
-  try { await operation(); if (current === generation) await load() }
-  catch (cause) { if (current === generation) error.value = cause.message }
+  dialogError.value = ''
+  if (inDrawer) scheduleError.value = ''
+  try { await operation(); if (current === generation) await load(true) }
+  catch (cause) {
+    if (current === generation) {
+      if (inDrawer) scheduleError.value = cause.message
+      else if (detailOpen.value || scheduleOpen.value) dialogError.value = cause.message
+      else error.value = cause.message
+      if (hasActive.value) timer = setTimeout(() => load(true), 5000)
+    }
+  }
   finally { busy.value = false }
 }
 async function showDetail(item) {
   const current = generation
   busy.value = true; error.value = ''
-  try { const data = await fetchJob(item.id); if (current === generation) { detail.value = data; detailOpen.value = true } }
+  try {
+    const data = await fetchJob(item.id)
+    if (current === generation) {
+      detail.value = data; detailOpen.value = true
+      if (active(data.job)) {
+        clearTimeout(timer)
+        timer = setTimeout(() => load(true), 5000)
+      }
+    }
+  }
   catch (cause) { if (current === generation) error.value = cause.message }
   finally { busy.value = false }
+}
+async function reloadSchedules(projectId, inDrawer = false, saved = true) {
+  try {
+    const data = await fetchSchedules()
+    if (projectId !== selectedProjectId.value) return
+    schedules.value = data.schedules
+    scheduleStale.value = false
+    scheduleError.value = ''
+  } catch (cause) {
+    if (projectId !== selectedProjectId.value) return
+    scheduleStale.value = true
+    scheduleError.value = inDrawer ? (saved ? t('refreshAfterSave') : cause.message) : ''
+  }
 }
 async function changeSchedule(item, remove = false) {
   if (remove && !window.confirm('删除这项定时任务？已生成的任务与文件会保留。')) return
@@ -89,17 +131,16 @@ async function changeSchedule(item, remove = false) {
   await act(async () => {
     if (remove) await deleteSchedule(item); else await toggleSchedule(item)
     if (projectId !== selectedProjectId.value) return
-    const data = await fetchSchedules()
-    if (projectId === selectedProjectId.value) schedules.value = data.schedules
-  })
+    await reloadSchedules(projectId, true)
+  }, true)
 }
 async function createSchedule() {
   const projectId = selectedProjectId.value
   await act(async () => {
     await scheduleExport(tableId.value, interval.value, `定时导出 · ${tables.value.find(item => item.id === tableId.value)?.name || ''}`)
     if (projectId !== selectedProjectId.value) return
-    const data = await fetchSchedules()
-    if (projectId === selectedProjectId.value) { schedules.value = data.schedules; scheduleOpen.value = false }
+    scheduleOpen.value = false
+    await reloadSchedules(projectId)
   })
 }
 async function startBulk() {
@@ -119,10 +160,16 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
 <template>
   <div>
     <PageHeader :title="$label(&quot;任务中心&quot;)" :description="$label(&quot;查看我的后台任务、执行进度和结果。&quot;)">
-      <template #actions><v-btn variant="tonal" prepend-icon="mdi-refresh" :disabled="busy || loading" data-tour="refresh-tasks" @click="load()"> {{ $label("刷新") }} </v-btn><v-btn v-if="canSchedule && tables.length" color="primary" prepend-icon="mdi-clock-plus-outline" :disabled="busy || loading" @click="tableId = tables[0]?.id; scheduleOpen = true"> {{ $label("定时导出") }} </v-btn></template>
+      <template #actions>
+      <ActionDrawer v-if="canSchedule" :disabled="initializationFailed || (scheduleStale && !scheduleError)" :heading="$label('我的定时任务')" icon="mdi-clock-outline">
+        <v-alert v-if="scheduleError" type="warning" variant="tonal" class="mb-3">{{scheduleError}}<v-btn variant="text" @click="reloadSchedules(selectedProjectId,true,false)">{{ $label('刷新') }}</v-btn></v-alert><v-table v-if="!scheduleStale && schedules.length"><thead><tr><th> {{ $label("任务") }} </th><th> {{ $label("间隔") }} </th><th> {{ $label("下次执行") }} </th><th> {{ $label("状态") }} </th><th> {{ $label("操作") }} </th></tr></thead><tbody><tr v-for="item in schedules" :key="item.id"><td>{{ item.title }}<small v-if="item.error" class="d-block text-error">{{ item.error }}</small></td><td>{{ Math.round(item.interval/3600) }} {{ $label("小时") }} </td><td>{{ date(item.next_run) }}</td><td>{{ item.enabled ? $label("启用") : $label("暂停") }}</td><td class="task-actions"><v-btn size="small" variant="text" :disabled="busy" @click="changeSchedule(item)">{{ item.enabled ? $label("暂停") : $label("启用") }}</v-btn><v-btn size="small" variant="text" color="error" :disabled="busy" @click="changeSchedule(item, true)"> {{ $label("删除") }} </v-btn></td></tr></tbody></v-table><p v-else-if="!scheduleStale"> {{ $label("暂无定时任务。") }} </p>
+      </ActionDrawer>
+      <v-btn variant="tonal" prepend-icon="mdi-refresh" :disabled="busy || loading" data-tour="refresh-tasks" @click="initializationFailed || scheduleStale ? initialize() : load()"> {{ $label("刷新") }} </v-btn><v-btn v-if="canSchedule && tables.length" :disabled="busy || loading || scheduleStale" color="primary" prepend-icon="mdi-clock-plus-outline" @click="tableId = tables[0]?.id; scheduleOpen = true"> {{ $label("定时导出") }} </v-btn></template>
     </PageHeader>
+    <v-alert v-if="scheduleStale && !scheduleError" type="warning" variant="tonal" class="mb-3">{{ t('refreshAfterSave') }}</v-alert>
+    <v-alert v-if="refreshError && !detailOpen" type="warning" variant="tonal" class="mb-3">{{refreshError}}</v-alert>
     <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{$label(error)}}</v-alert>
-    <v-alert v-if="!workerOnline && hasActive" type="info" variant="tonal" class="mb-4"> {{ $label("任务已保存，正在等待后台工作进程处理。") }} </v-alert>
+    <v-alert v-if="!refreshError && !workerOnline && hasActive" type="info" variant="tonal" class="mb-4"> {{ $label("任务已保存，正在等待后台工作进程处理。") }} </v-alert>
     <v-card class="pa-4" elevation="0" :loading="loading">
       <v-select :model-value="selectedProjectId" :items="apps" item-title="project_name" item-value="id" :label="$label(&quot;应用&quot;)" variant="outlined" hide-details density="compact" class="mb-4" :disabled="busy" @update:model-value="setSelectedProjectId" />
       <v-table><thead><tr><th> {{ $label("任务") }} </th><th> {{ $label("状态") }} </th><th> {{ $label("进度") }} </th><th> {{ $label("提交时间") }} </th><th> {{ $label("操作") }} </th></tr></thead><tbody>
@@ -131,12 +178,11 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
       </tbody></v-table>
       <v-pagination v-if="total > 50" v-model="page" :length="Math.ceil(total/50)" :disabled="busy || loading" @update:model-value="load()" />
     </v-card>
-    <v-expansion-panels v-if="canSchedule" class="mt-4" variant="accordion"><v-expansion-panel :title="$label(&quot;我的定时任务&quot;)"><v-expansion-panel-text>
-      <v-table v-if="schedules.length"><thead><tr><th> {{ $label("任务") }} </th><th> {{ $label("间隔") }} </th><th> {{ $label("下次执行") }} </th><th> {{ $label("状态") }} </th><th> {{ $label("操作") }} </th></tr></thead><tbody><tr v-for="item in schedules" :key="item.id"><td>{{ item.title }}<small v-if="item.error" class="d-block text-error">{{ item.error }}</small></td><td>{{ Math.round(item.interval/3600) }} {{ $label("小时") }} </td><td>{{ date(item.next_run) }}</td><td>{{ item.enabled ? $label("启用") : $label("暂停") }}</td><td class="task-actions"><v-btn size="small" variant="text" :disabled="busy" @click="changeSchedule(item)">{{ item.enabled ? $label("暂停") : $label("启用") }}</v-btn><v-btn size="small" variant="text" color="error" :disabled="busy" @click="changeSchedule(item, true)"> {{ $label("删除") }} </v-btn></td></tr></tbody></v-table><p v-else> {{ $label("暂无定时任务。") }} </p>
-    </v-expansion-panel-text></v-expansion-panel></v-expansion-panels>
     <v-dialog v-model="detailOpen" max-width="760" scrollable><v-card data-tour="task-details" v-if="detail" :title="detail.job.title"><v-card-text>
       <p class="mb-3">{{ $label(statuses[detail.job.status]) }} {{ $label("· 已尝试") }} {{ detail.job.attempts }} {{ $label("次") }} </p>
-      <v-alert v-if="detail.job.error" type="error" variant="tonal" class="mb-3">{{ detail.job.error }}</v-alert>
+      <v-alert v-if="dialogError" role="alert" type="error" variant="tonal" class="mb-3">{{dialogError}}</v-alert>
+      <v-alert v-else-if="refreshError" type="warning" variant="tonal" class="mb-3">{{refreshError}} <v-btn variant="text" :loading="loading" @click="load()">{{ $label('重试') }}</v-btn></v-alert>
+      <v-alert v-if="!dialogError && !refreshError && detail.job.error" type="error" variant="tonal" class="mb-3">{{ detail.job.error }}</v-alert>
       <v-btn v-if="detail.job.result?.file_id" :href="downloadUrl(detail.job.result.file_id, detail.job.result.file_version)" color="primary" prepend-icon="mdi-download"> {{ $label("下载结果") }} </v-btn>
       <p v-if="detail.job.result?.rows != null" class="mt-2"> {{ $label("导出") }} {{ detail.job.result.rows }} {{ $label("条记录。") }} </p>
       <p v-if="detail.job.result?.import" class="mt-2"> {{ $label("导入完成：新增") }} {{ detail.job.result.import.created }} {{ $label("· 更新") }} {{ detail.job.result.import.updated }} {{ $label("· 跳过") }} {{ detail.job.result.import.skipped }}</p>
@@ -148,7 +194,7 @@ onBeforeUnmount(() => { generation++; clearTimeout(timer) })
       <p class="mb-4 text-body-2"> {{ $label("按固定间隔生成 CSV。已有任务未结束时会跳过本次，停机期间不补发重复任务。") }} </p>
       <v-select v-model="tableId" :items="tables" item-title="name" item-value="id" :label="$label(&quot;表单&quot;)" variant="outlined" :disabled="busy" />
       <v-select v-model="interval" :items="[{title:$label(&quot;每小时&quot;),value:3600},{title:$label(&quot;每天&quot;),value:86400},{title:$label(&quot;每周&quot;),value:604800}]" :label="$label(&quot;执行间隔&quot;)" variant="outlined" :disabled="busy" />
-      <v-alert v-if="error" type="error" variant="tonal">{{$label(error)}}</v-alert>
+      <v-alert v-if="dialogError" role="alert" type="error" variant="tonal">{{dialogError}}</v-alert>
     </v-card-text><v-card-actions><v-spacer /><v-btn :disabled="busy" @click="scheduleOpen = false"> {{ $label("取消") }} </v-btn><v-btn color="primary" :loading="busy" :disabled="!tableId" @click="createSchedule"> {{ $label("创建") }} </v-btn></v-card-actions></v-card></v-dialog>
   </div>
 </template>

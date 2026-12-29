@@ -29,11 +29,10 @@ async function restoreDefaults() {
     <PageHeader :title="t('platformSettings')">
       <template #actions>
         <v-btn to="/home" variant="text" prepend-icon="mdi-arrow-left">{{ t('returnHome') }}</v-btn>
-        <v-btn variant="tonal" color="error" prepend-icon="mdi-restore" @click="resetOpen=true">{{ t('restoreDefaults') }}</v-btn>
+        <v-btn variant="tonal" color="error" prepend-icon="mdi-restore" @click="error='';resetOpen=true">{{ t('restoreDefaults') }}</v-btn>
       </template>
     </PageHeader>
-    <v-alert v-if="error" type="error" variant="tonal" class="mb-4">{{$label(error)}}</v-alert>
-    <v-card class="settings-section language-settings" elevation="0"><div class="settings-section-head"><v-icon icon="mdi-translate" color="primary"/><div><h2>{{ t('platformLanguage') }}</h2><p>{{ t('languageHint') }}</p></div></div><div class="settings-row"><div class="settings-label"><label for="platform-language">{{ t('platformLanguage') }}</label></div><v-select id="platform-language" :model-value="language" :items="languageOptions" :label="t('platformLanguage')" :aria-label="t('platformLanguage')" hide-details @update:model-value="setLanguage"/></div></v-card>
+    <v-card class="settings-section language-settings" elevation="0"><div class="settings-section-head"><v-icon icon="mdi-translate" color="primary"/><div><h2>{{ t('platformLanguage') }}</h2><p>{{ t('languageHint') }}</p></div></div><div class="language-control"><v-select id="platform-language" :model-value="language" :items="languageOptions" :label="t('platformLanguage')" :aria-label="t('platformLanguage')" hide-details @update:model-value="setLanguage"/></div></v-card>
     <v-card class="settings-section" elevation="0">
       <div class="settings-section-head">
         <v-icon icon="mdi-palette-outline" color="primary"/>
@@ -56,6 +55,7 @@ async function restoreDefaults() {
     <v-dialog v-model="resetOpen" max-width="420" :persistent="resetting">
       <v-card :title="t('restoreDialog')">
         <v-card-text>{{ t('resetHint') }}</v-card-text>
+        <v-alert v-if="error" role="alert" type="error" variant="tonal" class="mx-5">{{$label(error)}}</v-alert>
         <v-card-actions><v-spacer/><v-btn :disabled="resetting" @click="resetOpen=false">{{ t('cancelAction') }}</v-btn><v-btn color="primary" :loading="resetting" @click="restoreDefaults">{{ t('confirmReset') }}</v-btn></v-card-actions>
       </v-card>
     </v-dialog>
@@ -64,12 +64,14 @@ async function restoreDefaults() {
 
 <style scoped>
 .system-settings{max-width:1000px;margin:0 auto;color:var(--text)}
-.language-settings{margin-bottom:24px}
-.plugin-settings{margin-top:24px;scroll-margin-top:84px}
-.settings-section{padding:24px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.language-settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,300px);align-items:center;gap:20px;margin-bottom:16px}
+.language-settings .settings-section-head{margin:0}
+.language-control,.settings-row>*{min-width:0}
+.plugin-settings{margin-top:16px;scroll-margin-top:84px}
+.settings-section{padding:18px 22px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .settings-section-head{display:flex;align-items:center;gap:12px;margin-bottom:8px}
 .settings-section-head h2{font-size:17px;margin:0}.settings-section-head p,.settings-label p{font-size:13px;color:var(--muted);margin:6px 0 0;line-height:1.6}
-.settings-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,300px);gap:24px;align-items:center;padding:24px 0;border-bottom:1px solid var(--line)}
+.settings-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,300px);gap:24px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
 .settings-row:last-child{border-bottom:0;padding-bottom:4px}.settings-label label{font-size:14px;font-weight:600}
-@media(max-width:600px){.settings-section{padding:18px}.settings-row{grid-template-columns:minmax(0,1fr);gap:14px;padding:20px 0}}
+@media(max-width:600px){.language-settings{grid-template-columns:minmax(0,1fr);gap:12px}.settings-section{padding:16px}.settings-row{grid-template-columns:minmax(0,1fr);gap:10px;padding:14px 0}}
 </style>
