@@ -1,4 +1,5 @@
 """Generate preview-only plans through the common task queue."""
+from platform_core.role_access import permission_read
 from datetime import timedelta
 import hashlib
 import json
@@ -24,6 +25,7 @@ ALLOWED = {'weldStartDate', 'weldDate', 'cutDate', 'commissionDate', 'commission
            'antiCorrosionLeadDays', 'selectionMode', 'selectedLibrarySeqs'}
 
 
+@permission_read()
 def write_permissions(ctx):
     from platform_core.applications import require_application
     require_application(ctx.project, ctx.user, 'pipecloud')

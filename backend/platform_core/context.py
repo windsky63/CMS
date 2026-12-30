@@ -1,4 +1,5 @@
 """Shared request context for plugin API implementations."""
+from platform_core.role_access import permission_read
 from dataclasses import dataclass
 from django.core.exceptions import PermissionDenied, ValidationError
 from pipecloud.models import Project
@@ -35,6 +36,7 @@ class Context:
     project: Project
 
     @classmethod
+    @permission_read()
     def from_request(cls, request, permission, *, plugin_id=None):
         if not request.user.is_authenticated or not request.user.is_active: raise PermissionDenied('请先登录')
         project = request_project(request)

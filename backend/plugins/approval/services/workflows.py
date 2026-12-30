@@ -1,4 +1,5 @@
-﻿import math
+﻿from platform_core.role_access import permission_read
+import math
 from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -159,11 +160,15 @@ def advance(i):
 
 @transaction.atomic
 def start(p,u,b):
-    require_permission(u,p,'workflow.start');require_permission(u,p,'form.view');Project.objects.select_for_update().get(pk=p.pk)
+    with permission_read():
+        require_permission(u,p,'workflow.start')
+        require_permission(u,p,'form.view')
+    Project.objects.select_for_update().get(pk=p.pk)
     row=BusinessTableRow.objects.select_related('table').get(pk=b.get('row_id'),table__project=p);d=WorkflowDefinition.objects.get(table=row.table,enabled=True)
     from platform_core.role_access import require
-    require(u,p,'workflow.start',row.table)
-    require(u,p,'form.view',row.table)
+    with permission_read():
+        require(u,p,'workflow.start',row.table)
+        require(u,p,'form.view',row.table)
     if row.revision!=b.get('row_revision'):raise ValidationError('业务记录已更新')
     if WorkflowInstance.objects.filter(row=row,status__in=['running','approved']).exists():raise ValidationError('记录已有审批中或通过流程')
     nodes=compile_nodes(validate_nodes(p,d.nodes,starter=u,table=row.table));title=b.get('title') or f'{d.name} · #{row.pk}'
@@ -174,6 +179,7 @@ def start(p,u,b):
     i=WorkflowInstance.objects.create(definition=d,row=row,starter=u,title=title,nodes=nodes,definition_version=d.version,snapshot=dict(table=row.table.name,fields=row.table.fields,values=row.values,revision=row.revision))
     WorkflowEvent.objects.create(instance=i,actor=u,action='start');advance(i);i.save();emit_change(i);return i
 
+@permission_read()
 def visible(p,u):
     q=WorkflowInstance.objects.filter(row__table__project=p)
     from platform_core.form_access import accessible

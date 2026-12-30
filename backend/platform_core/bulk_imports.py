@@ -1,4 +1,5 @@
 """Asynchronous preflight and resumable 100-row commits, bounded to 10,000 rows."""
+from platform_core.role_access import permission_read
 import csv,io
 from datetime import timedelta
 from django.core.exceptions import ValidationError
@@ -9,17 +10,17 @@ from pipecloud.models import Project
 from pipecloud.services.business_tables import normalize,key_value
 from . import imports,files,jobs
 from .models import BulkImport
-from .data import DataContext
 from .form_access import resolve
 
 CHUNK=100
 
 
+@permission_read()
 def authorize(ctx,payload):
     if set(payload)!={'run_id'} or type(payload['run_id'])is not int:raise ValidationError('批量导入标识无效')
     run=BulkImport.objects.get(pk=payload['run_id'],project=ctx.project,actor=ctx.user)
     plan=run.plan;table=resolve(ctx.project,plan['table_id'],write=True)
-    for code in ['form.view','form.record.create']+(['form.record.edit'] if plan['mode']=='update' else []):DataContext(ctx.user,ctx.project).require(code)
+    imports.require_import(ctx,table,plan['mode'])
     if table.revision!=plan['schema_revision']:raise ValidationError('表结构已变化，请重新预检')
     files.get(ctx,plan['file_id'])
     return run

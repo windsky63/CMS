@@ -1,3 +1,4 @@
+import { uuid } from '../uuid.js'
 export const layoutControls = [
   {type:'detail', title:'内嵌子表', icon:'mdi-table-plus'},
   {type:'group', title:'分组标题', icon:'mdi-format-section'},
@@ -26,7 +27,7 @@ export function completeLayout(layout, fields) {
   return [...nodes,...fields.filter(field=>!used.has(field.key)).map(field=>({id:`field:${field.key}`,type:'field',key:field.key}))]
 }
 export function createLayoutControl(type) {
-  const id=globalThis.crypto?.randomUUID?.()||`layout-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const id=uuid()
   if(type==='detail')return {id,type,field:'',table_id:null}
   if(type==='description')return {id,type,text:'请填写说明内容'}
   if(type==='tabs')return {id,type,pages:[{title:'标签一',fields:[]},{title:'标签二',fields:[]}]}

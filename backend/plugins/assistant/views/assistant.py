@@ -1,5 +1,6 @@
 import json
 
+from django.db import transaction
 from django.http import JsonResponse, StreamingHttpResponse
 from django.views.decorators.http import require_GET, require_POST, require_http_methods
 
@@ -36,15 +37,36 @@ def conversations(request):
         return JsonResponse({'error':'账号会话已变化，请重新加载聊天记录。'},status=403)
     if request.method == 'GET':
         history = AssistantConversationHistory.objects.filter(owner=owner).first()
-        return JsonResponse({'conversations': history.conversations if history else [], 'storageScope': owner})
+        return JsonResponse({'conversations': history.conversations if history else [], 'storageScope': owner,
+                             'revision':history.revision if history else 0})
     if len(request.body) > 3000000:
-        return JsonResponse({'error': '会话记录过大，请删除部分历史。'}, status=413)
+        return JsonResponse({'error':'会话记录过大，请删除部分历史。'},status=413)
     try:
-        cleaned = clean_histories(json.loads(request.body))
-    except (ValueError, TypeError, UnicodeDecodeError):
-        return JsonResponse({'error': '会话内容无效，请检查会话数量与消息格式。'}, status=400)
-    AssistantConversationHistory.objects.update_or_create(owner=owner, defaults={'conversations': cleaned})
-    return JsonResponse({'saved': True})
+        body = json.loads(request.body)
+        # Legacy clients can initialise an empty history but cannot overwrite a versioned one.
+        delta = isinstance(body, dict)
+        revision = body.get('revision') if delta else 0
+        if type(revision) is not int or (delta and expected != owner): raise ValueError()
+        changes = clean_histories(body.get('changes') if delta else body)
+        with transaction.atomic():
+            history, _ = AssistantConversationHistory.objects.select_for_update().get_or_create(owner=owner)
+            if history.revision != revision:
+                return JsonResponse({'error':'其他窗口已更新会话，请刷新后再操作。'},status=409)
+            if delta:
+                order = body.get('order')
+                if (not isinstance(order,list) or len(order)>20 or not all(isinstance(i,str) for i in order)
+                        or len(set(order))!=len(order)): raise ValueError()
+                items = {item['id']:item for item in history.conversations}
+                items.update((item['id'],item) for item in changes)
+                changes = [items[key] for key in order]
+            if len(json.dumps(changes,ensure_ascii=False).encode()) > 3000000:
+                return JsonResponse({'error':'会话记录过大，请删除部分历史。'},status=413)
+            history.conversations = changes
+            history.revision += 1
+            history.save(update_fields=['conversations','revision','updated_at'])
+        return JsonResponse({'saved':True,'revision':history.revision})
+    except (KeyError,ValueError,TypeError,UnicodeDecodeError):
+        return JsonResponse({'error':'会话内容无效，请检查会话数量与消息格式。'},status=400)
 
 
 @require_POST

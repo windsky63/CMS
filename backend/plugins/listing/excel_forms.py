@@ -1,4 +1,5 @@
 """Excel-to-form drafts and resumable creation through the public form and job services."""
+from platform_core.role_access import permission_read
 import json
 import re
 from datetime import date, datetime
@@ -20,6 +21,7 @@ KINDS = {'text', 'number', 'integer', 'money', 'date', 'datetime', 'boolean'}
 TRUE, FALSE = {'是', 'true', 'yes'}, {'否', 'false', 'no'}
 
 
+@permission_read()
 def authorize(ctx, import_data=False):
     for code in ('project.view', 'project.edit', 'form.view', 'form.design'):
         require(ctx.user, ctx.project, code, whole=True)

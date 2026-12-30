@@ -264,3 +264,11 @@ JSON 请求只在收到有效响应时派发成功事件。HTTP 204、205、HEAD
 设计入口可通过 `designTabs[].visibleFor(table)` 根据当前表单决定是否显示，未选择表单时参数可能为空。菜单与旧页签链接共用该判断，服务端仍独立校验设计权限与插件保护策略。
 
 前端清单的可选 recordTools 异步加载器由平台按插件启用状态挂载。详情传入 table、row、heading，设计器传入 design、table、disabled，载入草稿通过 restore 事件交回原有撤销栈。列表插件的草稿接口为 GET/POST `projects/<project_id>/forms/<table_id>/draft/`，评论接口为 GET/POST `projects/<project_id>/forms/<table_id>/rows/<row_id>/comments/`。升级时执行 Django migrate 应用 erp_listing.0002_comments_and_drafts，新增个人草稿、评论两张表，保留原有业务数据。
+
+## 读取权限与插件复用边界
+
+`platform_core.role_access.permission_read()` 将授权结果限定在当前读取操作内，按账号和应用区分。嵌套的只读校验可复用同一份授权。不要保存到进程全局、用户模型或任务载荷中。权限变化、写入和任务分批提交后应重新校验。行为权限必须和同一角色的应用、层级、表单范围一起判断。选择跨应用表单时还要检查共享模式。
+
+消息列表按 200 条分组，审批消息调用审批插件 1.6.1 的公开接口 `visible_notification_ids`，记录消息核对表单和活动记录，任务消息使用任务自身授权。标记已读时重新核对可见性。
+
+前端平台的 `useAsyncResource` 负责独立读取的加载状态、取消、错误和手动重试。插件提供实际读取函数、数据处理、项目切换清理和业务提示。写操作不得自动重试。插件之间通过公开契约和清单声明的依赖协作。

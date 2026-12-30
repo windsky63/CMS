@@ -1,4 +1,5 @@
 """Application maintenance uses the public scheduler; no legacy scheduler process."""
+from platform_core.role_access import permission_read
 from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -20,9 +21,10 @@ def authorize(ctx, payload):
 
 @transaction.atomic
 def configuration(ctx, body=None):
-    for code in ('project.edit', 'pipecloud.configure'):
-        require_permission(ctx.user, ctx.project, code)
-    authorize(ctx, {})
+    with permission_read():
+        for code in ('project.edit', 'pipecloud.configure'):
+            require_permission(ctx.user, ctx.project, code)
+        authorize(ctx, {})
     Project.objects.select_for_update().get(pk=ctx.project.pk)
     item = JobSchedule.objects.filter(project=ctx.project, kind='pipecloud.maintenance').order_by('pk').first()
     if body is not None:

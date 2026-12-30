@@ -26,8 +26,14 @@ def role_id():
     return PresetRole.objects.filter(key='administrator').values_list('role_id', flat=True).first()
 
 
+def global_codes(user, requested):
+    if not user or not user.is_authenticated or not user.is_active: return set()
+    requested = set(requested)
+    if user.is_superuser: return requested
+    roles = AccountRole.objects.filter(user=user).values_list('role__permissions', flat=True)
+    return {code for permissions in roles for code in permissions if code in requested}
+
+
 def global_allows(user, code):
-    if not user or not user.is_authenticated or not user.is_active: return False
-    if user.is_superuser: return True
-    return any(code in codes for codes in AccountRole.objects.filter(user=user).values_list('role__permissions', flat=True))
+    return code in global_codes(user, [code])
 

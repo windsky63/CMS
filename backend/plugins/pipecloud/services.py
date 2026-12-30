@@ -1,4 +1,5 @@
 """PipeCloud business roles backed exclusively by CMS forms, never legacy ORM tables."""
+from platform_core.role_access import permission_read
 from copy import deepcopy
 from functools import lru_cache
 import json
@@ -123,13 +124,14 @@ def config(project, actor):
 
 @transaction.atomic
 def bind(project, actor, role, body):
-    require_permission(actor, project, 'pipecloud.configure')
-    require_permission(actor, project, 'form.design')
-    require_permission(actor, project, 'project.edit')
-    from platform_core.role_access import require
-    table = resolve(project, body.get('table_id'))
-    require(actor, project, 'form.design', table)
-    require(actor, project, 'pipecloud.configure', table)
+    with permission_read():
+        require_permission(actor, project, 'pipecloud.configure')
+        require_permission(actor, project, 'form.design')
+        require_permission(actor, project, 'project.edit')
+        from platform_core.role_access import require
+        table = resolve(project, body.get('table_id'))
+        require(actor, project, 'form.design', table)
+        require(actor, project, 'pipecloud.configure', table)
     Project.objects.select_for_update().get(pk=project.pk)
     state = config(project, actor)
     if body.get('revision') != state['revision']:
@@ -142,8 +144,9 @@ def bind(project, actor, role, body):
     old = state['values']['bindings'].get(role)
     if old and old != binding:
         old_table = check_table(project, role, old)
-        require(actor, project, 'form.design', old_table)
-        require(actor, project, 'pipecloud.configure', old_table)
+        with permission_read():
+            require(actor, project, 'form.design', old_table)
+            require(actor, project, 'pipecloud.configure', old_table)
         if old_table.rows.exists():
             raise ValidationError('原绑定表单已有业务数据，须先完成显式数据迁移，不能直接改绑')
         for other in BusinessTable.objects.filter(project=project).exclude(pk=old_table.pk):
@@ -166,11 +169,12 @@ def _persist_binding(project, actor, role, binding, previous, origin=None):
 
 def create_form(project, actor, role, body):
     """DDL uses the platform service outside atomic transactions; never overwrite existing forms."""
-    require_permission(actor, project, 'pipecloud.configure')
-    require_permission(actor, project, 'form.design')
-    require_permission(actor, project, 'project.edit')
-    from platform_core.role_access import require
-    require(actor, project, 'form.design', whole=True)
+    with permission_read():
+        require_permission(actor, project, 'pipecloud.configure')
+        require_permission(actor, project, 'form.design')
+        require_permission(actor, project, 'project.edit')
+        from platform_core.role_access import require
+        require(actor, project, 'form.design', whole=True)
     spec = role_spec(role)
     state = config(project, actor)
     if body.get('revision') != state['revision']:
@@ -239,6 +243,7 @@ class Repository:
             values[key] = value
         return values
 
+    @permission_read()
     def _authorize_write(self, updating=False):
         resolve(self.project, self.table.pk, write=True)
         require_permission(self.actor, self.project, 'form.record.edit' if updating else 'form.record.create')
@@ -368,8 +373,9 @@ def process_sequence(ctx):
 
 @transaction.atomic
 def save_sequence(ctx, body):
-    require_permission(ctx.user, ctx.project, 'pipecloud.configure')
-    require_permission(ctx.user, ctx.project, 'project.edit')
+    with permission_read():
+        require_permission(ctx.user, ctx.project, 'pipecloud.configure')
+        require_permission(ctx.user, ctx.project, 'project.edit')
     if not isinstance(body, dict) or body.get('sequence') not in (
             'coating_before_welding', 'welding_before_coating', 'no_fixed_order'):
         raise ValidationError('工序顺序无效')

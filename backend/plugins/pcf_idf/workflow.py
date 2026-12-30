@@ -1,4 +1,5 @@
 """Shared, application-scoped file jobs; no business-plugin implementation imports."""
+from platform_core.role_access import permission_read
 import json
 import os
 import re
@@ -29,6 +30,7 @@ def task_directory():
             shutil.rmtree(filesystem_path(temporary), ignore_errors=True)
 
 
+@permission_read()
 def require_access(ctx, plugin_id='pcf_idf', *, write=False):
     if plugin_id not in {item.id for item in installed()}:
         raise PermissionDenied('功能插件已停用')

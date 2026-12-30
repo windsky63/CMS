@@ -1,4 +1,5 @@
 """CMS task adapter for initialization, preserving existing operational state."""
+from platform_core.role_access import permission_read
 import json
 from uuid import uuid4
 from django.core.exceptions import ValidationError
@@ -10,6 +11,7 @@ from .services import Repository, role_spec
 FILTER_KEYS = {'prefabWeldArea', 'prefabMaterialType', 'autoJointType', 'autoWallThickness', 'autoDiameter', 'autoSegmentNo'}
 
 
+@permission_read()
 def authorize(ctx, payload):
     for code in ('pipecloud.run', 'project.view', 'form.view', 'form.record.create', 'form.record.edit'):
         require_permission(ctx.user, ctx.project, code)

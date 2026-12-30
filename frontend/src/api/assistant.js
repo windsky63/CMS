@@ -14,8 +14,8 @@ export async function fetchAssistantHistory() {
   await historyChain.catch(() => {})
   return requestJson('/assistant/conversations/', { credentials: 'include' })
 }
-export function saveAssistantHistory(conversations, owner) {
-  const snapshot = JSON.stringify(conversations)
+export function saveAssistantHistory(delta, owner) {
+  const snapshot = JSON.stringify(delta)
   historyChain = historyChain.catch(() => {}).then(async () => {
     return requestJson('/assistant/conversations/', {
       method: 'PUT', credentials: 'include',

@@ -1,4 +1,5 @@
 """Versioned construction completion, status propagation and inventory in one transaction."""
+from platform_core.role_access import permission_read
 from decimal import Decimal, InvalidOperation
 import re
 
@@ -34,6 +35,7 @@ def save(repo, row, values, source='pipecloud.execution'):
     return repo.save(values, row_id=row['id'], revision=row['revision'], schema_revision=repo.table.revision, source=source)
 
 
+@permission_read()
 def authorize(ctx):
     from platform_core.applications import require_application
     require_application(ctx.project, ctx.user, 'pipecloud')

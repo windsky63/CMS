@@ -1,4 +1,5 @@
 """Public task and request adapters for original material matching workflows."""
+from platform_core.role_access import permission_read
 import json
 from django.core.exceptions import ValidationError
 from pipecloud.services.rbac import require_permission
@@ -7,6 +8,7 @@ from .services import Repository
 from . import form_frames
 
 
+@permission_read()
 def authorize(ctx, payload):
     for code in ('pipecloud.run', 'project.view', 'form.view', 'form.record.create', 'form.record.edit'):
         require_permission(ctx.user, ctx.project, code)

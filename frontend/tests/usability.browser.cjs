@@ -206,6 +206,7 @@ const assert=require('node:assert/strict');
   await page.getByRole('row').filter({hasText:'ITEM-3'}).getByRole('button',{name:'确认单据',exact:true}).click();
   await page.getByRole('row').filter({hasText:'ITEM-3'}).getByText('confirmed',{exact:true}).first().waitFor();
   await page.getByRole('checkbox',{name:'选择当前页全部记录',exact:true}).check();await page.getByRole('button',{name:'批量删除',exact:true}).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'永久删除',exact:true}).click()
   await page.getByText(/当前业务状态不允许/).waitFor();assert.equal(await page.getByRole('row').filter({hasText:'ITEM-2'}).count(),1);
   await page.goto(`${ui}/pipecloud?project_id=${process.env.ERP_TEST_PIPE_PROJECT}`);await page.getByRole('link',{name:'CMS 表单',exact:true}).waitFor();assert.equal(await page.getByRole('link',{name:'业务表单配置',exact:true}).count(),0);
   assert.equal(await page.locator('.app-tools-header .erp-brand').count(),0);

@@ -115,6 +115,16 @@ class AgentWorkflowTests(TransactionTestCase):
         owner=self.client.get(path).json()['storageScope']
         response=self.client.put(path,json.dumps([{'id':'chat-1','title':'One','messages':[{'role':'user','content':'hello'}]}]),content_type='application/json',HTTP_X_ASSISTANT_OWNER=owner)
         self.assertEqual(response.status_code,200,response.content)
+        self.assertEqual(response.json()['revision'],1)
+        delta={'revision':1,'order':['new','chat-1'],'changes':[{'id':'new','messages':[]}]}
+        def update(data):
+            return self.client.put(path,json.dumps(data),content_type='application/json',HTTP_X_ASSISTANT_OWNER=owner)
+        self.assertEqual(update(delta).json()['revision'],2)
+        self.assertEqual(update(delta).status_code,409)
+        self.assertEqual(update([]).status_code,409)
+        self.assertEqual(self.client.get(path).json()['conversations'][1]['messages'][0]['content'],'hello')
+        self.assertEqual(update({'revision':2,'order':['chat-1'],'changes':[]}).status_code,200)
+        self.assertEqual(len(self.client.get(path).json()['conversations']),1)
         self.client.force_login(get_user_model().objects.create_superuser('another_agent'))
         response=self.client.put(path,'[]',content_type='application/json',HTTP_X_ASSISTANT_OWNER=owner)
         self.assertEqual(response.status_code,403)

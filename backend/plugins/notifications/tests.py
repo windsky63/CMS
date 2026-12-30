@@ -41,6 +41,30 @@ class MessageCenterTests(TestCase):
         self.assertEqual(self.client.patch(self.url,{'id':row.pk,'read':False},content_type='application/json').status_code,200)
         row.refresh_from_db();self.assertFalse(row.read)
 
+    def test_record_visibility_is_batched_and_checked_again_on_mark(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from pipecloud.models import BusinessTable, BusinessTableRow
+        from .inbox import listing, mark
+        table=BusinessTable.objects.create(project=self.app,name='Messages',fields=[])
+        self.role.permissions.append('form.view')
+        self.role.save()
+        def add(index):
+            row=BusinessTableRow.objects.create(table=table,values={})
+            return Notification.objects.create(project=self.app,user=self.user,key=f'row.{index}',
+                title=str(index),resource={'type':'record','table_id':table.pk,'id':row.pk})
+        first=add(0)
+        with CaptureQueriesContext(connection) as one:
+            self.assertEqual(listing(self.user,kind='record')['total'],1)
+        for index in range(1,20): add(index)
+        with CaptureQueriesContext(connection) as many:
+            self.assertEqual(listing(self.user,kind='record')['total'],20)
+        self.assertEqual(len(one),len(many))
+        self.role.permissions=['project.view']
+        self.role.save()
+        with self.assertRaises(Notification.DoesNotExist): mark(self.user,{'id':first.pk})
+        self.assertEqual(listing(self.user,kind='record')['total'],0)
+
     def test_revoked_application_and_guest_access(self):
         from pipecloud.models import UserProjectRole
         UserProjectRole.objects.filter(user=self.user,project=self.other).delete()

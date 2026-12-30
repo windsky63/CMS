@@ -3,10 +3,12 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from pipecloud.services.rbac import permissions_for
 from .models import Notification
+from platform_core.role_access import permission_read
 
 API_VERSION=1
 
 
+@permission_read()
 def visible(user,project,resource):
     if not user or not user.is_active or not permissions_for(user,project):return False
     kind=resource.get('type');pk=resource.get('id')
@@ -22,7 +24,6 @@ def visible(user,project,resource):
         except (ValidationError,PermissionDenied,ObjectDoesNotExist):return False
         return True
     if kind=='record':
-        from platform_core.data import DataContext
         from platform_core.form_access import resolve
         from django.core.exceptions import ObjectDoesNotExist,PermissionDenied
         try:

@@ -1,4 +1,5 @@
 """Private resumable uploads: offsets, idempotent retries and permissions checked on every step."""
+from platform_core.role_access import permission_read
 import os
 import json
 from datetime import timedelta
@@ -21,6 +22,7 @@ def path(session):
     return Path(files.storage().path(f'_upload_sessions/{session.pk}.part'))
 
 
+@permission_read()
 def permission(ctx,table_id=None,target_id=None,revision=None):
     if target_id:
         item=files.get(ctx,target_id,write=True)

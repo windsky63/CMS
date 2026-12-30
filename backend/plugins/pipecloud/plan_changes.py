@@ -103,9 +103,8 @@ def change(ctx, key, body, *, withdraw=False):
         for source in sources:
             save(source_repo, source, {'source_type': 'withdrawn-plan', 'source_key': f'withdrawn:{source["id"]}:{source["values"]["source_key"]}'}, source='pipecloud.compute')
         for target_repo, rows in (*groups, (repo, [plan])):
-            for row in rows:
-                with mutation(ctx.user, ctx.project, source='pipecloud.execution'):
-                    record_lifecycle.delete(ctx.project, ctx.user, target_repo.table.pk, row['id'], row['revision'])
+            with mutation(ctx.user, ctx.project, source='pipecloud.execution'):
+                record_lifecycle.delete_many(ctx.project, ctx.user, target_repo.table.pk, rows)
         for row in masters:
             changes = {DATE_FIELDS[key]: '', ORDER_FIELDS[key]: ''}
             if row['values'].get('production_start_stage') == key:

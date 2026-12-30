@@ -1,4 +1,5 @@
 """Common mutation enforcement and history, also used by legacy form endpoints."""
+from platform_core.role_access import permission_read
 from copy import deepcopy
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -108,23 +109,30 @@ def after_update_many(project, table, rows, previous):
 
 
 def trash_summary(table):
-    from hashlib import sha256
-    rows = BusinessTableRow.all_objects.filter(table=table, platform_metadata__deleted_at__isnull=False)
-    digest = sha256()
-    count = 0
-    for pk, revision in rows.order_by('pk').values_list('pk', 'revision').iterator():
-        digest.update(f'{pk}:{revision};'.encode())
-        count += 1
-    return {'count': count, 'version': digest.hexdigest()}
+    from pipecloud.models import BusinessTable
+    from django.db.models import Count, Q
+    data = BusinessTable.objects.filter(pk=table.pk).annotate(
+        total=Count('rows', filter=Q(rows__platform_metadata__deleted_at__isnull=False))
+    ).values('trash_revision','total').get()
+    return {'count': data['total'], 'version': f"{table.pk}:{data['trash_revision']}"}
 
 
+def bump_trash(table):
+    from django.db.models import F
+    from pipecloud.models import BusinessTable
+    BusinessTable.objects.filter(pk=table.pk).update(trash_revision=F('trash_revision') + 1)
+
+
+@permission_read()
 def check_empty_request(project, actor, table, version):
     if not actor or not table or not table.recycle_bin_enabled or table.project_id != project.pk:
         raise PermissionDenied('只允许所属应用清空已启用的回收站')
     from .role_access import require
     require(actor, project, 'form.design', table)
     permissions.authorize(project, actor, table, 'purge')
-    if version != trash_summary(table)['version']:
+    from pipecloud.models import BusinessTable
+    revision = BusinessTable.objects.values_list('trash_revision', flat=True).get(pk=table.pk)
+    if version != f"{table.pk}:{revision}":
         raise ValidationError('回收站内容已变化，请重新选择关闭时的处理方式')
 
 
@@ -137,47 +145,102 @@ def empty_and_disable(project, actor, table, version):
     if table.revision != revision: raise ValidationError('表单设计已变化，请刷新')
     check_empty_request(project, actor, table, version)
     rows = BusinessTableRow.all_objects.filter(table=table, platform_metadata__deleted_at__isnull=False)
-    for pk, row_revision in list(rows.order_by('pk').values_list('pk', 'revision')):
-        delete(project, actor, table.pk, pk, row_revision, purge=True)
+    while True:
+        batch = list(rows.order_by('pk').values('id','revision')[:500])
+        if not batch: break
+        delete_many(project, actor, table.pk, batch, purge=True)
     table.recycle_bin_enabled = False
     # A list loaded while DDL or backfill was running still advertised soft deletion.
     table.revision += 1
     table.save(update_fields=['recycle_bin_enabled', 'revision'])
 
 
-@transaction.atomic
 def delete(project, actor, table_id, row_id, revision, purge=False, *, schema_revision=None):
-    from .form_access import resolve
-    table = resolve(project, table_id, write=True)
-    Project.objects.select_for_update().get(pk=table.project_id)
-    table = resolve(project, table_id, write=True)
-    if table.schema_busy:
-        raise ValidationError('表结构正在升级，暂时不能删除或清理记录')
-    if schema_revision is not None and (type(schema_revision) is not int or schema_revision != table.revision):
-        raise ValidationError('表单设置已变化，请刷新后重新确认删除')
-    if purge and not table.recycle_bin_enabled:
-        raise ValidationError('表单未启用回收站')
-    permanent = purge or not table.recycle_bin_enabled
-    action = 'purge' if purge else 'delete'
-    row = permissions.scoped_rows(project, actor, table, action, include_deleted=purge).get(pk=row_id)
-    if revision != row.revision: raise ValidationError('记录已被修改，请刷新后重试')
-    if row.incoming_links.exists(): raise ValidationError('记录仍被其他表单关联')
-    record_rules.assert_mutable(table, row, deleting=True)
-    with mutation(actor, project, source=current().source):
-        record_rules.validate_record(table, row.values, row.values, row, deleting=True)
-        previous = snapshot(row)
-        if permanent:
-            if purge and not previous['deleted']: raise ValidationError('只允许永久清理回收站中的记录')
-            audit(project, table, row, 'purged', previous)
-            storage.delete_row(table, row)
-            row.delete()
-        else:
-            meta, _ = RecordMetadata.objects.get_or_create(row=row)
-            row.platform_metadata = meta
-            meta.deleted_at = timezone.now(); meta.deleted_by = actor; meta.updated_by = actor
-            meta.save(); row.revision += 1; row.save(update_fields=['revision'])
-            audit(project, table, row, 'deleted', previous)
+    permanent = delete_many(project, actor, table_id, [{'id':row_id,'revision':revision}],
+                            purge=purge, schema_revision=schema_revision)
     return {'deleted': True, 'purged': permanent, 'id': row_id}
+
+
+def delete_many(project, actor, table_id, records, *, purge=False, schema_revision=None):
+    from .write_preparation import prepared_writes
+    from .form_access import resolve
+    records = list(records)
+    if not records: return
+    if len({r['id'] for r in records}) != len(records):
+        raise ValidationError('批量记录不能重复')
+    with prepared_writes(project, [table_id]):
+        table = resolve(project, table_id, write=True)
+        if table.schema_busy:
+            raise ValidationError('表结构正在升级，暂时不能删除或清理记录')
+        if schema_revision is not None and (type(schema_revision) is not int or schema_revision != table.revision):
+            raise ValidationError('表单设置已变化，请刷新后重新确认删除')
+        if purge and not table.recycle_bin_enabled:
+            raise ValidationError('表单未启用回收站')
+        # Unknown hooks may inspect changes made by preceding rows.
+        size = 500 if record_rules.supports_batch_creation() else 1
+        permanent = purge or not table.recycle_bin_enabled
+        query = permissions.scoped_rows(project, actor, table, 'purge' if purge else 'delete', include_deleted=purge)
+        for start in range(0, len(records), size):
+            _delete_batch(project, actor, table, query, records[start:start+size], purge, permanent)
+        if table.recycle_bin_enabled: bump_trash(table)
+        return permanent
+
+
+def _delete_batch(project, actor, table, query, records, purge, permanent):
+    from django.db.models import Exists, OuterRef
+    from pipecloud.models import WorkflowInstance, BusinessTableLink
+    from .events import publish_many
+    ids = [item['id'] for item in records]
+    rows = query.filter(pk__in=ids).select_related('platform_metadata').annotate(
+        _platform_workflow_locked=Exists(WorkflowInstance.objects.filter(
+            row_id=OuterRef('pk'), status__in=['running','approved'])),
+        linked=Exists(BusinessTableLink.objects.filter(target_id=OuterRef('pk'))))
+    found = {row.pk:row for row in rows}
+    if len(found) != len(ids): raise BusinessTableRow.DoesNotExist('记录不存在')
+    # A self-referencing tree may need child-before-parent deletion.
+    if permanent and len(ids)>1 and any(row.linked for row in found.values()):
+        for item in records:
+            _delete_batch(project,actor,table,query,[item],purge,permanent)
+        return
+    action = 'purged' if permanent else 'deleted'
+    revisions, events, existing, missing = [], [], [], []
+    now = timezone.now()
+    for item in records:
+        row = found[item['id']]
+        if type(item.get('revision')) is not int or item['revision'] != row.revision:
+            raise ValidationError('记录已被修改，请刷新后重试')
+        if row.linked: raise ValidationError('记录仍被其他表单关联')
+        record_rules.assert_mutable(table, row, deleting=True)
+        with mutation(actor, project, source=current().source):
+            record_rules.validate_record(table, row.values, row.values, row, deleting=True)
+        before = snapshot(row)
+        if purge and not before['deleted']: raise ValidationError('只允许永久清理回收站中的记录')
+        if not permanent:
+            meta = getattr(row, 'platform_metadata', None)
+            if meta is None:
+                meta = RecordMetadata(row=row)
+                missing.append(meta)
+            else:
+                existing.append(meta)
+            meta.deleted_at = now
+            meta.deleted_by = meta.updated_by = actor
+            row.platform_metadata = meta
+            row.revision += 1
+        revisions.append(RecordRevision(table_id_value=table.pk, row_id_value=row.pk,
+            project_id_value=table.project_id, access_project_id_value=project.pk, actor=actor,
+            actor_name=actor.get_username() if actor else '', source=current().source,
+            action=action, previous=before, current=snapshot(row), schema_revision=table.revision))
+        events.append(dict(table_id=table.pk, row_id=row.pk, project_id=project.pk,
+                           actor_id=actor.pk if actor else None, revision=row.revision))
+    if permanent:
+        storage.delete_rows(table, ids)
+        BusinessTableRow.all_objects.filter(table=table,pk__in=ids).delete()
+    else:
+        if missing: RecordMetadata.objects.bulk_create(missing)
+        if existing: RecordMetadata.objects.bulk_update(existing, ['deleted_at','deleted_by','updated_by'])
+        BusinessTableRow.all_objects.bulk_update(list(found.values()), ['revision'])
+    RecordRevision.objects.bulk_create(revisions, batch_size=500)
+    publish_many('record.' + action, events)
 
 
 @transaction.atomic
@@ -195,6 +258,7 @@ def restore(project, actor, table_id, row_id, revision, schema_revision):
     if not meta or not meta.deleted_at: raise ValidationError('记录不在回收站')
     if row.revision != revision: raise ValidationError('记录版本已变化')
     previous=snapshot(row)
+    bump_trash(table)
     meta.deleted_at = None; meta.deleted_by = None; meta.save(update_fields=['deleted_at','deleted_by'])
     with mutation(actor, project, source='restore', action='restore'):
         restored=save_row(project, table.pk, {'values': row.values, 'revision': revision, 'schemaRevision': schema_revision}, row.pk)

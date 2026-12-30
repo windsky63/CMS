@@ -1,4 +1,5 @@
 """Mapped file imports validated through real writes in rollback-only transactions."""
+from platform_core.role_access import permission_read
 import csv
 import io
 import json
@@ -73,13 +74,12 @@ def _read(ctx,file_id,version,limit):
     return headers,records
 
 
+@permission_read()
 def authorize(ctx,payload):
     if set(payload)!={'token'} or not isinstance(payload['token'],str):raise ValidationError('需要有效导入预检计划')
     plan=decode(ctx,payload['token'])
     table=resolve(ctx.project,plan['table_id'],write=True)
-    DataContext(ctx.user,ctx.project).require('form.view')
-    DataContext(ctx.user,ctx.project).require('form.record.create')
-    if plan['mode']=='update':DataContext(ctx.user,ctx.project).require('form.record.edit')
+    require_import(ctx,table,plan['mode'])
     if table.revision!=plan['schema_revision']:raise ValidationError('表结构已变化，请重新预检')
     files.get(ctx,plan['file_id'])
     return plan
@@ -187,9 +187,17 @@ def _apply_batch(ctx, plan, table, rows, expected):
         return None
 
 
+@permission_read()
+def require_import(ctx, table, mode):
+    from .role_access import require
+    require(ctx.user,ctx.project,'form.view',table)
+    if mode is not None: require(ctx.user,ctx.project,'form.record.create',table)
+    if mode=='update': require(ctx.user,ctx.project,'form.record.edit',table)
+
+
 def inspect(ctx,body):
-    DataContext(ctx.user,ctx.project).require('form.view')
     table=resolve(ctx.project,body.get('table_id'),write=True)
+    require_import(ctx,table,body.get('mode','error') if body.get('mapping') is not None else None)
     item=files.get(ctx,body.get('file_id'));version=item.versions.order_by('-number').first()
     headers,rows=read(ctx,item.pk,version.number,10000 if body.get('bulk') else 500)
     mapping=body.get('mapping')
@@ -201,8 +209,6 @@ def inspect(ctx,body):
         raise ValidationError('流水号由系统生成，不能映射导入列')
     automatic = key is None and mode == 'error' and any(f.get('serial') and f['required'] for f in table.fields)
     if not automatic and (not isinstance(key, str) or key not in fields or not fields[key]['unique'] or not fields[key]['required'] or key not in mapping.values() or mode not in {'error','skip','update'}):raise ValidationError('请选择已映射的必填唯一键及重复处理方式')
-    ctxdata=DataContext(ctx.user,ctx.project);ctxdata.require('form.record.create')
-    if mode=='update':ctxdata.require('form.record.edit')
     plan={'actor':ctx.user.pk,'project':ctx.project.pk,'table_id':table.pk,'schema_revision':table.revision,'file_id':item.pk,'version':version.number,'mapping':mapping,'key':key,'mode':mode}
     if body.get('bulk'):
         from .bulk_imports import create

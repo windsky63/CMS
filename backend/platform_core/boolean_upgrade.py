@@ -1,4 +1,5 @@
 """Explicit, backed-up in-place conversion of text status fields to booleans."""
+from platform_core.role_access import permission_read
 from copy import deepcopy
 import hashlib
 import json
@@ -36,6 +37,7 @@ def boolean_value(value):
     raise ValidationError('无法识别的布尔状态，必须先人工核对')
 
 
+@permission_read()
 def _owner(ctx, table_id):
     for code in ('form.view', 'form.design', 'form.record.edit'):
         require_permission(ctx.user, ctx.project, code)

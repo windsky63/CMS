@@ -1,3 +1,4 @@
+from platform_core.role_access import permission_read
 import json
 from functools import wraps
 from django.core.exceptions import PermissionDenied, ValidationError, ObjectDoesNotExist
@@ -44,7 +45,17 @@ def endpoint(methods):
 @endpoint(['GET','POST'])
 def records(request,ctx,table_id,body):
     spec=json.loads(request.GET.get('spec','{}')) if request.method=='GET' else body
-    return query(ctx,table_id,spec)
+    result = query(ctx,table_id,spec)
+    if 'runtime' in request.GET:
+        # Reuse the row query's authorised descriptor, never trust client-side grants.
+        from hashlib import sha256
+        table = result['table']
+        config = FormBehavior.objects.filter(table_id=table_id).only('revision','transitions','formulas').first()
+        stamp = [ctx.actor.pk,ctx.project.pk,table_id,table['revision'],table['permissions'],config.revision if config else 0]
+        result['runtimeVersion'] = sha256(json.dumps(stamp).encode()).hexdigest()
+        if request.GET['runtime'] != result['runtimeVersion']:
+            result['capabilities'] = runtime_payload(ctx,table['fields'],config,set(table['permissions']))
+    return result
 
 
 @endpoint(['GET','POST'])
@@ -68,7 +79,9 @@ def schema_plans(request,ctx,table_id,body):
 def apply_schema(request,ctx,table_id,body,plan_id):
     from . import schema_upgrade as service
     table=service.owned(ctx,table_id);plan=service.SchemaUpgrade.objects.get(pk=plan_id,table=table)
-    if (plan.defaults or plan.copy_from) and plan.before['rows']>500 and plan.status!='completed':
+    from .trash_jobs import large
+    if plan.status!='completed' and (((plan.defaults or plan.copy_from) and plan.before['rows']>500)
+            or ('empty_trash_version' in plan.before and large(table))):
         job=service.enqueue(ctx,table_id,plan_id)
         return {'plan':service.payload(plan),'job_id':job.pk,'async':True}
     return {'plan':service.payload(service.apply(ctx,table_id,plan_id))}
@@ -90,7 +103,7 @@ def batch_delete(request,ctx,table_id,body):
     if not isinstance(records,list) or not 1<=len(records)<=500:raise ValidationError('每批接受1至500条记录')
     if any(not isinstance(item,dict) or set(item)!={'id','revision'} or type(item['id'])is not int or type(item['revision'])is not int for item in records):raise ValidationError('删除参数须包含记录及版本')
     if len({item['id'] for item in records})!=len(records):raise ValidationError('批量记录不能重复')
-    for item in records:record_lifecycle.delete(ctx.project,ctx.actor,table_id,item['id'],item['revision'],schema_revision=body['schemaRevision'])
+    record_lifecycle.delete_many(ctx.project,ctx.actor,table_id,records,schema_revision=body['schemaRevision'])
     return {'deleted':len(records)}
 
 
@@ -114,13 +127,17 @@ def preview_formulas(request,ctx,table_id,body):
 
 
 @endpoint(['GET'])
+@permission_read()
 def capabilities(request,ctx,table_id,body):
-    from pipecloud.services.rbac import permissions_for
+    from .role_access import scoped_codes
     ctx.require('form.view');table=resolve(ctx.project,table_id)
     config=FormBehavior.objects.filter(table=table).first()
-    from .role_access import allows
-    permissions={code for code in permissions_for(ctx.actor,ctx.project) if allows(ctx.actor,ctx.project,code,table)}
-    return {'actor_id':ctx.actor.pk,'behavior_revision':config.revision if config else 0,'has_formulas':bool(config and config.formulas),'computed_fields':(list(config.formulas) if config else []) + [f['key'] for f in table.fields if f.get('serial')],
+    permissions=scoped_codes(ctx.actor,ctx.project,table) if config and config.transitions else set()
+    return runtime_payload(ctx,table.fields,config,permissions)
+
+
+def runtime_payload(ctx, fields, config, permissions):
+    return {'actor_id':ctx.actor.pk,'behavior_revision':config.revision if config else 0,'has_formulas':bool(config and config.formulas),'computed_fields':(list(config.formulas) if config else []) + [f['key'] for f in fields if f.get('serial')],
         'actions':[{'id':key,'label':value.get('label') or key,'from':value['from'],'to':value['to']}
             for key,value in (config.transitions.items() if config else []) if value['permission'] in permissions and 'form.record.edit' in permissions]}
 

@@ -1,4 +1,5 @@
 """Bounded relation dimensions using authorized correlated subqueries, not Python joins."""
+from platform_core.role_access import permission_read
 from .grouping import group_column
 from django.core.exceptions import ValidationError
 from django.db.models import OuterRef,Subquery,Count,Sum,Avg,Min,Max
@@ -10,6 +11,7 @@ from .field_types import STRUCTURED,NUMERIC
 from .data import describe,query
 
 
+@permission_read()
 def base(ctx,table_id,spec):
     ctx.require('form.view');table=resolve(ctx.project,table_id)
     config=spec.get('related_group')
@@ -39,6 +41,7 @@ def base(ctx,table_id,spec):
     return table,target,remote,rows
 
 
+@permission_read()
 def aggregate(ctx,table_id,spec,*,periods=None):
     if set(spec)-{'filter','group_by','metrics','related_group'}:raise ValidationError('关联指标参数无效')
     table,target,remote,rows=base(ctx,table_id,spec)
@@ -65,6 +68,7 @@ def aggregate(ctx,table_id,spec,*,periods=None):
             'group_by':[name,*group],'metrics':metrics,'related_label':remote['label']}
 
 
+@permission_read()
 def drill(ctx,table_id,spec,values,page=1,*,periods=None):
     table,target,remote,rows=base(ctx,table_id,spec)
     config=spec['related_group'];keys=[config['name'],*spec.get('group_by',[])]

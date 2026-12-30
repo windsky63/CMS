@@ -55,20 +55,19 @@ def layout(request, project_id):
     if not request.user.is_authenticated or not request.user.is_active: return JsonResponse({'error': '请先登录'}, status=401)
     try:
         project = Project.objects.get(pk=project_id)
-        require_permission(request.user, project, 'form.view')
+        from platform_core.role_access import permission_read, require
+        with permission_read():
+            require_permission(request.user, project, 'form.view')
+            if request.method in ('PATCH','DELETE'):
+                require(request.user, project, 'form.design', whole=True)
         deleted_table_id = None
         if request.method == 'DELETE':
-            from platform_core.role_access import require
-            require(request.user, project, 'form.design', whole=True)
             from platform_core.application_menus import remove_node
             from platform_core.context import Context
             body = json.loads(request.body)
             if not isinstance(body, dict): raise ValidationError('请求内容无效')
             deleted_table_id = remove_node(Context(request.user, project), body)
         if request.method == 'PATCH':
-            require_permission(request.user, project, 'form.design')
-            from platform_core.role_access import require
-            require(request.user, project, 'form.design', whole=True)
             body = json.loads(request.body)
             if not isinstance(body, dict): raise ValidationError('请求内容无效')
             with transaction.atomic():
@@ -83,14 +82,15 @@ def layout(request, project_id):
                     menu.nodes = nodes; menu.revision += 1; menu.save()
                 else: ApplicationMenu.objects.create(project=project, nodes=nodes)
         menu = ApplicationMenu.objects.filter(project=project).first()
-        presentations = FormPresentation.objects.filter(table__in=accessible(project, request.user))
-        from platform_core.role_access import filter_menu, allows
-        codes = permissions_for(request.user, project)
-        if not allows(request.user, project, 'form.design', whole=True): codes.discard('form.design')
-        return JsonResponse({'nodes': filter_menu(request.user, project, menu.nodes if menu else []), 'revision': menu.revision if menu else 0,
-            'deleted_table_id': deleted_table_id,
-            'permissions': sorted(codes),
-            'presentations': list(presentations.values('table_id', 'columns', 'views', 'description', 'title_field', 'revision'))}, json_dumps_params={'ensure_ascii': False})
+        with permission_read():
+            presentations = FormPresentation.objects.filter(table__in=accessible(project, request.user))
+            from platform_core.role_access import filter_menu, allows
+            codes = permissions_for(request.user, project)
+            if not allows(request.user, project, 'form.design', whole=True): codes.discard('form.design')
+            return JsonResponse({'nodes': filter_menu(request.user, project, menu.nodes if menu else []), 'revision': menu.revision if menu else 0,
+                'deleted_table_id': deleted_table_id,
+                'permissions': sorted(codes),
+                'presentations': list(presentations.values('table_id', 'columns', 'views', 'description', 'title_field', 'revision'))}, json_dumps_params={'ensure_ascii': False})
     except ProtectedError: return JsonResponse({'error': '表单仍有流程、业务绑定或其他受保护资源，不能删除'}, status=400)
     except TableError as exc: return JsonResponse({'error': str(exc)}, status=400)
     except PermissionDenied as exc: return JsonResponse({'error': str(exc)}, status=403)

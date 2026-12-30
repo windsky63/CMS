@@ -6,8 +6,10 @@ from pipecloud.services.rbac import permissions_for
 from pipecloud.models import Project
 from .models import Notification
 from . import inbox as service
+from platform_core.role_access import permission_read
 
 
+@permission_read()
 def response(request, *, global_scope=False):
     if not request.user.is_authenticated or not request.user.is_active:return JsonResponse({'error':'请先登录'},status=401)
     project=None

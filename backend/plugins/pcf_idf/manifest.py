@@ -1,7 +1,7 @@
 from platform_core.registry import Plugin
 
 plugin = Plugin(
-    id='pcf_idf', version='1.5.2', singleton_application=True,
+    id='pcf_idf', version='1.5.3', singleton_application=True,
     default_application={'name':'PCF/IDF 解析','entry':'/pcf_idf'},
     application_permissions=('pcf_idf.view',),
     urls='plugins.pcf_idf.urls',

@@ -1,4 +1,5 @@
 """Explicit permanent deletion, with a durable journal for post-commit MySQL DDL."""
+from platform_core.role_access import permission_read
 import hashlib
 import json
 import logging
@@ -86,8 +87,9 @@ def protect_default_application(project):
 
 def preview(actor, project):
     protect_default_application(project)
-    require(actor, project, 'project.delete', whole=True)
-    require(actor, project, 'project.view')
+    with permission_read():
+        require(actor, project, 'project.delete', whole=True)
+        require(actor, project, 'project.view')
     owned, _ = graph(project)
     impact, blockers, fingerprint = inspect(project, owned)
     return {'id': project.pk, 'name': project.project_name, 'impact': impact, 'blockers': blockers,
@@ -113,8 +115,9 @@ def cleanup(deletion):
 
 def execute(actor, project, body):
     protect_default_application(project)
-    require(actor, project, 'project.delete', whole=True)
-    require(actor, project, 'project.view')
+    with permission_read():
+        require(actor, project, 'project.delete', whole=True)
+        require(actor, project, 'project.view')
     try: confirmed = signing.loads(body.get('confirmation', ''), salt=SALT, max_age=600)
     except (signing.BadSignature, TypeError): raise ValidationError('删除确认已失效，请重新查看影响清单')
     if confirmed.get('actor') != actor.pk or confirmed.get('project') != project.pk or body.get('name') != project.project_name:

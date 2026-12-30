@@ -18,6 +18,7 @@ def flatten(nodes):
 def cleanup_removed(ctx, previous, current):
     before = {(node['id'], node['kind']): node for node in flatten(previous)}
     after = {(node['id'], node['kind']): node for node in flatten(current)}
+    handlers = []
     for key in before.keys() ^ after.keys():
         node = before.get(key) or after[key]
         if node['kind'] in {'form','group'}:
@@ -25,8 +26,13 @@ def cleanup_removed(ctx, previous, current):
         handler = menu_node_handler(node['kind'])
         if not handler:
             raise ValidationError('对应菜单插件未启用，无法修改此节点')
-        require_permission(ctx.user, ctx.project, handler['permission'])
-        if key in before:
+        handlers.append((handler, node, key in before))
+    from .role_access import permission_read
+    with permission_read():
+        for code in sorted({handler['permission'] for handler, _, _ in handlers}):
+            require_permission(ctx.user, ctx.project, code)
+    for handler, node, removed in handlers:
+        if removed:
             import_string(handler['delete'])(ctx, node)
 
 

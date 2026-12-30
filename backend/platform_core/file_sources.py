@@ -1,4 +1,5 @@
 """Read-only folder browsing and bounded enumeration for file-consuming applications."""
+from platform_core.role_access import permission_read
 from django.core import signing
 from django.core.exceptions import ValidationError
 from django.db import connection
@@ -16,6 +17,7 @@ SALT = 'erp.file-source-selection.v1'
 PAGE_SIZE = 50
 
 
+@permission_read()
 def listing(ctx, params, *, extensions=('pcf', 'idf')):
     require_permission(ctx.user, ctx.project, 'project.view')
     tables = accessible(ctx.project, ctx.user).filter(project=ctx.project)

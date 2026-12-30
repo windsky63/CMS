@@ -1,4 +1,5 @@
 """Scheduled record notifications. Optional version-pinned actions cannot trigger another automatic write."""
+from platform_core.role_access import permission_read
 from datetime import timedelta
 from hashlib import sha256
 import json
@@ -12,6 +13,7 @@ from platform_core.form_access import resolve
 from platform_core.role_access import require
 
 
+@permission_read()
 def authorize(ctx, payload):
     require_permission(ctx.user,ctx.project,'project.edit')
     if (set(payload)-{'table_id','date','days','recipient','filter','action','behavior_revision','schema_revision'} or type(payload.get('table_id')) is not int

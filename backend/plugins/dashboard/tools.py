@@ -1,3 +1,4 @@
+from platform_core.role_access import permission_read
 from django.core.exceptions import ValidationError
 from django.db import connection
 from pipecloud.models import Project
@@ -16,6 +17,7 @@ def authorize_read(ctx,arguments):
 def read(ctx,arguments):return boards.results(ctx)
 
 
+@permission_read()
 def authorize_write(ctx,arguments):
     require_permission(ctx.user,ctx.project,'dashboard.view');require_permission(ctx.user,ctx.project,'dashboard.edit')
     if set(arguments)!={'widgets'}:raise ValidationError('看板工具只接受 widgets 配置')
@@ -40,6 +42,7 @@ def prepare(ctx,arguments):
 def write(ctx,arguments,baseline):return boards.save(ctx,{'revision':baseline['revision'],'widgets':arguments['widgets']})
 
 
+@permission_read()
 def page_arguments(ctx,arguments,*,require_new=True):
     import re
     from copy import deepcopy

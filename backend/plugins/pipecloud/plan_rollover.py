@@ -165,9 +165,8 @@ def retire(ctx, future):
             save(source_repo, source, {'source_type': 'rolled-plan', 'source_key': f'rolled:{source["id"]}:{source["values"]["source_key"]}'}, source='pipecloud.compute')
         plan_repo = Repository(ctx.project, ctx.user, 'PlanRecord')
         for repo, records in (*groups, (plan_repo, [plan])):
-            for row in records:
-                with mutation(ctx.user, ctx.project, source='pipecloud.execution'):
-                    record_lifecycle.delete(ctx.project, ctx.user, repo.table.pk, row['id'], row['revision'])
+            with mutation(ctx.user, ctx.project, source='pipecloud.execution'):
+                record_lifecycle.delete_many(ctx.project, ctx.user, repo.table.pk, records)
 
 
 def run(job, payload):

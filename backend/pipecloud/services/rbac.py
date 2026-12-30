@@ -26,7 +26,8 @@ def permissions_for(user, project):
     if not user or not user.is_authenticated or not user.is_active: return set()
     if user.is_superuser: return set(PERMISSIONS)
     if project is None: return set()
-    return permissions_by_project(user, project).get(getattr(project, 'pk', project), set())
+    from platform_core.role_access import grants
+    return {code for role, _ in grants(user, project) for code in role.permissions if code in PERMISSIONS}
 
 
 def require_permission(user, project, code):

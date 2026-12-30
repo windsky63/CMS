@@ -44,11 +44,12 @@ def records(request,project_id,table_id,row_id=None):
                     defaults=dict(schema_revision=table.revision,definition=definition,revision=body['revision']+1))
             return JsonResponse({'draft':{'definition':draft.definition,'revision':draft.revision,
                 'schema_revision':draft.schema_revision,'updated_at':draft.updated_at} if draft else None})
-        require(user,project,'form.view',table)
-        rows=scoped_rows(project,user,table)
+        from platform_core.role_access import permission_read
+        with permission_read():
+            rows=scoped_rows(project,user,table)
+            if writing: require(user,project,'form.record.edit',table)
         row=(rows.select_for_update() if writing else rows).get(pk=row_id)
         if writing:
-            require(user,project,'form.record.edit',table)
             text=body.get('body')
             if not isinstance(text,str) or not 1<=len(text.strip())<=2000:
                 raise ValidationError('评论应为 1 至 2000 字')

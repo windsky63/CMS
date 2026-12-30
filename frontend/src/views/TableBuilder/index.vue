@@ -1,10 +1,14 @@
 <script setup>
+import { useEditGroup } from '../../platform/designHistory'
+const editGroup = useEditGroup()
+import { uuid } from '../../platform/uuid.js'
 import {listViews,configured} from '../../platform/forms/listViews'
 import RecordCards from './RecordCards.vue'
 import ScheduleView from './ScheduleView.vue'
 import {recordExtensions} from '../../platform/plugins/registry'
 import SummaryRule from './SummaryRule.vue'
 import FieldLimits from './FieldLimits.vue'
+import { showNotice } from '../../platform/feedback'
 import { useConfirmation } from '../../platform/confirmation'
 import { useRecordDeletion } from '../../platform/forms/confirmDeletion'
 const confirmDeletion = useRecordDeletion()
@@ -59,11 +63,34 @@ const canEdit = ref(false)
 const appPermissions=ref([])
 const permissions=computed(()=>active.value?.permissions||appPermissions.value)
 const querySpec=ref({}),selectedRows=ref([]),capabilities=ref({computed_fields:[],actions:[]}),batchOpen=ref(false),batchField=ref(null),batchValue=ref(null),batchClear=ref(false)
-let querySequence=0
+let querySequence=0, runtimeVersion, rowsController
+async function refreshRows(){
+  const current=generation
+  let expected=querySequence+1
+  loading.value=true
+  error.value=''
+  try {
+    await loadRows(current)
+    if(current===generation && expected===querySequence && !rows.value.length && page.value>1){
+      page.value=cursorMode.value?page.value-1:Math.max(1,totalPages.value)
+      expected++
+      await loadRows(current)
+    }
+  } catch(cause) {
+    if(current===generation && expected===querySequence)error.value=cause.message
+  } finally {
+    if(current===generation && expected===querySequence)loading.value=false
+  }
+}
 const batchFields=computed(()=>active.value?.fields.filter(field=>!field.unique&&!field.lookup&&!capabilities.value.computed_fields.includes(field.key)&&!['json','attachment','member'].includes(field.type))||[])
 const currentSelection=computed(()=>rows.value.filter(row=>selectedRows.value.includes(row.id)))
 function toggleAll(value){selectedRows.value=value?rows.value.map(row=>row.id):[]}
-async function applyQuery(spec){querySpec.value=spec;page.value=1;cursorPages.value=['start'];loading.value=true;error.value='';try{await loadRows()}catch(cause){error.value=cause.message}finally{loading.value=false}}
+function applyQuery(spec){
+  querySpec.value=spec
+  page.value=1
+  cursorPages.value=['start']
+  return refreshRows()
+}
 async function applyBatch(deleting=false){
  if(!currentSelection.value.length)return
  const table = active.value, selection = currentSelection.value
@@ -74,10 +101,10 @@ async function applyBatch(deleting=false){
  try{
   if(deleting)await batchDeleteRecords(active.value,currentSelection.value.map(({id,revision})=>({id,revision})))
   else await batchUpdateRecords(active.value,currentSelection.value.map(({id,revision})=>({id,revision,values:{[batchField.value]:batchClear.value?null:batchValue.value}})))
-  if(current===generation){batchOpen.value=false;await loadRows();success.value='批量操作已完成'}
+  if(current===generation){batchOpen.value=false;await refreshRows();success.value='批量操作已完成'}
  }catch(cause){if(current===generation)error.value=cause.message}finally{busy.value=false}
 }
-async function executeAction(row,action){if(!window.confirm(`对这条记录执行“${action.label}”？`))return;const current=generation;busy.value=true;error.value='';try{await runRecordAction(active.value,row,action.id);if(current===generation){viewing.value=null;await loadRows()}}catch(cause){if(current===generation)error.value=cause.message}finally{busy.value=false}}
+async function executeAction(row,action){if(!window.confirm(`对这条记录执行“${action.label}”？`))return;const current=generation;busy.value=true;error.value='';try{await runRecordAction(active.value,row,action.id);if(current===generation){viewing.value=null;await refreshRows()}}catch(cause){if(current===generation)error.value=cause.message}finally{busy.value=false}}
 const allowed=code=>!(code==='form.delete'&&active.value?.design_policy?.delete_locked)&&permissions.value.includes(code)&&(!active.value?.shared||(!['form.design','form.delete'].includes(code)&&(!code.startsWith('form.record.')||active.value.access==='write')))
 const page = ref(1), totalPages = ref(1), total = ref(0)
 const cursorMode=ref(false),cursorPages=ref(['start']),cursorMore=ref(false)
@@ -111,7 +138,7 @@ const schemaProtected=computed(()=>schemaPurpose.value!=='template'&&schema.id&&
 const lockedField = field => schemaProtected.value||storedSchema.value && originalFieldKeys.has(field.key)
 const fillingField = field => !!fieldHistory[field.key]?.mode && fieldHistory[field.key].mode !== 'none'
 const canEditHistory = computed(() => allowed('form.view') && allowed('form.record.edit'))
-const schemaState = () => JSON.stringify({schema, history:fieldHistory})
+const schemaState = computed(() => JSON.stringify({schema, history:fieldHistory}))
 const detailOpen = ref(false), detailRow = ref(null)
 const viewing = ref(null)
 const hasDetails = computed(() => tables.value.some(table => table.id !== active.value?.id && table.owner_project_id === active.value?.owner_project_id && table.fields.some(field => field.reference?.table === `custom:${active.value?.id}`)))
@@ -140,7 +167,7 @@ async function submitExport(format = 'csv') {
   const projectId = selectedProjectId.value
   busy.value = true; error.value = ''
   try {
-    const key = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const key = uuid()
     const exportQuery=Object.fromEntries(Object.entries(querySpec.value).filter(([key])=>['filter','sort','fields'].includes(key)))
     await (format === 'xlsx' ? exportXlsx : exportCsv)(active.value.id, exportQuery, key, `导出 · ${active.value.name}`)
     if (projectId === selectedProjectId.value) success.value = '导出已提交，可在后台管理的任务中心查看进度和下载结果。'
@@ -333,9 +360,9 @@ const hasLinks = computed(() => active.value?.fields.some(field => field.referen
 const shown = value => value === null || value === undefined ? '' : typeof value === 'boolean' ? value ? '是' : '否' : typeof value === 'object' ? JSON.stringify(value) : String(value)
 const undoDesign=ref([]),redoDesign=ref([])
 let lastDesign=''
-watch(()=>schemaOpen.value?schemaState():'',state=>{
+watch(()=>schemaOpen.value?schemaState.value:'',state=>{
  if(!state||state===lastDesign)return
- undoDesign.value=[...undoDesign.value.slice(-49),lastDesign]
+ if(editGroup.begin())undoDesign.value=[...undoDesign.value.slice(-49),lastDesign]
  lastDesign=state;redoDesign.value=[]
 })
 function restoreDraft(definition){
@@ -344,7 +371,8 @@ function restoreDraft(definition){
 }
 function travelDesign(from,to){
  if(!from.length||busy.value)return
- to.push(schemaState())
+ editGroup.reset()
+ to.push(schemaState.value)
  lastDesign=from.pop()
  const saved=JSON.parse(lastDesign)
  Object.assign(schema,saved.schema)
@@ -358,7 +386,7 @@ function designKeys(event){
  if(event.shiftKey)travelDesign(redoDesign.value,undoDesign.value)
  else travelDesign(undoDesign.value,redoDesign.value)
 }
-const schemaDirty = () => schemaOpen.value && schemaState() !== schemaSnapshot.value
+const schemaDirty = () => schemaOpen.value && schemaState.value !== schemaSnapshot.value
 const details=ref({}),recordSession=ref(0),formulaError=ref('')
 const childRelations=computed(()=>tables.value.filter(t=>t.id!==schema.id&&!t.shared).flatMap(t=>t.fields.filter(f=>f.reference?.table===`custom:${schema.id}`).map(f=>({title:t.name+' · '+f.label,value:t.id+':'+f.key,table_id:t.id,field:f.key}))))
 function bindDetail(node,value){
@@ -366,9 +394,9 @@ function bindDetail(node,value){
  if(item)editLayout({id:node.id,patch:{table_id:item.table_id,field:item.field,summary:undefined}})
 }
 function updateDetail(id,value){if(value)details.value[id]=value;else delete details.value[id]}
-const recordState=()=>JSON.stringify({...record,values:Object.fromEntries(Object.entries(record.values).filter(([key])=>!capabilities.value.computed_fields.includes(key)))})
-const recordDirty = () => recordOpen.value && (recordState() !== recordSnapshot.value||Object.keys(details.value).length>0)
-watch(()=>[recordOpen.value,recordState()],(_,__,cleanup)=>{
+const recordState=computed(()=>JSON.stringify({...record,values:Object.fromEntries(Object.entries(record.values).filter(([key])=>!capabilities.value.computed_fields.includes(key)))}))
+const recordDirty = () => recordOpen.value && (recordState.value !== recordSnapshot.value||Object.keys(details.value).length>0)
+watch([recordOpen,recordState],(_,__,cleanup)=>{
  if(!recordOpen.value||!capabilities.value.has_formulas)return
  const controller=new AbortController()
  const timer=setTimeout(async()=>{
@@ -382,9 +410,12 @@ watch(()=>[recordOpen.value,recordState()],(_,__,cleanup)=>{
 const discard = async () => isDiscardingPreview() || !(schemaDirty() || recordDirty()) || await confirmUnsaved()
 
 async function loadCatalog(useProvided = false) {
+  rowsController?.abort()
+  querySequence++
   if(cursorMode.value){cursorPages.value=['start'];page.value=1}
-  if (!selectedProjectId.value) { tables.value = []; targets.value = []; rows.value = []; return }
+  if (!selectedProjectId.value) { loading.value=false; tables.value = []; targets.value = []; rows.value = []; return }
   const current = ++generation
+  runtimeVersion=undefined
   loading.value = true; error.value = ''
   try {
     const [payload, choices] = await Promise.all([useProvided===true&&props.catalog?Promise.resolve(props.catalog):fetchBusinessTables({statistics:false}), fetchDictionaries()])
@@ -401,16 +432,30 @@ async function loadCatalog(useProvided = false) {
 }
 
 async function loadRows(current = generation) {
+  const sequence=++querySequence
   if (!selectedId.value) { rows.value = []; return }
   const tableId = selectedId.value
-  const sequence=++querySequence
   const knownCount=active.value?.rowCount||0,useCursor=!props.designer&&knownCount>10000&&!querySpec.value.sort?.length
   const spec={...querySpec.value,page:page.value,...(useCursor?{cursor:cursorPages.value[page.value-1]||'start'}:{})}
   const live=active.value.fields.filter(f=>f.lookup?.live)
   const expand=[...new Set(live.map(f=>f.lookup.source))].map(field=>({field,fields:live.filter(f=>f.lookup.source===field).map(f=>f.lookup.field)}))
-  const [payload,runtime] = await Promise.all([queryRecords(tableId,{...spec,system:true,expand}),fetchCapabilities(tableId)])
+  rowsController?.abort()
+  const controller=rowsController=new AbortController()
+  let payload, runtime
+  try {
+    payload=await queryRecords(tableId,{...spec,system:true,expand},runtimeVersion,controller.signal)
+    if(controller.signal.aborted || current!==generation)return
+    runtime=payload.capabilities
+    // Tutorial previews and older servers may expose capabilities separately.
+    if(!payload.runtimeVersion)runtime=await fetchCapabilities(tableId)
+  } catch(cause){
+    if(controller.signal.aborted || current!==generation)return
+    throw cause
+  }
   if (sequence!==querySequence || current !== generation || tableId !== selectedId.value) return
-  capabilities.value=runtime;selectedRows.value=[]
+  runtimeVersion=payload.runtimeVersion
+  if(runtime)capabilities.value=runtime
+  selectedRows.value=[]
   cursorMode.value=useCursor;cursorMore.value=!!payload.has_more
   if(useCursor){cursorPages.value[page.value]=payload.next_cursor;payload.table.rowCount=knownCount}
   rows.value = payload.rows; total.value = payload.total??knownCount; page.value = payload.page; totalPages.value = payload.totalPages??1
@@ -421,16 +466,14 @@ async function loadRows(current = generation) {
 async function selectTable(id) {
   if (busy.value || loading.value || !await discard()) return
   selectedId.value = id; page.value = 1;cursorPages.value=['start'];querySpec.value={};selectedRows.value=[]
-  loading.value = true; error.value = ''
-  try { await loadRows() } catch (cause) { error.value = cause.message }
-  finally { loading.value = false }
+  runtimeVersion=undefined
+  await refreshRows()
 }
 
 async function changePage(next) {
   if (busy.value || loading.value) return
-  page.value = next; loading.value = true
-  try { await loadRows() } catch (cause) { error.value = cause.message }
-  finally { loading.value = false }
+  page.value = next
+  await refreshRows()
 }
 
 function addField() {
@@ -472,7 +515,7 @@ function editSchema(table = null, purpose = 'form') {
   schema.recycleBinEnabled = table?.recycleBinEnabled === true
   schema.emptyTrashVersion = null
   schema.layout=JSON.parse(JSON.stringify(table?.layout||[]));selectedLayout.value=null
-  dialogError.value = ''; schemaOpen.value = true; schemaSnapshot.value = schemaState();lastDesign=schemaSnapshot.value;undoDesign.value=[];redoDesign.value=[]
+  dialogError.value = ''; schemaOpen.value = true; schemaSnapshot.value = schemaState.value;editGroup.reset();lastDesign=schemaSnapshot.value;undoDesign.value=[];redoDesign.value=[]
 }
 
 function linkField(field, key) {
@@ -515,7 +558,9 @@ async function submitSchema() {
     const payload = await saveBusinessTable(schema, schema.id)
     if (projectId !== selectedProjectId.value) return
     schemaOpen.value = false; selectedId.value = payload.table.id; page.value = 1
-    success.value = '表结构已保存'; await loadCatalog()
+    success.value = payload.cleanupJobId ? '' : '表结构已保存'
+    if (payload.cleanupJobId) showNotice('warning',uiCopy('清空任务已提交，完成后自动关闭回收站。可在任务中心查看进度。'))
+    await loadCatalog()
     emit('changed', payload.table.id)
   } catch (cause) { dialogError.value = cause.message }
   finally { busy.value = false }
@@ -564,7 +609,7 @@ function editRecord(row = null) {
     const value = row ? row.values[field.key] ?? null : initialValue(field,capabilities.value.actor_id)
     return [field.key, field.reference && value !== null ? String(value) : value]
   }))
-  dialogError.value = ''; recordOpen.value = true; recordSnapshot.value = recordState()
+  dialogError.value = ''; recordOpen.value = true; recordSnapshot.value = recordState.value
   active.value.fields.filter(field => field.reference).forEach(field => searchReference(field))
 }
 
@@ -583,7 +628,7 @@ async function submitRecord() {
       await postJson(`/platform/data/tables/${active.value.id}/master-detail/?${selectedProjectParams()}`,{master:{...record,values,schemaRevision:active.value.revision},details:changes})
     }else await saveBusinessRow(active.value, {...record, values})
     if (projectId !== selectedProjectId.value) return
-    recordOpen.value = false; clearSearches(); success.value = '记录已保存'; await loadCatalog()
+    recordOpen.value = false; clearSearches(); success.value = '记录已保存'; await refreshRows()
   } catch (cause) {
     dialogError.value=cause.message
     const field=active.value.fields.filter(f=>cause.message.includes(f.label)).sort((a,b)=>b.label.length-a.label.length)[0]
@@ -602,7 +647,7 @@ async function removeRow(row) {
   const table = active.value
   if (!await confirmDeletion(table) || table !== active.value) return
   busy.value = true; error.value = ''
-  try { await deleteBusinessRow(active.value, row); await loadCatalog() }
+  try { await deleteBusinessRow(active.value, row); if(table===active.value)await refreshRows() }
   catch (cause) { error.value = cause.message }
   finally { busy.value = false }
 }
@@ -638,7 +683,7 @@ watch(selectedProjectId, () => {
 onBeforeRouteLeave(() => props.embedded ? true : discard())
 function beforeUnload(event) { if (schemaDirty() || recordDirty()) { event.preventDefault(); event.returnValue = '' } }
 onMounted(() => { if (props.templateOnly) editSchema(null,'template'); window.addEventListener('beforeunload', beforeUnload); window.addEventListener('pipecloud:tables-change', loadCatalog); loadCatalog(true) })
-onBeforeUnmount(() => { generation++; clearSearches(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('pipecloud:tables-change', loadCatalog) })
+onBeforeUnmount(() => { generation++; rowsController?.abort(); clearSearches(); window.removeEventListener('beforeunload', beforeUnload); window.removeEventListener('pipecloud:tables-change', loadCatalog) })
 defineExpose({ createForm: () => editSchema(), discard })
 </script>
 
@@ -685,7 +730,7 @@ defineExpose({ createForm: () => editSchema(), discard })
           <v-btn v-if="!embedded&&allowed('form.delete')" icon="mdi-delete-outline" variant="text" color="error" :aria-label="$label(&quot;删除当前表&quot;)" :disabled="busy || loading" @click="removeTable" />
         </div>
       </div>
-      <RecordArchive v-if="trashOpen && canUseTrash" mode="trash" :table="active" :can-delete="allowed('form.record.delete')" @busy="trashBusy=$event" @changed="loadCatalog" />
+      <RecordArchive v-if="trashOpen && canUseTrash" mode="trash" :table="active" :can-delete="allowed('form.record.delete')" @busy="trashBusy=$event" @changed="refreshRows" />
       <template v-else>
       <p v-if="embedded && description" class="mb-4">{{ description }}</p>
       <div v-if="tables.length && !embedded" class="builder-table-picker">
@@ -715,7 +760,7 @@ defineExpose({ createForm: () => editSchema(), discard })
             <td v-if="!designer&&(allowed('form.record.edit')||allowed('form.record.delete'))"><v-checkbox-btn v-model="selectedRows" :value="row.id" :aria-label="$label(&quot;选择记录 {p0}&quot;,{p0:(row.id)})" :disabled="busy||loading"/></td>
             <td v-for="(field,col) in visibleFields" :key="field.key" :class="{pinned:freeze&&col===0}"><FieldDisplay :field="field" :row="row"/></td>
             <td v-if="capabilities.actions.length"><v-chip size="small">{{row.state}}</v-chip><v-btn v-for="action in capabilities.actions.filter(item=>item.from.includes(row.state)&&allowed('form.record.edit'))" :key="action.id" size="small" variant="text" :disabled="busy||loading" @click="executeAction(row,action)">{{action.label}}</v-btn></td>
-            <td class="builder-row-actions"><v-btn v-if="treeField" variant="text" size="small" @click="showChildren(row)">{{ $label('查看下级') }}</v-btn><v-btn size="small" variant="text" color="primary" :disabled="busy||loading" data-tour="record-view" @click="viewing=row"> {{ $label("查看") }} </v-btn><v-btn v-if="hasDetails" size="small" variant="text" :disabled="busy || loading" @click="detailRow = row; detailOpen = true"> {{ $label("明细") }} </v-btn><component v-for="action in recordActions.filter(a=>!a.permission||allowed(a.permission))" :key="action.id" :is="action.component" :record="row" :table="active" :project-id="selectedProjectId" @changed="loadCatalog"/><v-btn v-if="allowed('form.record.edit')" size="small" variant="text" color="primary" :disabled="busy || loading" @click="editRecord(row)"> {{ $label("编辑") }} </v-btn><v-btn v-if="hasLinks" size="small" variant="text" :disabled="busy || loading" @click="showLinks(row)"> {{ $label("查看关联") }} </v-btn><v-btn size="small" variant="text" :disabled="busy || loading" @click="showArchive(row)"> {{ $label("历史") }} </v-btn><v-btn v-if="allowed('form.record.delete')" size="small" variant="text" color="error" :disabled="busy || loading" @click="removeRow(row)"> {{ $label("删除") }} </v-btn></td>
+            <td class="builder-row-actions"><v-btn v-if="treeField" variant="text" size="small" @click="showChildren(row)">{{ $label('查看下级') }}</v-btn><v-btn size="small" variant="text" color="primary" :disabled="busy||loading" data-tour="record-view" @click="viewing=row"> {{ $label("查看") }} </v-btn><v-btn v-if="hasDetails" size="small" variant="text" :disabled="busy || loading" @click="detailRow = row; detailOpen = true"> {{ $label("明细") }} </v-btn><component v-for="action in recordActions.filter(a=>!a.permission||allowed(a.permission))" :key="action.id" :is="action.component" :record="row" :table="active" :project-id="selectedProjectId" @changed="refreshRows"/><v-btn v-if="allowed('form.record.edit')" size="small" variant="text" color="primary" :disabled="busy || loading" @click="editRecord(row)"> {{ $label("编辑") }} </v-btn><v-btn v-if="hasLinks" size="small" variant="text" :disabled="busy || loading" @click="showLinks(row)"> {{ $label("查看关联") }} </v-btn><v-btn size="small" variant="text" :disabled="busy || loading" @click="showArchive(row)"> {{ $label("历史") }} </v-btn><v-btn v-if="allowed('form.record.delete')" size="small" variant="text" color="error" :disabled="busy || loading" @click="removeRow(row)"> {{ $label("删除") }} </v-btn></td>
           </tr>
           <tr v-if="!rows.length"><td :colspan="visibleFields.length+1+((!designer&&(allowed('form.record.edit')||allowed('form.record.delete')))?1:0)+(capabilities.actions.length?1:0)" class="builder-empty-row">{{allowed('form.record.create')?$label("暂无记录，点击“新增记录”开始填写。"):$label("暂无记录。")}}</td></tr>
         </tbody>
@@ -752,7 +797,7 @@ defineExpose({ createForm: () => editSchema(), discard })
   <v-dialog v-model="batchOpen" max-width="560" :persistent="busy"><v-card :title="$label(&quot;批量修改&quot;)"><v-card-text><v-alert v-if="error" type="error" class="mb-3">{{$label(error)}}</v-alert><p class="mb-3"> {{ $label("修改当前页选中的") }} {{selectedRows.length}} {{ $label("条记录，同一字段填写相同值。操作在一个事务中执行。") }} </p><v-select v-model="batchField" :items="batchFields" item-title="label" item-value="key" :label="$label(&quot;修改字段&quot;)" :disabled="busy" @update:model-value="batchValue=null"/><v-checkbox v-model="batchClear" :label="$label(&quot;清空该字段&quot;)" :disabled="busy"/><FieldValue v-if="batchField&&!batchClear" v-model="batchValue" :field="batchFields.find(field=>field.key===batchField)" :table="active" :label="$label(&quot;统一填写值&quot;)" :disabled="busy"/></v-card-text><v-card-actions><v-spacer/><v-btn :disabled="busy" @click="batchOpen=false"> {{ $label("取消") }} </v-btn><v-btn :loading="busy" :disabled="!batchField" color="primary" @click="applyBatch(false)"> {{ $label("确认批量修改") }} </v-btn></v-card-actions></v-card></v-dialog>
   <ImportDialog v-model="importOpen" :table="active" />
   <SchemaUpgradeDialog v-model="upgradeOpen" :table="schemaBase" :plan="historyPlan" @applied="appliedHistory" />
-  <DetailDialog v-model="detailOpen" :actor-id="capabilities.actor_id" :table="active" :row="detailRow" :tables="tables" :permissions="permissions" @changed="loadCatalog" />
+  <DetailDialog v-model="detailOpen" :actor-id="capabilities.actor_id" :table="active" :row="detailRow" :tables="tables" :permissions="permissions" @changed="refreshRows" />
   <component :is="embedded && designer ? 'div' : VDialog" :model-value="schemaOpen" :persistent="busy" max-width="1080" scrollable @update:model-value="value => { if (!value) closeDialog('schema') }">
     <v-card v-if="schemaOpen" class="builder-dialog" @keydown="designKeys" :class="{'visual-builder':designer,'template-designer':schemaPurpose==='template'}" elevation="0">
       <div class="builder-dialog-head"><div><h2>{{ schemaPurpose === 'template' ? $label("设计表单模板") : schema.id ? $label("设计表结构") : $label("创建业务表") }}</h2><p> {{ $label("设置字段和键，让独立的业务表彼此关联。") }} </p></div><v-btn v-if="!designer || schemaPurpose==='template'" icon="mdi-close" variant="text" :aria-label="$label(&quot;关闭表结构设计&quot;)" :disabled="busy" @click="closeDialog('schema')" /></div>

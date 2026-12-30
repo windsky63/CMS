@@ -1,10 +1,11 @@
 """Atomic master-detail operations on existing form reference contracts."""
+from platform_core.role_access import permission_read
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from pipecloud.models import Project
 from .data import write,query,batch
 from .form_access import resolve
-from .record_lifecycle import delete
+from .record_lifecycle import delete_many
 
 
 def relation(ctx,master,table_id,field_key,write_access=False):
@@ -53,6 +54,7 @@ def summary(ctx,master_id,row_id,node_id):
     return {'value':result['groups'][0]['summary'],'name':child.name+' · '+label,'op':metric['op']}
 
 
+@permission_read()
 def children(ctx,master_id,row_id,child_id,field_key):
     ctx.require('form.view');master=resolve(ctx.project,master_id)
     from .data_access import scoped_rows
@@ -90,7 +92,11 @@ def _save(ctx,master_id,body):
         if value is None:raise ValidationError('主记录关联键为空')
         records=group.get('records',[])
         if not isinstance(records,list):raise ValidationError('明细记录格式无效')
-        saved=[];pending=[]
+        saved=[];pending=[];deleting=[]
+        def flush_deletes():
+            if deleting:
+                delete_many(ctx.project,ctx.actor,child.pk,deleting,schema_revision=group.get('schemaRevision') or 0)
+                deleting.clear()
         existing = {item.pk: item for item in child.rows.filter(pk__in=[record.get('id') for record in records if isinstance(record, dict) and record.get('id')])}
         def flush():
             if pending:
@@ -120,10 +126,12 @@ def _save(ctx,master_id,body):
             if record.get('delete'):
                 if not pk:raise ValidationError('删除明细须提供记录标识')
                 flush()
-                delete(ctx.project,ctx.actor,child.pk,pk,record.get('revision'),schema_revision=group.get('schemaRevision') or 0);continue
+                deleting.append(record);continue
+            flush_deletes()
             values=record.get('values',{})
             if not isinstance(values,dict):raise ValidationError('明细字段无效')
             pending.append({'id':pk,'revision':record.get('revision'),'values':{**values,field['key']:value}})
+        flush_deletes()
         flush()
         results.append({'table_id':child.pk,'rows':saved})
     return {'master':master_result,'details':results}

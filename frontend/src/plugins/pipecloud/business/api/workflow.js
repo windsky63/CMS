@@ -1,3 +1,4 @@
+import { uuid } from '../../../../platform/uuid.js'
 import { API_PREFIX, postJson, requestJson } from './http'
 import { submitJob } from '../../../../platform/jobs/api'
 import { uploadFilesRequest } from './uploads'
@@ -9,7 +10,7 @@ export function fetchSummary(params, options = {}) {
 
 export function runWorkflowAction(projectId, action, options) {
   if (action === 'prefab-weld-library') {
-    const key = globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`
+    const key = uuid()
     return submitJob(projectId, 'pipecloud.initialize', options, `initialize:${key}`)
   }
   if (action === 'material-locking') return submitJob(projectId, 'pipecloud.material_lock', options)

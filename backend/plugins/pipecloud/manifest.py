@@ -1,7 +1,7 @@
 from platform_core.registry import Plugin
 
 plugin = Plugin(
-    id='pipecloud', version='3.4.9', requires=('listing', 'pcf_idf', 'dashboard'),
+    id='pipecloud', version='3.4.10', requires=('listing', 'pcf_idf', 'dashboard'),
     application_extension={'name': 'PipeCloud', 'entry': '/pipecloud', 'permission': 'pipecloud.configure'},
     application_permissions=('pipecloud.view', 'form.view'),
     application_initializer='plugins.pipecloud.bootstrap.initialize',

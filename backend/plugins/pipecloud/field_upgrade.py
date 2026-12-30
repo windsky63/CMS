@@ -1,4 +1,5 @@
 """Explicit configuration upgrade for the legacy text welding-status column."""
+from platform_core.role_access import permission_read
 import json
 
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
@@ -16,9 +17,10 @@ from .models import FormBinding
 @require_http_methods(['GET', 'POST'])
 def endpoint(request):
     try:
-        ctx = Context.from_request(request, None, plugin_id='pipecloud')
-        for code in ('project.edit', 'form.design', 'form.record.edit', 'pipecloud.configure'):
-            require_permission(ctx.user, ctx.project, code)
+        with permission_read():
+            ctx = Context.from_request(request, None, plugin_id='pipecloud')
+            for code in ('project.edit', 'form.design', 'form.record.edit', 'pipecloud.configure'):
+                require_permission(ctx.user, ctx.project, code)
         binding = FormBinding.objects.select_related('table').get(workspace__project=ctx.project, role='WeldingPlanRow')
         if binding.table.project_id != ctx.project.pk:
             raise PermissionDenied('业务状态表单不属于当前应用')

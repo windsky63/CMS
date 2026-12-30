@@ -42,9 +42,11 @@ def enable_application_plugin(project, actor, plugin_id):
     from .applications import initialize_application
     plugin = extension_for(plugin_id)
     from .role_access import require
-    require(actor, project, 'form.design', whole=True)
-    for code in ('project.view', 'project.edit', 'form.design', plugin.application_extension['permission']):
-        require_permission(actor, project, code)
+    from .role_access import permission_read
+    with permission_read():
+        require(actor, project, 'form.design', whole=True)
+        for code in ('project.view', 'project.edit', 'form.design', plugin.application_extension['permission']):
+            require_permission(actor, project, code)
     registration, _ = ApplicationPlugin.objects.get_or_create(project=project, plugin_id=plugin.id)
     initialize_application(plugin, registration)
     return registration

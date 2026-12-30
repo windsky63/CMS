@@ -34,8 +34,9 @@ class ProjectAccessMiddleware:
             return JsonResponse({'error': '此操作需要系统管理员权限或明确的项目范围'}, status=403)
         from pipecloud.services.rbac import permissions_for, endpoint_permission
         required = endpoint_permission(suffix, getattr(view,'__name__',''), request.method)
-        if suffix.endswith('data-dashboard/save/') and {'dashboard.edit','dashboard.pages'} & permissions_for(request.user,project): return None
-        if required not in permissions_for(request.user, project): return JsonResponse({'error': '没有执行当前行为的权限', 'permission':required}, status=403)
+        codes = permissions_for(request.user, project)
+        if suffix.endswith('data-dashboard/save/') and {'dashboard.edit','dashboard.pages'} & codes: return None
+        if required not in codes: return JsonResponse({'error': '没有执行当前行为的权限', 'permission':required}, status=403)
         return None
 
 WRITE_METHODS = {'POST', 'PUT', 'PATCH', 'DELETE'}

@@ -1,4 +1,6 @@
 <script setup>
+import { frameText } from './frameText.js'
+import { uuid } from '../../platform/uuid.js'
 import ActionDrawer from '../../components/ActionDrawer.vue'
 import {language as uiLocale} from '../../i18n'
 import {computed,ref,reactive,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
@@ -31,22 +33,66 @@ watch(input,()=>nextTick(resizeComposer))
 async function copyMessage(message,index){try{await navigator.clipboard.writeText(message.content);copiedMessage.value=index;copyError.value='';clearTimeout(copiedTimer);copiedTimer=setTimeout(()=>{copiedMessage.value=null},2000)}catch{copyError.value='复制失败，请选中回答内容后复制。'}}
 function jumpToLatest(){followBottom.value=true;scroll()}
 function rotateQuestions(){const offset=Math.floor(Math.random()*questions.length);quickQuestions.value=[...questions.slice(offset),...questions.slice(0,offset)].slice(0,4)}
-async function persist(){if(!historyReady.value||!persistenceReady.value)return;try{await saveAssistantHistory(conversations.value.map(({id,title,messages})=>({id,title,messages:messages.slice(-100).map(({role,content,references})=>({role,content:content.slice(0,role==='user'?4000:24000),references:references||[]}))})),historyOwner.value);historyError.value=''}catch(cause){historyError.value=cause.message}}
-function newConversation(){if(applying.value)return;const empty=conversations.value.find(item=>!item.messages.length);if(!empty&&conversations.value.length>=20){historyError.value='最多保留 20 个会话，请先删除不需要的聊天。';return}reset();const item=empty||{id:crypto.randomUUID(),title:'',messages:[]};if(!empty)conversations.value=[item,...conversations.value];activeId.value=item.id;historyOpen.value=false;persist()}
-function selectConversation(item){if(applying.value)return;generation++;controller?.abort();activeId.value=item.id;plans.value=[];proposal.value=null;completedAction.value=null;error.value='';busy.value=false;input.value='';historyOpen.value=false;persist();scroll()}
-function deleteConversation(item){if(busy.value||applying.value)return;conversations.value=conversations.value.filter(row=>row.id!==item.id);if(activeId.value===item.id){activeId.value=conversations.value[0]?.id||'';if(!activeId.value)newConversation()}persist()}
+let historyRevision=0, saving=false, queued=false
+const changed = new Set()
+async function persist(id=activeId.value){
+ if(!historyReady.value||!persistenceReady.value)return
+ if(id)changed.add(id)
+ queued=true
+ if(saving)return
+ saving=true
+ try{
+  while(queued){
+   queued=false
+   const ids=new Set(changed)
+   changed.clear()
+   const order=conversations.value.map(item=>item.id)
+   const changes=conversations.value.filter(item=>ids.has(item.id)).map(({id,title,messages})=>({
+    id,title,messages:messages.slice(-100).map(({role,content,references})=>({
+     role,content:content.slice(0,role==='user'?4000:24000),references:references||[]
+    }))
+   }))
+   try{
+    const result=await saveAssistantHistory({order,changes,revision:historyRevision},historyOwner.value)
+    historyRevision=result.revision
+    historyError.value=''
+   }catch(cause){
+    for(const id of ids)changed.add(id)
+    historyError.value=cause.message
+    if(cause.status===409)persistenceReady.value=false
+    break
+   }
+  }
+ }finally{saving=false}
+}
+function newConversation(){if(applying.value)return;const empty=conversations.value.find(item=>!item.messages.length);if(!empty&&conversations.value.length>=20){historyError.value='最多保留 20 个会话，请先删除不需要的聊天。';return}reset();const item=empty||{id:uuid(),title:'',messages:[]};if(!empty)conversations.value=[item,...conversations.value];activeId.value=item.id;historyOpen.value=false;if(!empty)persist()}
+function selectConversation(item){
+ if(applying.value)return
+ if(activeId.value!==item.id){reset();activeId.value=item.id;scroll()}
+ historyOpen.value=false
+}
+function deleteConversation(item){if(busy.value||applying.value)return;conversations.value=conversations.value.filter(row=>row.id!==item.id);if(activeId.value===item.id){activeId.value=conversations.value[0]?.id||'';if(!activeId.value)return newConversation()}persist(null)}
 async function showReference(reference){try{documentSection.value=await fetchAssistantDocument(reference)}catch(cause){error.value=cause.message}}
 const plans=ref([]),applying=ref(false)
 const completedAction=ref(null)
 const toolLabel=name=>({dashboard_plan_page:'新建看板页面',dashboard_plan_metrics:'更新看板配置'}[name]||name)
 const previewWidgets=plan=>plan.preview?.page_id?(plan.preview.widgets||[]).filter(widget=>widget.id.startsWith('p'+plan.preview.page_id.replaceAll('-','_')+'__')):plan.preview?.widgets||[]
-let controller,generation=0
-function reset(){generation++;controller?.abort();plans.value=[];proposal.value=null;completedAction.value=null;input.value='';error.value='';busy.value=false}
+let controller, activeStream, generation=0, disposed=false
+function interruptReply(){
+ if(!busy.value)return
+ activeStream?.flush()
+ const reply=messages.value.at(-1)
+ if(reply?.role==='assistant'&&!reply.content)reply.content='已停止生成。'
+ controller?.abort()
+ busy.value=false
+ persist()
+}
+function reset(){interruptReply();generation++;plans.value=[];proposal.value=null;completedAction.value=null;input.value='';error.value='';busy.value=false}
 watch(selectedProjectId,()=>{reset();if(historyReady.value)newConversation()})
-onBeforeUnmount(()=>{generation++;controller?.abort();clearTimeout(copiedTimer)})
+onBeforeUnmount(()=>{disposed=true;interruptReply();generation++;clearTimeout(copiedTimer)})
 onMounted(async()=>{
- try{status.value=await fetchAssistantStatus()}catch{status.value=null}
- try{const data=await fetchAssistantHistory();persistenceReady.value=true;historyOwner.value=data.storageScope;conversations.value=data.conversations||[];activeId.value=conversations.value[0]?.id||'';historyReady.value=true;if(!activeId.value)newConversation()}catch(cause){historyError.value=cause.message;conversations.value=[{id:crypto.randomUUID(),title:'',messages:[]}];activeId.value=conversations.value[0].id;historyReady.value=true}
+ fetchAssistantStatus().then(data=>{status.value=data}).catch(()=>{status.value=null})
+ try{const data=await fetchAssistantHistory();if(disposed)return;historyRevision=data.revision||0;persistenceReady.value=true;historyOwner.value=data.storageScope;conversations.value=data.conversations||[];activeId.value=conversations.value[0]?.id||'';historyReady.value=true;if(!activeId.value)newConversation()}catch(cause){historyError.value=cause.message;conversations.value=[{id:uuid(),title:'',messages:[]}];activeId.value=conversations.value[0].id;historyReady.value=true}
 })
 async function scroll(){await nextTick();if(followBottom.value&&messageList.value)messageList.value.scrollTop=messageList.value.scrollHeight}
 watch(()=>messages.value.at(-1)?.content,scroll)
@@ -62,18 +108,19 @@ async function send(){
  messages.value.push({role:'user',content:input.value.trim()});input.value=''
  const history=messages.value.filter(item=>item.content.trim()).slice(-9).map(({role,content})=>({role,content:content.slice(0,4000)}))
  const reply=reactive({role:'assistant',content:'',references:[]});messages.value.push(reply);scroll();controller=new AbortController()
+ const stream=activeStream=frameText(text=>{if(current===generation)reply.content+=text})
  try{await askAssistant(history,{projectId:selectedProjectId.value,route:route.path,locale:language.value},controller.signal,(kind,data)=>{
   if(current!==generation)return
   if(kind==='source')reply.references.push(data)
-  if(kind==='delta')reply.content+=data.content||''
-  if(kind==='reset')reply.content=''
+  if(kind==='delta')stream.append(data.content||'')
+  if(kind==='reset'){stream.clear();reply.content=''}
   if(kind==='status')pending.value=translateUi(data.message)||pending.value
   if(kind==='error')error.value=data.message||data.error||'请求失败'
   if(kind==='action_plan')plans.value.push(data)
   if(kind==='table_preview')proposal.value=data
-  if(kind==='done'){if(data.answer)reply.content=data.answer;if(data.tableProposal)proposal.value=data.tableProposal}
+  if(kind==='done'){stream.flush();if(data.answer)reply.content=data.answer;if(data.tableProposal)proposal.value=data.tableProposal}
  })}catch(cause){if(current===generation&&cause.name!=='AbortError')error.value=cause.message}
- finally{if(current===generation){if(!reply.content)reply.content=controller.signal.aborted?'已停止生成。':plans.value.length||proposal.value?'操作计划已准备，请审阅后确认。':'暂未收到回答，请重试。';busy.value=false;pending.value='';scroll();persist()}}
+ finally{stream.flush();if(current===generation){activeStream=null;if(!reply.content)reply.content=controller.signal.aborted?'已停止生成。':plans.value.length||proposal.value?'操作计划已准备，请审阅后确认。':'暂未收到回答，请重试。';busy.value=false;pending.value='';scroll();persist()}}
 }
 async function apply(){if(applying.value)return;const current=generation;applying.value=true;try{const response=await postJson(`/business-tables/apply-proposal/?project_id=${selectedProjectId.value}`,{token:proposal.value.token});if(current===generation){if(response.table?.id)completedAction.value={title:'表单已创建',path:`/apps/${selectedProjectId.value}?form=${response.table.id}`};proposal.value=null;notice('业务表已创建。')}}catch(cause){if(current===generation)error.value=cause.message}finally{applying.value=false}}
 function keydown(event){if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();send()}}

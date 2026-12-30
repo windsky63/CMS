@@ -215,11 +215,11 @@ class CommonDataTests(TransactionTestCase):
         self.assertEqual(response.status_code,400,response.content)
         with self.assertRaises(PermissionDenied):
             empty_and_disable(self.project,self.viewer,self.table,summary['version'])
-        original = storage.delete_row
-        def fail_second(table, row):
-            if row.pk == b['id']: raise ValidationError('删除中断')
-            original(table, row)
-        with patch.object(storage,'delete_row',side_effect=fail_second), self.assertRaises(ValidationError):
+        original = storage.delete_rows
+        def fail_after_delete(table, ids):
+            original(table, ids)
+            raise ValidationError('删除中断')
+        with patch.object(storage,'delete_rows',side_effect=fail_after_delete), self.assertRaises(ValidationError):
             empty_and_disable(self.project,self.admin,self.table,summary['version'])
         self.table.refresh_from_db()
         self.assertTrue(self.table.recycle_bin_enabled)

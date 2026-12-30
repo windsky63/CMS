@@ -1,4 +1,5 @@
 """One successful initialization import per CMS application, with a private file preview."""
+from platform_core.role_access import permission_read
 from datetime import date, datetime
 from pathlib import PurePath
 from uuid import uuid4
@@ -54,6 +55,7 @@ def table_previews(rows):
     return result
 
 
+@permission_read()
 def assert_importable(ctx):
     for code in ('pipecloud.run', 'project.view', 'form.view', 'form.record.create', 'form.record.edit'):
         require_permission(ctx.user, ctx.project, code)

@@ -1,4 +1,5 @@
 """PipeCloud business endpoints backed by authorized CMS forms."""
+from platform_core.role_access import permission_read
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -67,6 +68,7 @@ def table_payload(project, actor, key, params):
             'readOnly': True}
 
 
+@permission_read()
 def library_queryset(project, actor, key):
     repo = Repository(project, actor, LIBRARIES[key][1])
     rows = scoped_rows(project, actor, repo.table)

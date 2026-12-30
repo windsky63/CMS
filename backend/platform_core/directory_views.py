@@ -31,9 +31,10 @@ def endpoint(methods):
 
 @endpoint(['GET'])
 def catalog(request,ctx,body):
-    from .preset_roles import global_allows
+    from .preset_roles import global_codes
+    codes=global_codes(ctx.user, ['directory.manage','directory.delete'])
     return {**service.catalog(ctx,request.GET.get('page',1),request.GET.get('q','')),
-            'can_manage': global_allows(ctx.user, 'directory.manage'), 'can_delete': global_allows(ctx.user, 'directory.delete')}
+            'can_manage': 'directory.manage' in codes, 'can_delete': 'directory.delete' in codes}
 
 
 @endpoint(['GET'])

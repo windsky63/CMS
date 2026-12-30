@@ -1,4 +1,5 @@
 """PipeCloud defaults rendered and edited by the standard application dashboard."""
+from platform_core.role_access import permission_read
 from copy import deepcopy
 
 from django.core.exceptions import ValidationError
@@ -11,6 +12,7 @@ from .models import FormBinding, MenuProvisioningAudit
 PAGE_ID = 'pipecloud-dashboard'
 
 
+@permission_read()
 def authorize_panel(ctx,options=None):
     if options:raise ValidationError('此业务面板不接受额外参数')
     from platform_core.applications import require_application

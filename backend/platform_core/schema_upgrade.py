@@ -1,4 +1,5 @@
 """Explicit additive upgrades. DDL is recoverable; backfill is transactional."""
+from platform_core.role_access import permission_read
 from contextlib import contextmanager
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db import connection,transaction
@@ -10,6 +11,7 @@ from .models import SchemaUpgrade,FormConfigurationAudit
 from .role_access import require
 
 
+@permission_read()
 def owned(ctx,table_id):
     ctx.require('form.design')
     table=BusinessTable.objects.get(pk=table_id,project=ctx.project)
@@ -58,8 +60,9 @@ def propose(ctx,table_id,body):
     total=table.rows.count()
     if (defaults or copies) and total>10000:raise ValidationError('单个升级计划最多回填 10000 条，请制定更大规模的独立升级方案')
     if defaults or copies:
-        ctx.require('form.record.edit');ctx.require('form.view')
-        require(ctx.actor, ctx.project, 'form.record.edit', table)
+        with permission_read():
+            require(ctx.actor, ctx.project, 'form.view', table)
+            require(ctx.actor, ctx.project, 'form.record.edit', table)
     errors=[]
     if copies:
         for pk,values in table.rows.values_list('pk','values').iterator(chunk_size=500):
@@ -99,8 +102,9 @@ def apply(ctx,table_id,plan_id,job=None):
     plan=SchemaUpgrade.objects.get(pk=plan_id,table=table)
     if plan.status=='completed':return plan
     if plan.defaults or plan.copy_from:
-        ctx.require('form.record.edit');ctx.require('form.view')
-        require(ctx.actor, ctx.project, 'form.record.edit', table)
+        with permission_read():
+            require(ctx.actor, ctx.project, 'form.view', table)
+            require(ctx.actor, ctx.project, 'form.record.edit', table)
     if (plan.defaults or plan.copy_from) and plan.before['rows']>500 and job is None:raise ValidationError('超过 500 行的回填必须通过后台任务执行')
     if connection.in_atomic_block:raise ValidationError('MySQL 结构升级必须在外层事务外执行')
     with lock(table.pk):
@@ -190,13 +194,14 @@ def backfill_batches(ctx,table,plan,job):
             plan.last_row_id=rows[-1].pk;plan.processed+=len(rows);plan.status='backfill';plan.save()
 
 
+@permission_read()
 def authorize_job(ctx,payload):
     if set(payload)!={'table_id','plan_id'} or any(type(value)is not int for value in payload.values()):raise ValidationError('升级任务参数无效')
     from .data import DataContext
     context=DataContext(ctx.user,ctx.project,'schema_upgrade')
     table=owned(context,payload['table_id']);plan=SchemaUpgrade.objects.get(pk=payload['plan_id'],table=table)
     if plan.defaults or plan.copy_from:
-        context.require('form.view');context.require('form.record.edit')
+        require(context.actor, context.project, 'form.view', table)
         require(context.actor, context.project, 'form.record.edit', table)
     return context,plan
 

@@ -1,1 +1,1 @@
-export default {id:'assistant',version:'2.2.3',apiVersion:1,requires:['dashboard'],toolbarPanels:[{id:'assistant-header',load:()=>import('./HeaderAssistant.vue')}],routes:[{path:'/ai',component:()=>import('./Assistant.vue')}]}
+export default {id:'assistant',version:'2.2.4',apiVersion:1,requires:['dashboard'],toolbarPanels:[{id:'assistant-header',load:()=>import('./HeaderAssistant.vue')}],routes:[{path:'/ai',component:()=>import('./Assistant.vue')}]}

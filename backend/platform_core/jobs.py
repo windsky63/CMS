@@ -1,4 +1,5 @@
 """Durable application jobs. MySQL leases fence stale workers and atomic writes."""
+from platform_core.role_access import permission_read
 import json
 import re
 import uuid
@@ -31,6 +32,7 @@ def definitions():
     result['platform.export_xlsx']={**result['platform.export_csv'],'handler':'platform_core.job_exports.export_xlsx','title':'导出表单 XLSX'}
     result['platform.import_records']={'handler':'platform_core.imports.execute','authorize':'platform_core.imports.authorize','title':'导入表单记录','timeout':600,'attempts':1}
     result['platform.schema_upgrade']={'handler':'platform_core.schema_upgrade.execute_job','authorize':'platform_core.schema_upgrade.authorize_job','title':'分批结构回填','timeout':3600,'attempts':1}
+    result['platform.empty_trash']={'handler':'platform_core.trash_jobs.execute','authorize':'platform_core.trash_jobs.authorize','title':'清空并关闭表单回收站','timeout':1800,'attempts':1}
     result['platform.boolean_upgrade']={'handler':'platform_core.boolean_upgrade.execute_job','authorize':'platform_core.boolean_upgrade.authorize_job','title':'原地升级布尔状态字段','timeout':3600,'attempts':1}
     for kind,handler,title in [('preflight_import','preflight','批量导入预检'),('bulk_import','execute','分批导入记录')]:
         result['platform.'+kind]={'handler':'platform_core.bulk_imports.'+handler,'authorize':'platform_core.bulk_imports.authorize','title':title,'timeout':3600,'attempts':1}
@@ -196,7 +198,9 @@ class JobContext:
             job=self.check(locked=True)
             # A busy sequence of short write batches can starve the supervisor's
             # SKIP LOCKED renewal. Renew under the already validated fencing token.
-            job.lease_until=timezone.now()+timedelta(seconds=LEASE_SECONDS)
+            # Large atomic cleanups hold the job row, so the external lease renewer cannot acquire it.
+            duration = job.timeout if job.kind in ('platform.empty_trash','platform.schema_upgrade') else LEASE_SECONDS
+            job.lease_until=timezone.now()+timedelta(seconds=duration)
             job.save(update_fields=['lease_until'])
             expires=job.lease_until
             yield job
@@ -235,8 +239,9 @@ def execute(job_id, token):
 
 @transaction.atomic
 def schedule(ctx, kind, payload, interval, *, title=None, schedule_id=None, revision=None, enabled=True):
-    require_permission(ctx.user,ctx.project,'project.edit')
-    spec=authorize(ctx,kind,bounded(payload))
+    with permission_read():
+        require_permission(ctx.user,ctx.project,'project.edit')
+        spec=authorize(ctx,kind,bounded(payload))
     if type(interval)is not int or not 60<=interval<=31536000 or type(enabled)is not bool: raise ValidationError('定时间隔须为 60 秒至 365 天')
     title=title or spec['title']
     if not isinstance(title,str) or not 1<=len(title)<=160: raise ValidationError('任务名称无效')
@@ -263,8 +268,9 @@ def dispatch_schedules():
             item.next_run+=timedelta(seconds=(int((timezone.now()-due).total_seconds()//item.interval)+1)*item.interval)
             try:
                 ctx=Context(item.actor,item.project)
-                require_permission(ctx.user,ctx.project,'project.edit')
-                authorize(ctx,item.kind,item.payload)
+                with permission_read():
+                    require_permission(ctx.user,ctx.project,'project.edit')
+                    authorize(ctx,item.kind,item.payload)
                 if not item.last_job_id or item.last_job.status in TERMINAL:
                     item.last_job=enqueue(ctx,item.kind,item.payload,title=item.title,key=f'schedule:{item.pk}:{due.isoformat()}'); count+=1
             except (PermissionDenied, ValidationError, ObjectDoesNotExist) as exc:

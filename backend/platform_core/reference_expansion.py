@@ -1,4 +1,5 @@
 """Batch only the referenced, authorized target records needed by the current page."""
+from platform_core.role_access import permission_read
 from django.core.exceptions import PermissionDenied,ValidationError
 from django.db.models import BooleanField,Case,Value,When
 from pipecloud.models import BusinessTableKey
@@ -23,6 +24,7 @@ def _referenced_rows(context,target,key,values,*,preserve_comparison=False):
     return result
 
 
+@permission_read()
 def legacy_links(context,table,row,visible):
     """Preserve the legacy single-record links response while grouping CMS target reads."""
     entries=[];targets={};readable={};groups={};matches={};builtins={}
@@ -65,6 +67,7 @@ def legacy_links(context,table,row,visible):
     return linked
 
 
+@permission_read()
 def expand(context,table,rows,records,expansions,queryable):
     groups={};descriptors={};readable={}
     fields={field['key']:field for field in table.fields}

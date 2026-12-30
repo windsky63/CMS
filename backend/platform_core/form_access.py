@@ -1,4 +1,5 @@
 """Explicit application grants; only the owner can manage form structure."""
+from platform_core.role_access import permission_read
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
@@ -88,8 +89,9 @@ def describe_access(table, project):
 
 @transaction.atomic
 def set_share(owner, actor, table_id, body):
-    require_permission(actor, owner, 'form.design')
-    require_permission(actor, owner, 'project.edit')
+    with permission_read():
+        require_permission(actor, owner, 'form.design')
+        require_permission(actor, owner, 'project.edit')
     Project.objects.select_for_update().get(pk=owner.pk)
     table = BusinessTable.objects.get(project=owner, pk=table_id)
     from .role_access import require

@@ -1,3 +1,4 @@
+from platform_core.role_access import permission_read
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation
@@ -57,6 +58,7 @@ def target_descriptor(project, key):
     return {'key': key, 'name': name, 'fields': [{'key': field, 'label': label, 'type': 'text', 'unique': True, 'required': True}], 'query': query, 'lookup': lookup, 'model': model}
 
 
+@permission_read()
 def catalog(project, *, statistics=True, summary=False):
     builtins = []
     for key in builtin_tables(project):
@@ -241,7 +243,11 @@ def save_definition(project, payload, table_id=None, *, creation_callback=None):
     table.schema_busy = False
     if payload.get('emptyTrashVersion') is not None:
         from platform_core.record_lifecycle import empty_and_disable
-        empty_and_disable(project, current().actor, table, payload['emptyTrashVersion'])
+        from platform_core import trash_jobs
+        if trash_jobs.large(table):
+            table.cleanup_job_id = trash_jobs.enqueue(project, current().actor, table, payload['emptyTrashVersion']).pk
+        else:
+            empty_and_disable(project, current().actor, table, payload['emptyTrashVersion'])
     return table
 
 

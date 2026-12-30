@@ -7,6 +7,8 @@ const {expandApplicationMenu}=require('./expand-application-menu.cjs');
   try {
     const context = await browser.newContext({ viewport: { width: 1400, height: 1000 } });
     page = await context.newPage();
+    // Reproduce the API surface of an HTTP intranet origin on the localhost test server.
+    await page.addInitScript(() => Object.defineProperty(crypto,'randomUUID',{value:undefined}));
     const ui = process.env.ERP_BROWSER_URL, app = process.env.ERP_TEST_PROJECT;
     await context.addCookies([{ name: 'sessionid', value: process.env.ERP_TEST_SESSION, domain: new URL(ui).hostname, path: '/' }]);
     page.on('dialog', dialog => dialog.accept());

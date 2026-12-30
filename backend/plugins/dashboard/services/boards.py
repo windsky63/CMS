@@ -1,6 +1,7 @@
 """Saved metric widgets backed by the public typed form query service."""
 import copy
 import json
+from platform_core.role_access import permission_read
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from pipecloud.models import Project
@@ -171,6 +172,7 @@ def delete_page(ctx, node):
         current={'values':config.values, 'revision':config.revision, 'version':config.version})
 
 
+@permission_read()
 def validate(ctx,widgets,*,_seen=None,_nested=False):
     if not isinstance(widgets,list) or len(widgets)>20:raise ValidationError('看板最多 20 个组件')
     seen=set() if _seen is None else _seen;result=[]
@@ -237,8 +239,9 @@ def validate(ctx,widgets,*,_seen=None,_nested=False):
 
 @transaction.atomic
 def save(ctx,body,restore=False):
-    require_permission(ctx.user,ctx.project,'dashboard.edit')
-    if restore:require_permission(ctx.user,ctx.project,'dashboard.restore')
+    with permission_read():
+        require_permission(ctx.user,ctx.project,'dashboard.edit')
+        if restore:require_permission(ctx.user,ctx.project,'dashboard.restore')
     Project.objects.select_for_update().get(pk=ctx.project.pk)
     config=PluginConfiguration.objects.filter(project=ctx.project,plugin_id='dashboard').first()
     if body.get('revision')!=(config.revision if config else 0):raise ValidationError('看板版本已变化，请刷新')
@@ -255,6 +258,7 @@ def save(ctx,body,restore=False):
     return read(ctx)
 
 
+@permission_read()
 def results(ctx,body=None):
     board=read(ctx);values=[];queries={}
     filters,pages,link=runtime(board,body or {})
@@ -284,6 +288,7 @@ def results(ctx,body=None):
     return {**board,'results':values}
 
 
+@permission_read()
 def drill(ctx,body):
     board=read(ctx);widget=next((item for item in iter_widgets(board['widgets']) if item['id']==body.get('widget_id')),None)
     if not widget:raise ValidationError('看板组件不存在')

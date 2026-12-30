@@ -167,10 +167,9 @@ def _write_frame(role, source_key, sheet, frame, remove_stale=True):
             if delta and current.source_key:
                 movement(current.ctx, SimpleNamespace(source_key=current.source_key, pk=f'{current.action}:{current.operation}'), target, row, delta, current.action)
     if remove_stale:
-        for key, old in by_key.items():
-            if key not in used:
-                with mutation(current.ctx.user, current.ctx.project, source='pipecloud.compute'):
-                    record_lifecycle.delete(current.ctx.project, current.ctx.user, target.table.pk, old['id'], old['revision'])
+        stale = [old for key, old in by_key.items() if key not in used]
+        with mutation(current.ctx.user, current.ctx.project, source='pipecloud.compute'):
+            record_lifecycle.delete_many(current.ctx.project, current.ctx.user, target.table.pk, stale)
 
 
 def _sync_library_dataframe(project, source_key, display_name, dataframe, differential=False):

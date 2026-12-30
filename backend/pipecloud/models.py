@@ -8,6 +8,7 @@ class BusinessTable(models.Model):
     name = models.CharField('表名', max_length=120)
     fields = models.JSONField('字段定义', default=list)
     recycle_bin_enabled = models.BooleanField(default=False)
+    trash_revision = models.PositiveBigIntegerField(default=0)
     schema_busy = models.BooleanField(default=False)
     revision = models.PositiveIntegerField(default=1)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -62,6 +63,7 @@ class UserProjectRole(models.Model):
 class AssistantConversationHistory(models.Model):
     owner = models.CharField(max_length=64, unique=True)
     conversations = models.JSONField(default=list)
+    revision = models.PositiveBigIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
 
 class Project(models.Model):

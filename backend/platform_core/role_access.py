@@ -1,4 +1,6 @@
 """Role behavior and resource scope are evaluated together before taking their union."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from pipecloud.models import AccessRole, ApplicationMenu, UserProjectRole
@@ -20,8 +22,47 @@ def default_role():
     return get_or_initialize(RegistrationPolicy,{'pk':1},create).default_role
 
 
+_read_grants = ContextVar('read_grants', default=None)
+
+
+@contextmanager
+def permission_read():
+    """One read operation only. Never inherit a snapshot across writes or requests."""
+    if _read_grants.get() is not None:
+        yield
+        return
+    token = _read_grants.set({})
+    try:
+        yield
+    finally:
+        _read_grants.reset(token)
+
+
 def grants(user, project):
-    return grants_by_project(user, [project]).get(getattr(project, 'pk', project), [])
+    pk = getattr(project, 'pk', project)
+    cache = _read_grants.get()
+    if cache is None or not user or not user.is_authenticated or not user.is_active:
+        return grants_by_project(user, [project]).get(pk, [])
+    key = (user.pk, pk)
+    if key not in cache:
+        cache[key] = grants_by_project(user, [project]).get(pk, [])
+    return cache[key]
+
+
+def preload_grants(user, projects):
+    """Prime only the current read scope for a page spanning several projects."""
+    cache = _read_grants.get()
+    if cache is None or not user or not user.is_active or user.is_superuser: return
+    missing = [pk for pk in projects if (user.pk, pk) not in cache]
+    if missing:
+        for pk, roles in grants_by_project(user, missing).items():
+            cache[user.pk, pk] = roles
+
+
+def scoped_codes(user, project, table):
+    from pipecloud.services.rbac import PERMISSIONS
+    return allowed_codes(user, project, PERMISSIONS, table)
+
 
 
 def grants_by_project(user, projects=None):
@@ -60,7 +101,9 @@ def grants_by_project(user, projects=None):
 
 def group_tables(project, groups, *, cache=None):
     if not groups: return set()
-    cache = {} if cache is None else cache
+    read = _read_grants.get()
+    if cache is None:
+        cache = {} if read is None else read.setdefault('groups', {})
     key = (project.pk, frozenset(groups))
     if key in cache: return cache[key]
     menu_key = ('menu', project.pk)
@@ -86,7 +129,8 @@ def allowed_codes(user, project, codes, table=None, whole=False, *, snapshot=Non
     if not user or not user.is_authenticated or not user.is_active: return set()
     codes = set(codes)
     if user.is_superuser: return codes
-    result, groups = set(), group_cache if group_cache is not None else {}
+    result, groups = set(), group_cache
+    if groups is None and _read_grants.get() is None: groups = {}
     for role, scope in grants(user, project) if snapshot is None else snapshot:
         matching = codes.intersection(role.permissions)
         if not matching: continue

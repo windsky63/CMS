@@ -18,9 +18,10 @@ const assert = require('node:assert/strict')
       } else await route.fulfill({ response: await route.fetch({ url: target }) })
     })
     await page.goto(`${ui}/pipecloud/prefab/cutting?project_id=${id}`)
+    await page.locator('[data-tour="workflow-cutting-schedule"]').click()
     const queued = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/platform/jobs/') && response.request().method() === 'POST')
     const preview = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/schedule/stage/file/'))
-    await page.locator('.cutting-overview-card .module-actions .v-btn').click()
+    await page.getByRole('dialog').getByRole('button',{name:'确认生成',exact:true}).click()
     const accepted = await queued
     assert.equal(accepted.status(), 200, await accepted.text())
     const staged = await preview

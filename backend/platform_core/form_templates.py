@@ -1,4 +1,5 @@
 """Portable form structure snapshots; application data and authorization are never copied."""
+from platform_core.role_access import permission_read
 from copy import deepcopy
 from functools import wraps
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -91,8 +92,9 @@ def save(ctx, body):
     if source_id is not None:
         if type(source_id) is not int: raise ValidationError('来源表单无效')
         table=BusinessTable.objects.select_for_update().get(pk=source_id,project=ctx.project)
-        require(ctx.user,ctx.project,'form.design',table)
-        require(ctx.user,ctx.project,'form.view',table)
+        with permission_read():
+            require(ctx.user,ctx.project,'form.design',table)
+            require(ctx.user,ctx.project,'form.view',table)
         if table.schema_busy or body.get('source_revision')!=table.revision: raise ValidationError('来源表单已变化，请刷新后保存模板')
         fields=forms.validate_fields(ctx.project,table.fields)
         if body.get('include_rules') is True:

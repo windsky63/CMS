@@ -11,6 +11,12 @@ def notification_snapshot(instance_id):
         'title': instance.title, 'status': instance.status, 'starter_id': instance.starter_id,
         'tasks': list(instance.tasks.filter(status='pending').values('id', 'user_id')),
     }
-def notification_visible(project,user,instance_id):
+
+
+def visible_notification_ids(project, user, instance_ids):
     from .services.workflows import visible
-    return visible(project,user).filter(pk=instance_id).exists()
+    return set(visible(project,user).filter(pk__in=instance_ids).values_list('pk',flat=True))
+
+
+def notification_visible(project,user,instance_id):
+    return instance_id in visible_notification_ids(project,user,[instance_id])

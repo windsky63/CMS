@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
   try {
     const context = await browser.newContext({ viewport: { width: 1365, height: 900 } });
     const page = await context.newPage(), errors = [], ui = process.env.ERP_BROWSER_URL;
+    const requests = []
+    page.on('request', request => requests.push(new URL(request.url())))
     page.on('pageerror', error => errors.push(error.message));
     await context.addCookies([{ name: 'sessionid', value: process.env.ERP_TEST_SESSION, domain: new URL(ui).hostname, path: '/' }]);
     await page.addInitScript(id => localStorage.setItem('erp.selectedProjectId', id), process.env.ERP_TEST_PROJECT);
@@ -36,8 +38,13 @@ const assert = require('node:assert/strict');
     await dialog.getByText(/无法恢复/).waitFor()
     await button('取消',dialog).click()
     await button('删除',row('FIRST')).click()
+    requests.length = 0
     await button('永久删除',dialog).click()
     await row('FIRST').waitFor({state:'hidden'})
+    const reads = requests.filter(url => url.pathname.endsWith('/query/'))
+    assert.equal(reads.length, 1)
+    assert.ok(reads[0].searchParams.get('runtime')?.length > 10)
+    assert.ok(!requests.some(url => /\/(business-tables|capabilities|dictionaries)\/$/.test(url.pathname)))
     await openDesign()
     await save()
     await button('删除',row('SECOND')).click()

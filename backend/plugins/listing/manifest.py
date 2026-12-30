@@ -1,6 +1,6 @@
 from platform_core.registry import Plugin
 
-plugin = Plugin(id='listing', version='1.10.0', permissions={}, record_hooks=('plugins.listing.fields.validate_directory',), field_controls={
+plugin = Plugin(id='listing', version='1.10.1', permissions={}, record_hooks=('plugins.listing.fields.validate_directory',), field_controls={
         **{f'listing.{key}': {'base_type':kind,'field_validator':'plugins.listing.fields.validate','directory':key,'internal_only':True}
            for key,kind in [('people','json'),('department','integer'),('signature','json')]},
         **{f'listing.{key}': {'base_type': kind, 'field_validator': 'plugins.listing.fields.validate'} for key, kind in [('multiline','text'),('email','text'),('url','text'),('phone','text'),('radio','enum'),('images','attachment'),('rating','number')]},

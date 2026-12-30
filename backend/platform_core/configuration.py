@@ -1,3 +1,4 @@
+from platform_core.role_access import permission_read
 from copy import deepcopy
 import json
 from django.core.exceptions import ValidationError
@@ -36,8 +37,9 @@ def read(project, actor, plugin_id):
 
 @transaction.atomic
 def save(project, actor, plugin_id, body):
-    require_permission(actor, project, 'project.edit')
-    require_permission(actor, project, 'project.view')
+    with permission_read():
+        require_permission(actor, project, 'project.edit')
+        require_permission(actor, project, 'project.view')
     plugin = plugin_for(plugin_id)
     Project.objects.select_for_update().get(pk=project.pk)
     config = PluginConfiguration.objects.filter(project=project, plugin_id=plugin_id).first()

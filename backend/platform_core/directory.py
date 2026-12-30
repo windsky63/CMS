@@ -5,7 +5,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from pipecloud.models import BusinessTable
-from pipecloud.services.rbac import permissions_for, require_permission
 from .pagination import page_number
 from .models import Department, ApplicationPerson, Dictionary, DirectoryAudit
 
@@ -23,11 +22,14 @@ def require_read(ctx):
         raise PermissionDenied('请先登录')
 
 
-def require_manage(ctx):
+def require_manage(ctx, *, deleting=None):
     require_read(ctx)
-    from .preset_roles import global_allows
-    if not global_allows(ctx.user, 'directory.manage'):
+    from .preset_roles import global_codes
+    codes=global_codes(ctx.user, ['directory.manage','directory.delete'])
+    if 'directory.manage' not in codes:
         raise PermissionDenied('组织与字典由系统管理员统一维护')
+    if deleting and 'directory.delete' not in codes:
+        raise PermissionDenied(f'没有删除{deleting}的权限')
 
 
 def label(user):
@@ -106,9 +108,7 @@ def save_department(ctx,body,department_id=None):
 
 @transaction.atomic
 def delete_department(ctx,department_id,revision):
-    require_manage(ctx)
-    from .preset_roles import global_allows
-    if not global_allows(ctx.user, 'directory.delete'): raise PermissionDenied('没有删除部门的权限')
+    require_manage(ctx, deleting='部门')
     list(Department.objects.select_for_update().order_by('pk'))
     item=Department.objects.get(pk=department_id)
     if item.revision!=revision:raise ValidationError('组织已变化')
@@ -149,12 +149,12 @@ def picker(ctx,table_id,field_key,search='',page=1,selected=None):
     from .form_access import resolve
     from pipecloud.models import BusinessTableRow
     table=resolve(ctx.project,table_id)
-    from .role_access import require
-    require(ctx.user, ctx.project, 'form.view', table)
-    require_permission(ctx.user,ctx.project,'form.view')
+    from .role_access import scoped_codes
+    codes = scoped_codes(ctx.user,ctx.project,table)
+    if 'form.view' not in codes: raise PermissionDenied('没有访问该应用、层级或表单的权限')
     if table.project_id!=ctx.project.pk:
         resolve(ctx.project,table_id,write=True)
-        if not {'form.record.create','form.record.edit'} & permissions_for(ctx.user,ctx.project):raise PermissionDenied('共享表单选人需要写入权限')
+        if not {'form.record.create','form.record.edit'} & codes:raise PermissionDenied('共享表单选人需要写入权限')
     from .registry import field_control
     if not any(field['key']==field_key and (field['type']=='member' or (field_control(field.get('control')) or {}).get('directory')=='people') for field in table.fields):raise ValidationError('人员字段不存在')
     users=members(table.project)
@@ -181,13 +181,11 @@ def dictionary_used(item):
 
 @transaction.atomic
 def save_dictionary(ctx,body,dictionary_id=None,delete=False):
-    require_manage(ctx)
+    require_manage(ctx, deleting='字典' if delete else None)
     if body.get('scope', 'global') != 'global': raise ValidationError('字典统一使用跨应用公共范围')
     item=Dictionary.objects.select_for_update().get(pk=dictionary_id) if dictionary_id else None
     if body.get('revision',0)!=(item.revision if item else 0):raise ValidationError('字典已变化，请刷新')
     if delete:
-        from .preset_roles import global_allows
-        if not global_allows(ctx.user, 'directory.delete'): raise PermissionDenied('没有删除字典的权限')
         if dictionary_used(item):raise ValidationError('字典仍被表单使用，不能删除')
         audit(ctx,'dictionary',item,dictionary_payload(item),{});item.delete();return None
     code,name=code_and_name(body)

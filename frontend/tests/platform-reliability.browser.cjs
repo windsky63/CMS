@@ -34,7 +34,7 @@ const assert=require('node:assert/strict')
  try{
   await page.goto(`${ui}/management/files`)
   await page.getByRole('heading',{name:/file center/i}).waitFor()
-  await page.getByRole('button',{name:'Upload files',exact:true}).click()
+  await page.getByRole('button',{name:'Upload file',exact:true}).click()
   const dialog=page.getByRole('dialog')
   await dialog.locator('input[type=file]').setInputFiles({name:'业务数据.txt',mimeType:'text/plain',buffer:Buffer.alloc(9*1024*1024,97)})
   await dialog.getByRole('button',{name:'Upload',exact:true}).click()

@@ -1,4 +1,5 @@
 <script setup>
+import { uuid } from '../platform/uuid.js'
 import { useConfirmation } from '../platform/confirmation'
 const confirmUnsaved = useConfirmation()
 import {translateUi as uiCopy} from "../i18n"
@@ -132,8 +133,8 @@ async function moveMenu({sourceId,targetId,position}){
  }catch(e){error.value=e.message}finally{busy.value=false}
 }
 function locate(list,id){for(const n of list){if(n.id===id)return {list,node:n};if(n.kind==='group'){const found=locate(n.children,id);if(found)return found}}return null}
-function createBoard(){createKind.value='dashboard';nodeEditor.value={id:crypto.randomUUID(),name:'',kind:'dashboard',parent:'',icon:'chart'}}
-function newNode(kind){createKind.value=kind;nodeEditor.value={id:crypto.randomUUID(),name:'',kind,children:[],parent:'',icon:'folder',color:'#64748b'}}
+function createBoard(){createKind.value='dashboard';nodeEditor.value={id:uuid(),name:'',kind:'dashboard',parent:'',icon:'chart'}}
+function newNode(kind){createKind.value=kind;nodeEditor.value={id:uuid(),name:'',kind,children:[],parent:'',icon:'folder',color:'#64748b'}}
 function editNode(node){const original=flat.value.find(item=>item.id===node.id)||node;createKind.value='';nodeEditor.value={...JSON.parse(JSON.stringify(original)),icon:original.icon||(original.kind==='group'?'folder':'document'),color:original.color||'#64748b',parent:original.parent||''}}
 const validParents=computed(()=>{if(!nodeEditor.value)return parents.value;const banned=new Set([nodeEditor.value.id,...flatten(nodeEditor.value.children||[]).map(n=>n.id)]);return parents.value.filter(p=>!banned.has(p.value))})
 const deleteNodeLabel=computed(()=>({group:'删除空分组',form:'删除表单',dashboard:'删除看板'}[nodeEditor.value?.kind]||'删除'))

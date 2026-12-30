@@ -1,5 +1,5 @@
 """Server-controlled context; request bodies never select actors or bypass flags."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -30,5 +30,7 @@ class RequestContextMiddleware:
     def __init__(self, get_response): self.get_response = get_response
 
     def __call__(self, request):
-        with mutation(getattr(request, 'user', None), source='http'):
+        from .role_access import permission_read
+        read = request.method in ('GET', 'HEAD') or (request.method == 'POST' and request.path.endswith('/query/'))
+        with (permission_read() if read else nullcontext()), mutation(getattr(request, 'user', None), source='http'):
             return self.get_response(request)

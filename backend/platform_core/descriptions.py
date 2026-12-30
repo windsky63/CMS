@@ -1,4 +1,5 @@
 """One bounded read snapshot for an already authorized form catalog."""
+from platform_core.role_access import permission_read
 from django.db.models import Count,Q,Exists,OuterRef
 from pipecloud.models import BusinessTableRow
 from pipecloud.services import business_tables as forms
@@ -7,6 +8,7 @@ from .models import FormShare
 from .role_access import grants,allowed_codes
 
 
+@permission_read()
 def catalog_descriptions(project,actor,tables,*,statistics=True,summary=False):
     if not tables:return []
     ids=[table.pk for table in tables]

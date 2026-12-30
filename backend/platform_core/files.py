@@ -1,4 +1,5 @@
 """Private versioned files, authorized by existing application/form permissions."""
+from platform_core.role_access import permission_read
 import hashlib
 import mimetypes
 import re
@@ -71,6 +72,7 @@ def get(ctx, file_id, write=False, include_deleted=False):
     return item
 
 
+@permission_read()
 def get_many(ctx, file_ids, write=False, include_deleted=False):
     """Authorize one file batch with fresh grants and preloaded version metadata."""
     ids = list(dict.fromkeys(file_ids))
@@ -104,6 +106,7 @@ def get_many(ctx, file_ids, write=False, include_deleted=False):
     return items
 
 
+@permission_read()
 def capabilities(ctx, item):
     writable = True
     try: check(ctx, item, write=True)
@@ -249,12 +252,13 @@ def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=
                 owner = destination.project_id
             else:
                 destination = resolve(ctx.project, table_id, write=not generated) if table_id else None
-                if destination:
-                    if generated: authorize(ctx.project, ctx.user, destination, 'read')
-                    else:
-                        try: authorize(ctx.project, ctx.user, destination, 'create')
-                        except PermissionDenied: authorize(ctx.project, ctx.user, destination, 'update')
-                else: require_permission(ctx.user, ctx.project, 'project.edit')
+                with permission_read():
+                    if destination:
+                        if generated: authorize(ctx.project, ctx.user, destination, 'read')
+                        else:
+                            try: authorize(ctx.project, ctx.user, destination, 'create')
+                            except PermissionDenied: authorize(ctx.project, ctx.user, destination, 'update')
+                    else: require_permission(ctx.user, ctx.project, 'project.edit')
                 owner = destination.project_id if destination else ctx.project.pk
             key = storage().save(f'files/{owner}/{uuid.uuid4().hex}', File(spool))
             with transaction.atomic():
@@ -265,27 +269,29 @@ def _upload(ctx, content, file_id=None, revision=None, table_id=None, generated=
                     if item.revision != revision: raise ValidationError('文件版本已变化，请刷新')
                     from .record_rules import assert_mutable
                     # A new version affects every reference, including those outside the selected form.
-                    checked_tables = {item.table_id}
-                    for reference in item.references.select_related('row__table', 'row__platform_metadata'):
-                        if reference.row.table_id not in checked_tables:
-                            try:
-                                authorize(ctx.project, ctx.user, reference.row.table, 'update')
-                            except (PermissionDenied, ObjectDoesNotExist) as exc:
-                                raise PermissionDenied('替换文件需要有权修改所有引用该文件的表单') from exc
-                            checked_tables.add(reference.row.table_id)
-                        assert_mutable(reference.row.table, reference.row)
-                        if getattr(reference.row, 'platform_metadata', None) and reference.row.platform_metadata.deleted_at:
-                            raise ValidationError('回收站记录引用的附件不能替换')
+                    with permission_read():
+                        checked_tables = {item.table_id}
+                        for reference in item.references.select_related('row__table', 'row__platform_metadata'):
+                            if reference.row.table_id not in checked_tables:
+                                try:
+                                    authorize(ctx.project, ctx.user, reference.row.table, 'update')
+                                except (PermissionDenied, ObjectDoesNotExist) as exc:
+                                    raise PermissionDenied('替换文件需要有权修改所有引用该文件的表单') from exc
+                                checked_tables.add(reference.row.table_id)
+                            assert_mutable(reference.row.table, reference.row)
+                            if getattr(reference.row, 'platform_metadata', None) and reference.row.platform_metadata.deleted_at:
+                                raise ValidationError('回收站记录引用的附件不能替换')
                     number = item.versions.order_by('-number').values_list('number', flat=True).first() + 1
                     item.revision += 1; item.name = name; item.save(update_fields=['revision', 'name'])
                 else:
                     table = resolve(ctx.project, table_id, write=not generated) if table_id else None
-                    if table:
-                        if generated: authorize(ctx.project, ctx.user, table, 'read')
-                        else:
-                            try: authorize(ctx.project, ctx.user, table, 'create')
-                            except PermissionDenied: authorize(ctx.project, ctx.user, table, 'update')
-                    else: require_permission(ctx.user, ctx.project, 'project.edit')
+                    with permission_read():
+                        if table:
+                            if generated: authorize(ctx.project, ctx.user, table, 'read')
+                            else:
+                                try: authorize(ctx.project, ctx.user, table, 'create')
+                                except PermissionDenied: authorize(ctx.project, ctx.user, table, 'update')
+                        else: require_permission(ctx.user, ctx.project, 'project.edit')
                     owner = table.project_id if table else ctx.project.pk
                     Project.objects.select_for_update(nowait=lock_nowait).get(pk=owner)
                     if table: resolve(ctx.project, table.pk, write=not generated)

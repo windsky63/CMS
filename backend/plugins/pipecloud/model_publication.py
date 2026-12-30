@@ -1,4 +1,5 @@
 """Publish a completed shared-parser model into the current construction app."""
+from platform_core.role_access import permission_read
 from datetime import timedelta
 import hashlib
 import json
@@ -29,9 +30,10 @@ def index_identity(value):
 @transaction.atomic
 @prepared_operation
 def publish(ctx, body):
-    require_application(ctx.project, ctx.user, 'pipecloud')
-    for code in ('pipecloud.run', 'project.edit', 'form.view', 'form.record.create', 'form.record.edit'):
-        require_permission(ctx.user, ctx.project, code)
+    with permission_read():
+        require_application(ctx.project, ctx.user, 'pipecloud')
+        for code in ('pipecloud.run', 'project.edit', 'form.view', 'form.record.create', 'form.record.edit'):
+            require_permission(ctx.user, ctx.project, code)
     if not isinstance(body, dict) or set(body) != {'job_id'} or type(body['job_id']) is not int or body['job_id'] <= 0:
         raise ValidationError('请指定已完成的解析任务')
     job, reference, data = parsed_result(ctx, body['job_id'])

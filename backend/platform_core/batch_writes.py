@@ -1,4 +1,5 @@
 """Bounded creation through CMS validation, storage, audit and transactional outbox."""
+from .role_access import permission_read
 from contextlib import nullcontext
 from django.db import IntegrityError, connection, transaction
 from pipecloud.models import BusinessTableRow, BusinessTableKey, BusinessTableLink
@@ -21,7 +22,8 @@ def create_rows(project, table_id, payloads):
                 table = resolve(project, table_id, write=True)
                 if not record_rules.supports_batch_creation():
                     return [forms.save_row(project, table_id, payload) for payload in payloads]
-                values = [forms.prepare_row_values(project, table, payload)[0] for payload in payloads]
+                with permission_read():
+                    values = [forms.prepare_row_values(project, table, payload)[0] for payload in payloads]
                 unique = [field for field in table.fields if field['unique']]
                 for field in unique:
                     keys = [forms.key_value(item[field['key']]) for item in values if item[field['key']] is not None]
@@ -65,6 +67,7 @@ def create_rows(project, table_id, payloads):
         raise forms.TableError('批量新增存在重复键或数据关联冲突') from error
 
 
+@permission_read()
 def _references(project, table, values):
     links = []
     actor = current().actor
@@ -124,17 +127,20 @@ def update_rows(project, table_id, payloads):
         query = query.select_related('platform_metadata').annotate(_platform_workflow_locked=Exists(
             WorkflowInstance.objects.filter(row_id=OuterRef('pk'), status__in=['running', 'approved'])))
         by_id = {row.pk: row for row in query}
+        for row in by_id.values(): row.table = table
         if len(by_id) != len(payloads): raise forms.TableError('记录不存在或不属于当前表单')
         rows, values, previous = [], [], []
-        for item in payloads:
-            row = by_id[item['id']]
-            if not isinstance(item.get('values'), dict): raise forms.TableError('记录字段无效')
-            value, before = forms.prepare_row_values(project, table,
-                {**item, 'values': {**row.values, **item['values']}}, row)
-            if any(row.values.get(field['key']) != value.get(field['key'])
-                   for field in table.fields if field['unique'] or field.get('reference')):
-                return sequential()
-            rows.append(row); values.append(value); previous.append(before)
+        with permission_read():
+            for item in payloads:
+                row = by_id[item['id']]
+                if not isinstance(item.get('values'), dict): raise forms.TableError('记录字段无效')
+                value, before = forms.prepare_row_values(project, table,
+                    {**item, 'values': {**row.values, **item['values']}}, row)
+                if any(row.values.get(field['key']) != value.get(field['key'])
+                       for field in table.fields if field['unique'] or field.get('reference')):
+                    break
+                rows.append(row); values.append(value); previous.append(before)
+        if len(rows) != len(payloads): return sequential()
         references = _references(project, table, values)
         now = timezone.now()
         for row, value in zip(rows, values):

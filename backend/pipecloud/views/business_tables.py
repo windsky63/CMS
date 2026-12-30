@@ -22,7 +22,8 @@ def tables(request, project, body):
 @form_api({'GET', 'PATCH', 'DELETE'})
 def table_detail(request, project, body, table_id):
     if request.method == 'PATCH':
-        return {'table': service.describe(service.save_definition(project, body, table_id))}
+        saved = service.save_definition(project, body, table_id)
+        return {'table': service.describe(saved), 'cleanupJobId': getattr(saved, 'cleanup_job_id', None)}
     table = resolve(project, table_id)
     if request.method == 'DELETE':
         service.delete_definition(project, table_id, body.get('revision'))

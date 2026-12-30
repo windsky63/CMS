@@ -252,8 +252,10 @@ def update_application(actor, project_id, changes):
         raise PermissionDenied('请先登录')
     project = Project.objects.select_for_update().get(pk=project_id)
     plugin = application_plugin(project)
-    require_permission(actor, project, 'project.view')
-    require_permission(actor, project, 'project.edit')
+    from .role_access import permission_read
+    with permission_read():
+        require_permission(actor, project, 'project.view')
+        require_permission(actor, project, 'project.edit')
     if not changes or set(changes) - {'name', 'start_date', 'icon', 'icon_background'}:
         raise ValidationError('只能更新应用名称、开始日期、图标和图标底色')
     if 'name' in changes:

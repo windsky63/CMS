@@ -1,4 +1,5 @@
 """Public, permission-aware form data contract. Plugins pass an explicit user/application context."""
+from platform_core.role_access import permission_read
 from dataclasses import dataclass
 from .grouping import group_column
 from django.core.exceptions import ValidationError, PermissionDenied
@@ -24,6 +25,7 @@ class DataContext:
         require_permission(self.actor, self.project, code)
 
 
+@permission_read()
 def describe(context, table, *, row_count=None, count_rows=True):
     context.require('form.view')
     allowed = permissions.readable_fields(context.project, context.actor, table)
@@ -37,15 +39,15 @@ def describe(context, table, *, row_count=None, count_rows=True):
             item=dictionaries[key]
             field={**field,'options':[{'title':entry['label'],'value':entry['key'],'props':{'disabled':not entry['active']}} for entry in item.items]}
         fields.append(field)
-    from .role_access import allowed_codes
-    from pipecloud.services.rbac import permissions_for
-    codes = allowed_codes(context.actor, context.project, permissions_for(context.actor, context.project), table)
+    from .role_access import scoped_codes
+    codes = scoped_codes(context.actor, context.project, table)
     if row_count is None and count_rows: row_count = permissions.scoped_rows(context.project, context.actor, table).count()
     return {**forms.describe(table, row_count=row_count,statistics=count_rows), **describe_access(table, context.project), 'permissions': sorted(codes),
             'fields': fields,
             'rowCount': row_count}
 
 
+@permission_read()
 def _record_query(context, table_id, spec, row_scope=None):
     context.require('form.view')
     spec = {} if spec is None else spec
@@ -71,6 +73,7 @@ def _record_query(context, table_id, spec, row_scope=None):
     return table,rows,columns,queryable
 
 
+@permission_read()
 def query(context, table_id, spec=None, *, row_scope=None, periods=None):
     spec = {} if spec is None else spec
     table,rows,columns,queryable=_record_query(context,table_id,spec,row_scope)
@@ -211,8 +214,8 @@ def write(context, table_id, payload, row_id=None):
 
 def receipt(context,row):
     result=forms.record_payload(row)
-    from pipecloud.services.rbac import permissions_for
-    if 'form.view' not in permissions_for(context.actor,context.project):result['values']={}
+    from .role_access import allows
+    if not allows(context.actor,context.project,'form.view',row.table): result['values']={}
     return result
 
 
@@ -222,13 +225,16 @@ def batch(context, table_id, payload):
     from itertools import groupby
     from .write_preparation import prepared_writes
     results=[]
+    actions=set()
     for item in payload['records']:
         if not isinstance(item,dict) or set(item)-{'id','revision','values'}: raise ValidationError('批量记录格式无效')
-        context.require('form.record.edit' if item.get('id') else 'form.record.create')
+        actions.add('form.record.edit' if item.get('id') else 'form.record.create')
+    with permission_read():
+        for action in sorted(actions): context.require(action)
     with prepared_writes(context.project, [table_id]), mutation(context.actor, context.project, context.source):
         for updating, records in groupby(payload['records'], key=lambda item: bool(item.get('id'))):
-            context.require('form.record.edit' if updating else 'form.record.create')
             entries=[{'schemaRevision':payload.get('schemaRevision'), **item} for item in records]
             saved=(forms.update_rows if updating else forms.create_rows)(context.project, table_id, entries)
-            results.extend(receipt(context,row) for row in saved)
+            with permission_read():
+                results.extend(receipt(context,row) for row in saved)
     return results

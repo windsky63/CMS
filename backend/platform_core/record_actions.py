@@ -1,3 +1,4 @@
+from platform_core.role_access import permission_read
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from pipecloud.models import Project
@@ -17,9 +18,10 @@ def perform(ctx,table_id,body,row_id,action_id,*,source='business_action'):
     config=FormBehavior.objects.filter(table=table).first()
     transition=config.transitions.get(action_id) if config else None
     if not transition:raise ValidationError('业务动作未注册')
-    ctx.require(transition['permission'])
-    from .role_access import require
-    require(ctx.actor, ctx.project, transition['permission'], table)
+    with permission_read():
+        ctx.require(transition['permission'])
+        from .role_access import require
+        require(ctx.actor, ctx.project, transition['permission'], table)
     meta,_=RecordMetadata.objects.get_or_create(row=row,defaults={'created_by':ctx.actor})
     if meta.state not in transition['from']:raise ValidationError('当前状态不允许此动作')
     if row.revision!=body.get('revision'):raise ValidationError('记录版本已变化')

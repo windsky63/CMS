@@ -15,6 +15,7 @@ from openpyxl.cell import WriteOnlyCell
 from platform_core import files, jobs
 from platform_core.data import DataContext, query
 from platform_core.data_access import authorize as authorize_table
+from platform_core.role_access import permission_read
 from .services import Repository, config, role_spec
 
 
@@ -32,6 +33,7 @@ def selected(ctx, payload):
     return roles
 
 
+@permission_read()
 def authorize(ctx, payload):
     for role in selected(ctx, payload):
         repo = Repository(ctx.project, ctx.user, role)
@@ -40,6 +42,7 @@ def authorize(ctx, payload):
         authorize_table(ctx.project, ctx.user, repo.table)
 
 
+@permission_read()
 def tree(ctx):
     nodes = []
     for role in config(ctx.project, ctx.user)['values']['bindings']:

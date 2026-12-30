@@ -1,4 +1,5 @@
 """Resolve directory selection rules only when previewing or submitting a run."""
+from platform_core.role_access import permission_read
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import connection
 from django.db.models import Q, Case, When, Value, CharField
@@ -18,6 +19,7 @@ def unit(value):
     return value
 
 
+@permission_read()
 def prepare(ctx, explicit, selection):
     require_permission(ctx.user, ctx.project, 'project.view')
     if not isinstance(selection, dict) or set(selection)-{'folders','excluded_folders','excluded_files','units'}:

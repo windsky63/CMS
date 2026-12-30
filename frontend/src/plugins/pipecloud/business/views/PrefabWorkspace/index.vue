@@ -1,11 +1,15 @@
 <script setup>
-import * as VTable from '@visactor/vtable'
-import { FilterPlugin } from '@visactor/vtable-plugins'
-import { computed, nextTick, provide, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { formatDateForInput, isWeekendDate, parseDateList, weekendDatesBetween, useScheduleCalendar } from './useScheduleCalendar'
+import { useWorkspaceRefresh } from './useWorkspaceRefresh'
+import { usePlanSave } from './usePlanSave'
+import { useMaterialLocking } from './useMaterialLocking'
+import { usePlanPreview } from './usePlanPreview'
+import { useDashboardRead, useScheduleRows, useWeldSelection, useWorkspaceRead } from './useWorkspaceReads'
+import { useArrival } from './useArrival'
+import { useCuttingChart } from './useCuttingChart'
+import { computed, provide, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from '../../routing.js'
 import {
-  fetchArrivalFileRows,
-  fetchArrivalFiles,
   fetchArrivalDashboard,
   fetchAntiCorrosionDashboard,
   fetchAntiCorrosionPreSchedule,
@@ -13,17 +17,11 @@ import {
   fetchCuttingPreSchedule,
   fetchCuttingVisualization,
   fetchMaterialLockingRows,
-  releaseMaterialLockingRows,
   fetchInitializationStats,
   beaconDiscardStagedPlans,
-  commitStagedPlan,
   discardStagedPlans,
-  fetchStagedPlanFileRows,
-  fetchTodayArrival,
   fetchWeldingDashboard,
   fetchWeldingPreSchedule,
-  uploadArrivalFileRequest,
-  withdrawArrivalImport,
 } from '../../api/workflow'
 import ArrivalModule from './ArrivalModule.vue'
 import AntiCorrosionModule from './AntiCorrosionModule.vue'
@@ -33,11 +31,8 @@ import GenericModule from './GenericModule.vue'
 import InitializationModule from './InitializationModule.vue'
 import PrefabWorkspaceHeader from './PrefabWorkspaceHeader.vue'
 import WeldingModule from './WeldingModule.vue'
-import { fetchLibraryRows } from '../../api/libraries'
 import { selectedProjectId, selectedProjectParams } from '../../../../../services/projectState'
 import { localizedModuleTitle } from '../../services/navigationLabels'
-import { getBasicVTableTheme, getVTablePalette, vTableThemeKey } from '../../services/vtableTheme'
-import { attachVTableColumnSelectionCount, createVTableSelectionLayout } from '../../services/vtableSelectionCount'
 import { showNotice, dismissNotice } from '../../../../../platform/feedback'
 import { useMobilePullToRefresh } from '../../composables/useMobilePullToRefresh'
 import {
@@ -56,8 +51,6 @@ import {
 
 const route = useRoute()
 const router = useRouter()
-let workspaceLoadController = null
-let workspaceLoadTimer = null
 const initializationLoading = ref(false)
 const initializationError = ref('')
 const initializationOptions = ref({
@@ -72,7 +65,7 @@ const initializationOptions = ref({
   },
 })
 const initializationLeaveDialog = ref({ show: false, resolve: null })
-const initializationStats = ref({
+const emptyInitializationStats = () => ({
   totalWeldCount: 0,
   prefabWeldCount: 0,
   autoWeldCount: 0,
@@ -82,6 +75,7 @@ const initializationStats = ref({
   units: [],
   sources: {},
 })
+const initializationStats = ref(emptyInitializationStats())
 const weldingDashboardLoading = ref(false)
 const weldingDashboardError = ref('')
 const weldingDashboard = ref({
@@ -118,16 +112,10 @@ const weldingScheduleMessage = ref('')
 const weldingScheduleError = ref('')
 const weldingPendingStage = ref(null)
 const weldingStageSaving = ref(false)
-const weldingPendingPreviewLoading = ref(false)
-const weldingPendingPreviewError = ref('')
-const weldingPendingPreview = ref({
-  file: null,
-  sheet: '',
-  sheets: [],
-  total: 0,
-  columns: [],
-  rows: [],
-})
+const {
+  preview: weldingPendingPreview, loading: weldingPendingPreviewLoading, error: weldingPendingPreviewError,
+  load: loadWeldingPendingFile, reset: resetWeldingPendingPreview,
+} = usePlanPreview(weldingPendingStage)
 const weldingPreScheduleLoading = ref(false)
 const weldingPreScheduleError = ref('')
 const weldingPreScheduleActiveSheet = ref('')
@@ -144,16 +132,10 @@ const futureScheduleError = ref('')
 const futureScheduleMessage = ref('')
 const futurePendingStage = ref(null)
 const futureStageSaving = ref(false)
-const futurePendingPreviewLoading = ref(false)
-const futurePendingPreviewError = ref('')
-const futurePendingPreview = ref({
-  file: null,
-  sheet: '',
-  sheets: [],
-  total: 0,
-  columns: [],
-  rows: [],
-})
+const {
+  preview: futurePendingPreview, loading: futurePendingPreviewLoading, error: futurePendingPreviewError,
+  load: loadFuturePendingFile, reset: resetFuturePendingPreview,
+} = usePlanPreview(futurePendingStage)
 const selectedFuturePendingFilePath = ref('')
 const holidayConflictDialog = ref({
   show: false,
@@ -163,12 +145,6 @@ const holidayConflictDialog = ref({
 const materialLibraryConfirmDialog = ref({
   show: false,
   files: [],
-  resolve: null,
-})
-const materialReleaseConfirmDialog = ref({
-  show: false,
-  rowCount: 0,
-  seqCount: 0,
   resolve: null,
 })
 const materialLockingSelectionLoading = ref(false)
@@ -213,50 +189,17 @@ const futureScheduleConfig = ref({
   antiCorrosionLeadDays: '',
 })
 const arrivalActiveTab = ref('overview')
-const arrivalLoading = ref(false)
-const arrivalError = ref('')
-const todayError = ref('')
-const withdrawalError = ref('')
-const withdrawing = ref(false)
 const arrivalDashboardLoading = ref(false)
 const arrivalDashboardError = ref('')
 const arrivalDashboard = ref(emptyArrivalDashboard())
 const antiCorrosionDashboardLoading = ref(false)
 const antiCorrosionDashboardError = ref('')
 const antiCorrosionDashboard = ref(emptyAntiCorrosionDashboard())
-const arrivalFiles = ref({
-  path: '',
-  total: 0,
-  files: [],
-})
-const todayArrival = ref({
-  date: '',
-  file: null,
-  sheet: '',
-  sheets: [],
-  total: 0,
-  columns: [],
-  rows: [],
-  summary: {},
-})
-const arrivalFileDetail = ref({
-  file: null,
-  sheet: '',
-  sheets: [],
-  total: 0,
-  columns: [],
-  rows: [],
-  summary: {},
-})
 const futureScheduleSelectionLoading = ref(false)
 const futureScheduleSelectionError = ref('')
 const futureScheduleSelectionRows = ref([])
 const futureScheduleSelectionColumns = ref([])
 const futureScheduleSelectedRows = ref([])
-const selectedArrivalFile = ref('')
-const selectedArrivalSheet = ref('')
-const arrivalImportFeedback = ref(null)
-const arrivalSubmitting = ref(false)
 const cuttingLoading = ref(false)
 const cuttingError = ref('')
 const cuttingDashboardLoading = ref(false)
@@ -267,16 +210,10 @@ const cuttingScheduleError = ref('')
 const cuttingScheduleSelectedRows = ref([])
 const cuttingPendingStage = ref(null)
 const cuttingStageSaving = ref(false)
-const cuttingPendingPreviewLoading = ref(false)
-const cuttingPendingPreviewError = ref('')
-const cuttingPendingPreview = ref({
-  file: null,
-  sheet: '',
-  sheets: [],
-  total: 0,
-  columns: [],
-  rows: [],
-})
+const {
+  preview: cuttingPendingPreview, loading: cuttingPendingPreviewLoading, error: cuttingPendingPreviewError,
+  load: loadCuttingPendingFile, reset: resetCuttingPendingPreview,
+} = usePlanPreview(cuttingPendingStage)
 const cuttingScheduleOptions = ref({
   selectionMode: 'auto',
   targetDiameter: '',
@@ -309,7 +246,6 @@ const preScheduleOptions = ref({
   selectionMode: 'auto',
 })
 const materialLockingResultSelectedRows = ref([])
-const materialLockingReleaseLoading = ref(false)
 const antiCorrosionPreScheduleOptions = ref({
   onlyAutoWeld: false,
   concentrationDimension: 'segment',
@@ -330,23 +266,15 @@ const antiCorrosionCommissionMessage = ref('')
 const antiCorrosionCommissionError = ref('')
 const antiCorrosionPendingStage = ref(null)
 const antiCorrosionStageSaving = ref(false)
-const antiCorrosionPendingPreviewLoading = ref(false)
-const antiCorrosionPendingPreviewError = ref('')
-let antiCorrosionPendingPreviewRequestId = 0
-const antiCorrosionPendingPreview = ref({
-  file: null,
-  sheet: '',
-  sheets: [],
-  total: 0,
-  columns: [],
-  rows: [],
-})
+const {
+  preview: antiCorrosionPendingPreview, loading: antiCorrosionPendingPreviewLoading, error: antiCorrosionPendingPreviewError,
+  load: loadAntiCorrosionPendingFile, reset: resetAntiCorrosionPendingPreview,
+} = usePlanPreview(antiCorrosionPendingStage)
 const antiCorrosionSelectedRows = ref([])
 const antiCorrosionPreScheduleLoading = ref(false)
 const antiCorrosionPreScheduleError = ref('')
 
 // Read failures stay with the affected panel. Only explicit actions use transient feedback.
-provide('retryWorkspace', refreshWorkspace)
 const actionErrors = [errorMessage, antiCorrosionCommissionError, cuttingScheduleError, weldingScheduleError, futureScheduleError]
 const actionMessages = [antiCorrosionCommissionMessage, cuttingScheduleMessage, weldingScheduleMessage, futureScheduleMessage]
 for (const source of actionErrors) watch(source, message => {
@@ -370,15 +298,7 @@ const antiCorrosionPreScheduleData = ref({
   columns: [],
   rows: [],
 })
-const cuttingTableContainer = ref(null)
-const cuttingTooltip = ref({
-  visible: false,
-  x: 0,
-  y: 0,
-  title: '',
-  lines: [],
-})
-const cuttingData = ref({
+const emptyCuttingData = () => ({
   rows: [],
   total: 0,
   totalOriginalLength: 0,
@@ -386,12 +306,7 @@ const cuttingData = ref({
   totalRemainingLength: 0,
   averageUtilization: 0,
 })
-let cuttingVTable = null
-let releaseCuttingSelectionCount = null
-const cuttingSegmentHitBoxes = new Map()
-const cuttingSegmentMinWidth = 40
-const cuttingMergeThreshold = 8
-let resizeObserver = null
+const cuttingData = ref(emptyCuttingData())
 
 function emptyArrivalDashboard() {
   return {
@@ -496,51 +411,51 @@ const materialLockingSelectionModeOptions = computed(() => [
 ])
 const scheduleCalendarStart = computed(() => `${new Date().getFullYear()}-01-01`)
 const scheduleCalendarEnd = computed(() => `${new Date().getFullYear() + 3}-12-31`)
-const manualWeldDateList = computed(() => parseDateList(futureScheduleConfig.value.manualWeldDates))
-const holidayDateList = computed(() => parseDateList(futureScheduleConfig.value.holidayDates))
-const canceledWeekendDateList = computed(() => parseDateList(futureScheduleConfig.value.canceledWeekendDates))
-const weldingManualDateList = computed(() => parseDateList(weldingScheduleConfig.value.manualWeldDates))
-const weldingHolidayDateList = computed(() => parseDateList(weldingScheduleConfig.value.holidayDates))
-const weldingCanceledWeekendDateList = computed(() => parseDateList(weldingScheduleConfig.value.canceledWeekendDates))
-const antiCorrosionManualDateList = computed(() => parseDateList(antiCorrosionCommissionOptions.value.manualWeldDates))
-const antiCorrosionHolidayDateList = computed(() => parseDateList(antiCorrosionCommissionOptions.value.holidayDates))
-const antiCorrosionCanceledWeekendDateList = computed(() => parseDateList(antiCorrosionCommissionOptions.value.canceledWeekendDates))
-const cuttingManualDateList = computed(() => parseDateList(cuttingScheduleOptions.value.manualWeldDates))
-const cuttingHolidayDateList = computed(() => parseDateList(cuttingScheduleOptions.value.holidayDates))
-const cuttingCanceledWeekendDateList = computed(() => parseDateList(cuttingScheduleOptions.value.canceledWeekendDates))
 const calendarWeekendDates = computed(() => weekendDatesBetween(scheduleCalendarStart.value, scheduleCalendarEnd.value))
-const holidayCalendarDateList = computed(() => {
-  if (!futureScheduleConfig.value.skipHolidays) return []
-  const canceled = new Set(canceledWeekendDateList.value)
-  return Array.from(new Set([
-    ...calendarWeekendDates.value.filter((date) => !canceled.has(date)),
-    ...holidayDateList.value,
-  ])).sort()
-})
-const antiCorrosionHolidayCalendarDateList = computed(() => {
-  if (!antiCorrosionCommissionOptions.value.skipHolidays) return []
-  const canceled = new Set(antiCorrosionCanceledWeekendDateList.value)
-  return Array.from(new Set([
-    ...calendarWeekendDates.value.filter((date) => !canceled.has(date)),
-    ...antiCorrosionHolidayDateList.value,
-  ])).sort()
-})
-const weldingHolidayCalendarDateList = computed(() => {
-  if (!weldingScheduleConfig.value.skipHolidays) return []
-  const canceled = new Set(weldingCanceledWeekendDateList.value)
-  return Array.from(new Set([
-    ...calendarWeekendDates.value.filter((date) => !canceled.has(date)),
-    ...weldingHolidayDateList.value,
-  ])).sort()
-})
-const cuttingHolidayCalendarDateList = computed(() => {
-  if (!cuttingScheduleOptions.value.skipHolidays) return []
-  const canceled = new Set(cuttingCanceledWeekendDateList.value)
-  return Array.from(new Set([
-    ...calendarWeekendDates.value.filter((date) => !canceled.has(date)),
-    ...cuttingHolidayDateList.value,
-  ])).sort()
-})
+const {
+  manual: manualWeldDateList, holidays: holidayDateList, canceled: canceledWeekendDateList,
+  calendar: holidayCalendarDateList, set: setDateList, updateStart: updateWeldStartDate,
+  updateHolidays: updateHolidayDateList, sync: syncWeekendHolidayDates,
+} = useScheduleCalendar(futureScheduleConfig, calendarWeekendDates)
+const {
+  manual: weldingManualDateList, calendar: weldingHolidayCalendarDateList,
+  updateStart: updateWeldingStartDate, updateManual: updateWeldingManualDateList,
+  updateHolidays: updateWeldingHolidayDateList,
+  sync: syncWeldingWeekendHolidayDates,
+  applyDefaults: applyWeldingScheduleDefaults,
+} = useScheduleCalendar(weldingScheduleConfig, calendarWeekendDates, { welding: true })
+const {
+  manual: cuttingManualDateList, calendar: cuttingHolidayCalendarDateList,
+  updateStart: updateCuttingStartDate, updateManual: updateCuttingManualDateList,
+  updateHolidays: updateCuttingHolidayDateList,
+  applyDefaults: applyCuttingScheduleDefaults,
+} = useScheduleCalendar(cuttingScheduleOptions, calendarWeekendDates)
+const {
+  manual: antiCorrosionManualDateList, calendar: antiCorrosionHolidayCalendarDateList,
+  updateStart: updateAntiCorrosionStartDate, updateManual: updateAntiCorrosionManualDateList,
+  updateHolidays: updateAntiCorrosionHolidayDateList,
+  sync: syncAntiCorrosionWeekendHolidayDates,
+} = useScheduleCalendar(antiCorrosionCommissionOptions, calendarWeekendDates)
+const loadArrivalDashboard = useDashboardRead(
+  () => showArrivalTabs.value, fetchArrivalDashboard,
+  arrivalDashboard, arrivalDashboardLoading, arrivalDashboardError,
+  'arrivalDashboardReadFailed', () => { arrivalDashboard.value = emptyArrivalDashboard() })
+const loadWeldingDashboard = useDashboardRead(
+  () => showWeldingDashboard.value || showFutureSchedule.value, fetchWeldingDashboard,
+  weldingDashboard, weldingDashboardLoading, weldingDashboardError,
+  'weldingDashboardReadFailed', resetWeldingDashboard)
+const loadCuttingDashboard = useDashboardRead(
+  () => showCuttingVisualization.value || showFutureSchedule.value, fetchCuttingDashboard,
+  cuttingDashboard, cuttingDashboardLoading, cuttingDashboardError,
+  'cuttingDashboardReadFailed', () => { cuttingDashboard.value = emptyCuttingDashboard() })
+const loadAntiCorrosionDashboard = useDashboardRead(
+  () => showAntiCorrosionPreSchedule.value || showFutureSchedule.value, fetchAntiCorrosionDashboard,
+  antiCorrosionDashboard, antiCorrosionDashboardLoading, antiCorrosionDashboardError,
+  'antiCorrosionDashboardReadFailed', () => { antiCorrosionDashboard.value = emptyAntiCorrosionDashboard() })
+const { arrivalError, todayError, withdrawalError, withdrawing, arrivalFiles, todayArrival,
+    arrivalFileDetail, selectedArrivalFile, selectedArrivalSheet, arrivalImportFeedback, arrivalSubmitting,
+    arrivalLoading, loadTodayArrival, loadArrivalFiles, changeArrivalFile, changeArrivalSheet, confirmArrivalImport, withdrawArrival } = useArrival(showArrivalTabs, loadArrivalDashboard)
+
 const arrivalFileTableColumns = computed(() => [
   { field: 'name', title: t('fileName'), width: 300 },
   { field: 'sizeText', title: t('size'), width: 120 },
@@ -599,74 +514,6 @@ function buildArrivalSummaryRows(summary = {}) {
   ]
 }
 
-function formatDateForInput(value) {
-  if (!value) return ''
-  if (value instanceof Date && !Number.isNaN(value.getTime())) {
-    const year = value.getFullYear()
-    const month = String(value.getMonth() + 1).padStart(2, '0')
-    const day = String(value.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
-  }
-  const text = String(value).trim()
-  const match = text.match(/^(\d{4})-?(\d{2})-?(\d{2})/)
-  if (match) {
-    return `${match[1]}-${match[2]}-${match[3]}`
-  }
-  const parsed = new Date(text)
-  if (!Number.isNaN(parsed.getTime())) {
-    return formatDateForInput(parsed)
-  }
-  return ''
-}
-
-function dateFromInput(value) {
-  const text = formatDateForInput(value)
-  if (!text) return null
-  const [year, month, day] = text.split('-').map(Number)
-  const date = new Date(year, month - 1, day)
-  return Number.isNaN(date.getTime()) ? null : date
-}
-
-function isWeekendDate(value) {
-  const date = dateFromInput(value)
-  if (!date) return false
-  return date.getDay() === 0 || date.getDay() === 6
-}
-
-function weekendDatesBetween(startValue, endValue) {
-  const startDate = dateFromInput(startValue)
-  const endDate = dateFromInput(endValue)
-  if (!startDate || !endDate) return []
-
-  const dates = []
-  const cursor = new Date(startDate)
-  while (cursor <= endDate) {
-    const text = formatDateForInput(cursor)
-    if (isWeekendDate(text)) {
-      dates.push(text)
-    }
-    cursor.setDate(cursor.getDate() + 1)
-  }
-  return dates
-}
-
-function parseDateList(value) {
-  const seen = new Set()
-  return String(value || '')
-    .replace(/，|；|;/g, ',')
-    .split(',')
-    .map(formatDateForInput)
-    .filter((date) => {
-      if (!date || seen.has(date)) return false
-      seen.add(date)
-      return true
-    })
-}
-
-function setDateList(key, dates) {
-  futureScheduleConfig.value[key] = dates.join(', ')
-}
-
 function manualSelectionColumns(columns) {
   return (columns || []).filter((column) => !MANUAL_SELECTION_COMMON_FIELDS.has(column))
 }
@@ -674,23 +521,6 @@ function manualSelectionColumns(columns) {
 function isTruthyCell(value) {
   const text = String(value ?? '').trim().toLowerCase()
   return ['true', '1', 'yes', 'y', '是', '已到货'].includes(text)
-}
-
-function setAntiCorrosionDateList(key, dates) {
-  antiCorrosionCommissionOptions.value[key] = dates.join(', ')
-}
-
-function setWeldingDateList(key, dates) {
-  weldingScheduleConfig.value[key] = dates.join(', ')
-}
-
-function setCuttingDateList(key, dates) {
-  cuttingScheduleOptions.value[key] = dates.join(', ')
-}
-
-function updateDateList(key, value) {
-  const dates = Array.isArray(value) ? value.map(formatDateForInput).filter(Boolean) : parseDateList(value)
-  setDateList(key, Array.from(new Set(dates)).sort())
 }
 
 function isHolidaySelectedDate(value) {
@@ -744,151 +574,6 @@ async function updateManualWeldDateList(value) {
   setDateList('manualWeldDates', nextDates.filter((date) => !rejected.has(date)))
 }
 
-function updateHolidayDateList(value) {
-  const selectedDates = Array.isArray(value) ? value.map(formatDateForInput).filter(Boolean) : parseDateList(value)
-  const selectedSet = new Set(selectedDates)
-  const allWeekendSet = new Set(calendarWeekendDates.value)
-  const weekdayHolidays = selectedDates.filter((date) => !isWeekendDate(date))
-  const canceledWeekends = calendarWeekendDates.value.filter((date) => !selectedSet.has(date))
-
-  setDateList('holidayDates', Array.from(new Set(weekdayHolidays)).sort())
-  setDateList('canceledWeekendDates', Array.from(new Set(canceledWeekends)).filter((date) => allWeekendSet.has(date)).sort())
-}
-
-function updateWeldStartDate(value) {
-  futureScheduleConfig.value.weldStartDate = formatDateForInput(value)
-}
-
-function updateAntiCorrosionStartDate(value) {
-  antiCorrosionCommissionOptions.value.weldStartDate = formatDateForInput(value)
-}
-
-function updateCuttingStartDate(value) {
-  cuttingScheduleOptions.value.weldStartDate = formatDateForInput(value)
-}
-
-function updateAntiCorrosionManualDateList(value) {
-  const dates = Array.isArray(value) ? Array.from(new Set(value.map(formatDateForInput).filter(Boolean))).sort() : parseDateList(value)
-  setAntiCorrosionDateList('manualWeldDates', dates)
-}
-
-function updateCuttingManualDateList(value) {
-  const dates = Array.isArray(value) ? Array.from(new Set(value.map(formatDateForInput).filter(Boolean))).sort() : parseDateList(value)
-  setCuttingDateList('manualWeldDates', dates)
-}
-
-function updateAntiCorrosionHolidayDateList(value) {
-  const selectedDates = Array.isArray(value) ? value.map(formatDateForInput).filter(Boolean) : parseDateList(value)
-  const selectedSet = new Set(selectedDates)
-  const allWeekendSet = new Set(calendarWeekendDates.value)
-  const weekdayHolidays = selectedDates.filter((date) => !isWeekendDate(date))
-  const canceledWeekends = calendarWeekendDates.value.filter((date) => !selectedSet.has(date))
-
-  setAntiCorrosionDateList('holidayDates', Array.from(new Set(weekdayHolidays)).sort())
-  setAntiCorrosionDateList('canceledWeekendDates', Array.from(new Set(canceledWeekends)).filter((date) => allWeekendSet.has(date)).sort())
-}
-
-function updateCuttingHolidayDateList(value) {
-  const selectedDates = Array.isArray(value) ? value.map(formatDateForInput).filter(Boolean) : parseDateList(value)
-  const selectedSet = new Set(selectedDates)
-  const allWeekendSet = new Set(calendarWeekendDates.value)
-  const weekdayHolidays = selectedDates.filter((date) => !isWeekendDate(date))
-  const canceledWeekends = calendarWeekendDates.value.filter((date) => !selectedSet.has(date))
-
-  setCuttingDateList('holidayDates', Array.from(new Set(weekdayHolidays)).sort())
-  setCuttingDateList('canceledWeekendDates', Array.from(new Set(canceledWeekends)).filter((date) => allWeekendSet.has(date)).sort())
-}
-
-function updateWeldingStartDate(value) {
-  const date = formatDateForInput(value)
-  weldingScheduleConfig.value.weldStartDate = date
-  weldingScheduleConfig.value.weldDate = date
-}
-
-function updateWeldingManualDateList(value) {
-  const dates = Array.isArray(value) ? Array.from(new Set(value.map(formatDateForInput).filter(Boolean))).sort() : parseDateList(value)
-  setWeldingDateList('manualWeldDates', dates)
-}
-
-function updateWeldingHolidayDateList(value) {
-  const selectedDates = Array.isArray(value) ? value.map(formatDateForInput).filter(Boolean) : parseDateList(value)
-  const selectedSet = new Set(selectedDates)
-  const allWeekendSet = new Set(calendarWeekendDates.value)
-  const weekdayHolidays = selectedDates.filter((date) => !isWeekendDate(date))
-  const canceledWeekends = calendarWeekendDates.value.filter((date) => !selectedSet.has(date))
-
-  setWeldingDateList('holidayDates', Array.from(new Set(weekdayHolidays)).sort())
-  setWeldingDateList('canceledWeekendDates', Array.from(new Set(canceledWeekends)).filter((date) => allWeekendSet.has(date)).sort())
-}
-
-function syncWeekendHolidayDates() {
-  if (!futureScheduleConfig.value.skipHolidays) {
-    setDateList('holidayDates', [])
-    setDateList('canceledWeekendDates', [])
-    return
-  }
-  setDateList('holidayDates', holidayDateList.value.filter((date) => !isWeekendDate(date)).sort())
-  setDateList('canceledWeekendDates', canceledWeekendDateList.value.filter((date) => isWeekendDate(date)).sort())
-}
-
-function syncWeldingWeekendHolidayDates() {
-  if (!weldingScheduleConfig.value.skipHolidays) {
-    setWeldingDateList('holidayDates', [])
-    setWeldingDateList('canceledWeekendDates', [])
-    return
-  }
-  setWeldingDateList('holidayDates', weldingHolidayDateList.value.filter((date) => !isWeekendDate(date)).sort())
-  setWeldingDateList('canceledWeekendDates', weldingCanceledWeekendDateList.value.filter((date) => isWeekendDate(date)).sort())
-}
-
-function applyWeldingScheduleDefaults() {
-  const defaults = weldingScheduleDefaults.value || {}
-  const startDate = formatDateForInput(defaults.weldStartDate || defaults.weldDate)
-  if (!weldingScheduleConfig.value.weldStartDate && startDate) {
-    weldingScheduleConfig.value.weldStartDate = startDate
-  }
-  if (!weldingScheduleConfig.value.weldDate && startDate) {
-    weldingScheduleConfig.value.weldDate = startDate
-  }
-  if (!weldingScheduleConfig.value.targetDiameter && defaults.targetDiameter) {
-    weldingScheduleConfig.value.targetDiameter = defaults.targetDiameter
-  }
-  if (!weldingScheduleConfig.value.ordersPerDay && defaults.ordersPerDay) {
-    weldingScheduleConfig.value.ordersPerDay = defaults.ordersPerDay
-  }
-  if (typeof defaults.skipHolidays === 'boolean') {
-    weldingScheduleConfig.value.skipHolidays = defaults.skipHolidays
-  }
-  if (!weldingScheduleConfig.value.holidayDates && defaults.holidayDates) {
-    weldingScheduleConfig.value.holidayDates = defaults.holidayDates
-  }
-  if (!weldingScheduleConfig.value.canceledWeekendDates && defaults.canceledWeekendDates) {
-    weldingScheduleConfig.value.canceledWeekendDates = defaults.canceledWeekendDates
-  }
-}
-
-function applyCuttingScheduleDefaults() {
-  const defaults = cuttingScheduleDefaults.value || {}
-  const startDate = formatDateForInput(defaults.weldStartDate || defaults.weldDate)
-  if (!cuttingScheduleOptions.value.weldStartDate && startDate) {
-    cuttingScheduleOptions.value.weldStartDate = startDate
-  }
-  if (!cuttingScheduleOptions.value.targetDiameter && defaults.targetDiameter) {
-    cuttingScheduleOptions.value.targetDiameter = defaults.targetDiameter
-  }
-  if (!cuttingScheduleOptions.value.ordersPerDay && defaults.ordersPerDay) {
-    cuttingScheduleOptions.value.ordersPerDay = defaults.ordersPerDay
-  }
-  if (typeof defaults.skipHolidays === 'boolean') {
-    cuttingScheduleOptions.value.skipHolidays = defaults.skipHolidays
-  }
-  if (!cuttingScheduleOptions.value.holidayDates && defaults.holidayDates) {
-    cuttingScheduleOptions.value.holidayDates = defaults.holidayDates
-  }
-  if (!cuttingScheduleOptions.value.canceledWeekendDates && defaults.canceledWeekendDates) {
-    cuttingScheduleOptions.value.canceledWeekendDates = defaults.canceledWeekendDates
-  }
-}
 
 function ensureModuleRoute() {
   if (!summary.value.modules.length) return
@@ -898,429 +583,15 @@ function ensureModuleRoute() {
   }
 }
 
-function formatLength(length) {
-  const number = Number(length)
-  if (!Number.isFinite(number)) return '-'
-  return `${number.toFixed(number % 1 === 0 ? 0 : 3)} m`
-}
-
-function formatCutLength(length) {
-  const number = Number(length)
-  if (!Number.isFinite(number)) return '-'
-  return number.toFixed(number % 1 === 0 ? 0 : 3)
-}
-
-function formatCutLengthWithUnit(length) {
-  return `${formatCutLength(length)} m`
-}
-
-function formatCutLengthInMillimeters(length) {
-  const number = Number(length)
-  if (!Number.isFinite(number)) return '-'
-  return String(Math.round(number * 1000))
-}
-
-function hideCuttingTooltip() {
-  cuttingTooltip.value = {
-    visible: false,
-    x: 0,
-    y: 0,
-    title: '',
-    lines: [],
-  }
-}
-
-function showCuttingTooltip(event, segment, pipe) {
-  const nativeEvent = event?.event || event?.nativeEvent || event
-  const clientX = nativeEvent?.clientX ?? 0
-  const clientY = nativeEvent?.clientY ?? 0
-  const isRemaining = segment.type === 'remaining'
-  const tooltipWidth = 220
-  const tooltipHeight = isRemaining ? 132 : 124
-  const margin = 12
-  const preferredX = clientX + 14
-  const preferredY = clientY + 14
-  const maxX = window.innerWidth - tooltipWidth - margin
-  const maxY = window.innerHeight - tooltipHeight - margin
-  cuttingTooltip.value = {
-    visible: true,
-    x: Math.max(margin, Math.min(preferredX, maxX)),
-    y: Math.max(margin, Math.min(preferredY, maxY)),
-    title: isRemaining ? t('remainingMaterial') : t('cutSegmentTitle', { index: segment.index }),
-    lines: isRemaining
-      ? [
-          t('remainingLengthLine', { value: formatCutLengthWithUnit(segment.length) }),
-          t('pipeNoLine', { value: pipe.pipeNo || '-' }),
-          t('originalLengthLine', { value: formatCutLengthWithUnit(pipe.originalLength) }),
-          t('utilizationLine', { value: pipe.utilization }),
-        ]
-      : segment.count > 1
-        ? [
-            t('singleDesignLengthLine', { value: formatCutLengthWithUnit(segment.length) }),
-            t('mergedSegmentCountLine', { count: segment.count }),
-            t('totalDesignLengthLine', { value: formatCutLengthWithUnit(segment.totalLength) }),
-            t('totalConsumedLengthLine', { value: formatCutLengthWithUnit(segment.consumedLength) }),
-            t('totalCuttingAllowanceLine', { value: formatCutLengthWithUnit(segment.lossLength) }),
-            t('pipeNoLine', { value: pipe.pipeNo || '-' }),
-          ]
-      : [
-          t('designLengthLine', { value: formatCutLengthWithUnit(segment.length) }),
-          t('consumedLengthLine', { value: formatCutLengthWithUnit(segment.consumedLength) }),
-          t('cuttingAllowanceLine', { value: formatCutLengthWithUnit(segment.lossLength) }),
-          t('pipeNoLine', { value: pipe.pipeNo || '-' }),
-        ],
-  }
-}
-
-function releaseCuttingVTable() {
-  if (cuttingVTable) {
-    cuttingVTable.release()
-    cuttingVTable = null
-  }
-  releaseCuttingSelectionCount?.()
-  releaseCuttingSelectionCount = null
-  cuttingSegmentHitBoxes.clear()
-  hideCuttingTooltip()
-}
-
-function cuttingVTableRecords() {
-  return cuttingData.value.rows.map((pipe) => ({
-    inventoryType: pipe.inventoryType || '-',
-    materialCode: pipe.materialCode,
-    pipeNo: pipe.pipeNo || '-',
-    originalLength: formatLength(pipe.originalLength),
-    remainingLength: formatLength(pipe.remainingLength),
-    cutSegments: pipe,
-  }))
-}
-
-function cuttingSegmentElements(args) {
-  const palette = getVTablePalette()
-  const pipe = args.dataValue
-  const cellWidth = args.table.getColWidth(args.col)
-  const cellHeight = args.table.getRowHeight(args.row)
-  const barX = 10
-  const barY = Math.max((cellHeight - 28) / 2, 5)
-  const barHeight = 28
-  const barWidth = Math.max(cellWidth - 20, 80)
-  const hitKey = `${args.col}:${args.row}`
-  const hitBoxes = []
-  const elements = [{
-    type: 'rect',
-    x: barX,
-    y: barY,
-    width: barWidth,
-    height: barHeight,
-    fill: palette.underlay,
-    stroke: palette.frameLine,
-    radius: 4,
-  }]
-
-  if (!pipe?.segments?.length || !pipe.originalLength) {
-    cuttingSegmentHitBoxes.set(hitKey, { pipe, boxes: hitBoxes })
-    return { elements, expectedHeight: 44, expectedWidth: cellWidth, renderDefault: false }
-  }
-
-  const displaySegments = buildDisplaySegments(pipe.segments)
-  const displayWidths = calculateSegmentDisplayWidths(displaySegments, pipe.originalLength, barWidth)
-  let x = barX
-  displaySegments.forEach((segment, index) => {
-    const isLast = index === displaySegments.length - 1
-    const segmentWidth = isLast ? Math.max(barX + barWidth - x, 0) : Math.min(displayWidths[index], barX + barWidth - x)
-    if (segmentWidth <= 0) return
-
-    hitBoxes.push({
-      segment,
-      x1: x,
-      x2: x + segmentWidth,
-    })
-
-    elements.push({
-      type: 'rect',
-      x,
-      y: barY,
-      width: segmentWidth,
-      height: barHeight,
-      fill: segment.type === 'cut' ? palette.cutFill : palette.remainingFill,
-      stroke: palette.segmentStroke,
-      lineWidth: 3,
-      radius: 2,
-    })
-
-    if (segmentWidth >= 24) {
-      elements.push({
-        type: 'text',
-        x: x + segmentWidth / 2,
-        y: barY + barHeight / 2,
-        text: formatSegmentLabel(segment),
-        fill: palette.segmentText,
-        fontSize: 12,
-        fontWeight: segment.type === 'cut' ? 700 : 500,
-        textAlign: 'center',
-        textBaseline: 'middle',
-        maxLineWidth: Math.max(segmentWidth - 6, 0),
-        ellipsis: true,
-      })
-    }
-
-    x += segmentWidth
-  })
-
-  cuttingSegmentHitBoxes.set(hitKey, { pipe, boxes: hitBoxes })
-  return { elements, expectedHeight: 44, expectedWidth: cellWidth, renderDefault: false }
-}
-
-function buildDisplaySegments(segments) {
-  const cutSegments = segments.filter((segment) => segment.type === 'cut')
-  if (cutSegments.length <= cuttingMergeThreshold) return segments
-
-  const mergedCuts = []
-  const mergedByLength = new Map()
-
-  cutSegments.forEach((segment) => {
-    const lengthKey = String(Math.round(Number(segment.length) * 1000))
-    const existing = mergedByLength.get(lengthKey)
-    if (existing) {
-      existing.count += 1
-      existing.totalLength += Number(segment.length) || 0
-      existing.consumedLength += Number(segment.consumedLength) || 0
-      existing.lossLength += Number(segment.lossLength) || 0
-      return
-    }
-
-    const merged = {
-      ...segment,
-      count: 1,
-      totalLength: Number(segment.length) || 0,
-      consumedLength: Number(segment.consumedLength) || 0,
-      lossLength: Number(segment.lossLength) || 0,
-      label: Number(segment.length) || 0,
-    }
-    mergedByLength.set(lengthKey, merged)
-    mergedCuts.push(merged)
-  })
-
-  const remainingSegments = segments.filter((segment) => segment.type === 'remaining')
-  return [...mergedCuts, ...remainingSegments]
-}
-
-function formatSegmentLabel(segment) {
-  const label = formatCutLengthInMillimeters(segment.label)
-  return segment.count > 1 ? `${label}x${segment.count}` : label
-}
-
-function calculateSegmentDisplayWidths(segments, originalLength, barWidth) {
-  if (!segments.length || originalLength <= 0) return []
-
-  const rawWidths = segments.map((segment) => {
-    return (Number(segment.consumedLength || segment.length) / originalLength) * barWidth
-  })
-
-  if (segments.length * cuttingSegmentMinWidth > barWidth) {
-    return segments.map(() => barWidth / segments.length)
-  }
-
-  const widths = rawWidths.slice()
-  const fixed = new Set()
-
-  while (true) {
-    let changed = false
-    widths.forEach((width, index) => {
-      if (!fixed.has(index) && width < cuttingSegmentMinWidth) {
-        widths[index] = cuttingSegmentMinWidth
-        fixed.add(index)
-        changed = true
-      }
-    })
-
-    const fixedTotal = Array.from(fixed).reduce((total, index) => total + widths[index], 0)
-    const flexibleIndexes = widths.map((_, index) => index).filter((index) => !fixed.has(index))
-    const flexibleRawTotal = flexibleIndexes.reduce((total, index) => total + rawWidths[index], 0)
-    const flexibleWidth = Math.max(barWidth - fixedTotal, 0)
-
-    flexibleIndexes.forEach((index) => {
-      widths[index] = flexibleRawTotal > 0 ? (rawWidths[index] / flexibleRawTotal) * flexibleWidth : 0
-    })
-
-    if (!changed || !flexibleIndexes.length) break
-  }
-
-  const total = widths.reduce((sum, width) => sum + width, 0)
-  const diff = barWidth - total
-  if (Math.abs(diff) > 0.01 && widths.length) {
-    widths[widths.length - 1] += diff
-  }
-  return widths
-}
-
-function cuttingChartColumnWidth() {
-  const containerWidth = cuttingTableContainer.value?.clientWidth || 1240
-  return Math.max(containerWidth - 100 - 170 - 120 - 130 - 130 - 6, 620)
-}
-
-function cuttingVTableOptions() {
-  const filterPlugin = new FilterPlugin({
-    filterModes: ['byValue'],
-  })
-  const theme = getBasicVTableTheme()
-
-  return {
-    records: cuttingVTableRecords(),
-    columns: [
-      { field: 'inventoryType', title: t('inventoryType'), width: 100, sort: true, filter: true },
-      { field: 'materialCode', title: t('materialCode'), width: 170, sort: true, filter: true },
-      { field: 'pipeNo', title: t('pipeNo'), width: 120, sort: true, filter: true },
-      { field: 'originalLength', title: t('originalLength'), width: 130, sort: true, filter: true },
-      { field: 'remainingLength', title: t('remainingMeters'), width: 130, sort: true, filter: true },
-      {
-        field: 'cutSegments',
-        title: t('cuttingLength'),
-        width: cuttingChartColumnWidth(),
-        minWidth: 620,
-        customRender: cuttingSegmentElements,
-      },
-    ],
-    plugins: [filterPlugin],
-    widthMode: 'standard',
-    heightMode: 'standard',
-    defaultRowHeight: 46,
-    defaultHeaderRowHeight: 38,
-    autoWrapText: false,
-    tooltip: {
-      isShowOverflowTextTooltip: true,
-    },
-    theme: {
-      ...theme,
-      frameStyle: {
-        ...theme.frameStyle,
-        borderLineWidth: [1, 0, 1, 0],
-        cornerRadius: 6,
-      },
-      columnResize: {
-        visibleOnHover: false,
-      },
-    },
-  }
-}
-
-function handleCuttingCellMouseMove(event) {
-  const col = event?.col
-  const row = event?.row
-  const cuttingColumn = 5
-  if (col !== cuttingColumn || typeof row !== 'number' || row < 1) {
-    hideCuttingTooltip()
-    return
-  }
-
-  const hitData = cuttingSegmentHitBoxes.get(`${col}:${row}`)
-  const nativeEvent = event?.event || event?.nativeEvent || event
-  const tableRect = cuttingVTable?.getElement?.()?.getBoundingClientRect?.()
-  const rect = tableRect || cuttingTableContainer.value?.getBoundingClientRect()
-  if (!hitData || !nativeEvent || !rect) {
-    hideCuttingTooltip()
-    return
-  }
-
-  const localX = nativeEvent.clientX - rect.left
-  let cellLeft = 0
-  for (let index = 0; index < cuttingColumn; index += 1) {
-    cellLeft += Number(cuttingVTable?.getColWidth?.(index)) || 0
-  }
-  const cellX = localX - cellLeft
-  const hit = hitData.boxes.find((box) => cellX >= box.x1 && cellX <= box.x2)
-  if (!hit) {
-    hideCuttingTooltip()
-    return
-  }
-
-  showCuttingTooltip(nativeEvent, hit.segment, hitData.pipe)
-}
-
-async function renderCuttingVTable() {
-  await nextTick()
-  if (!showCuttingChart.value || !cuttingTableContainer.value || !cuttingData.value.rows.length) {
-    releaseCuttingVTable()
-    return
-  }
-
-  if (cuttingVTable) {
-    await cuttingVTable.updateOption(cuttingVTableOptions(), {
-      clearColWidthCache: true,
-      clearRowHeightCache: true,
-    })
-    return
-  }
-  const selectionLayout = createVTableSelectionLayout(cuttingTableContainer.value)
-  cuttingVTable = new VTable.ListTable(selectionLayout.viewport, cuttingVTableOptions())
-  releaseCuttingSelectionCount = attachVTableColumnSelectionCount(cuttingVTable, selectionLayout)
-  cuttingVTable.on(VTable.ListTable.EVENT_TYPE.MOUSEMOVE_CELL, handleCuttingCellMouseMove)
-  cuttingVTable.on(VTable.ListTable.EVENT_TYPE.MOUSELEAVE_CELL, hideCuttingTooltip)
-  cuttingVTable.on(VTable.ListTable.EVENT_TYPE.MOUSELEAVE_TABLE, hideCuttingTooltip)
-}
-
-async function setCuttingTableContainer(element) {
-  cuttingTableContainer.value = element
-  if (!element) {
-    releaseCuttingVTable()
-    if (resizeObserver) {
-      resizeObserver.disconnect()
-      resizeObserver = null
-    }
-    return
-  }
-  if (element) {
-    await renderCuttingVTable()
-    setupCuttingResizeObserver()
-  }
-}
-
-function setupCuttingResizeObserver() {
-  if (!showCuttingChart.value || resizeObserver || !cuttingTableContainer.value) return
-  resizeObserver = new ResizeObserver(() => {
-    if (cuttingVTable) {
-      cuttingVTable.updateOption(cuttingVTableOptions(), {
-        clearColWidthCache: true,
-        clearRowHeightCache: true,
-      })
-    }
-  })
-  resizeObserver.observe(cuttingTableContainer.value)
-}
-
-async function loadInitializationStats(options = {}) {
+const { cuttingTooltip, formatLength, releaseCuttingVTable, renderCuttingVTable, setupCuttingResizeObserver, setCuttingTableContainer } = useCuttingChart(cuttingData, showCuttingChart)
+const loadInitializationStatsRead = useWorkspaceRead('initializationStatsReadFailed', initializationLoading, initializationError)
+function loadInitializationStats(options={}) {
   if (!showInitializationStats.value) return
-  initializationLoading.value = true
-  initializationError.value = ''
-  try {
-    const payload = await fetchInitializationStats(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
+  return loadInitializationStatsRead.run(signal => fetchInitializationStats(selectedProjectParams(), {signal}), async payload => {
     initializationStats.value = payload
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    initializationStats.value = {
-      totalWeldCount: 0,
-      prefabWeldCount: 0,
-      autoWeldCount: 0,
-      prefabRate: 0,
-      autoRate: 0,
-      unitCount: 0,
-      units: [],
-      sources: {},
-    }
-    initializationError.value = t('initializationStatsReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) initializationLoading.value = false
-  }
-}
-
-function syncAntiCorrosionWeekendHolidayDates() {
-  if (!antiCorrosionCommissionOptions.value.skipHolidays) {
-    setAntiCorrosionDateList('holidayDates', [])
-    setAntiCorrosionDateList('canceledWeekendDates', [])
-    return
-  }
-  setAntiCorrosionDateList('holidayDates', antiCorrosionHolidayDateList.value.filter((date) => !isWeekendDate(date)).sort())
-  setAntiCorrosionDateList('canceledWeekendDates', antiCorrosionCanceledWeekendDateList.value.filter((date) => isWeekendDate(date)).sort())
+  }, {signal:options.signal, failure:()=>{
+      initializationStats.value = emptyInitializationStats()
+  }})
 }
 
 function resetWeldingDashboard() {
@@ -1343,626 +614,52 @@ function resetWeldingDashboard() {
   }
 }
 
-async function loadWeldingDashboard(options = {}) {
-  if (!showWeldingDashboard.value && !showFutureSchedule.value) return
-  weldingDashboardLoading.value = true
-  weldingDashboardError.value = ''
-  try {
-    const payload = await fetchWeldingDashboard(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
-    weldingDashboard.value = payload
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    resetWeldingDashboard()
-    weldingDashboardError.value = t('weldingDashboardReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) weldingDashboardLoading.value = false
-  }
-}
-
-async function loadArrivalFiles(options = {}) {
-  if (!showArrivalTabs.value) return
-  arrivalLoading.value = true
-  arrivalError.value = ''
-  try {
-    const payload = await fetchArrivalFiles(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
-    arrivalFiles.value = payload
-      if (!payload.files?.length) {
-        selectedArrivalFile.value = ''
-        arrivalFileDetail.value = {file:null,sheet:'',sheets:[],total:0,columns:[],rows:[],summary:{}}
-      }
-    const hasSelectedFile = payload.files?.some((file) => file.name === selectedArrivalFile.value)
-    if ((!selectedArrivalFile.value || !hasSelectedFile) && payload.files?.length) {
-      selectedArrivalFile.value = payload.files[0].name
-    }
-    if (selectedArrivalFile.value) {
-      await loadArrivalFileDetail(selectedArrivalFile.value, '', options)
-    }
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    arrivalFiles.value = {
-      path: '',
-      total: 0,
-      files: [],
-    }
-    arrivalFileDetail.value = {
-      file: null,
-      sheet: '',
-      sheets: [],
-      total: 0,
-      columns: [],
-      rows: [],
-      summary: {},
-    }
-    arrivalError.value = t('arrivalFilesReadFailed', { message: error.message })
-  } finally {
-    arrivalLoading.value = false
-  }
-}
-
-async function loadTodayArrival(options = {}) {
-  if (!showArrivalTabs.value) return
-  arrivalLoading.value = true
-  todayError.value = ''
-  try {
-    const payload = await fetchTodayArrival(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
-    todayArrival.value = payload
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    todayArrival.value = {
-      date: '',
-      file: null,
-      sheet: '',
-      sheets: [],
-      total: 0,
-      columns: [],
-      rows: [],
-      summary: {},
-    }
-    todayError.value = t('todayArrivalReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) arrivalLoading.value = false
-  }
-}
-
-async function loadArrivalDashboard(options = {}) {
-  if (!showArrivalTabs.value) return
-  arrivalDashboardLoading.value = true
-  arrivalDashboardError.value = ''
-  try {
-    const payload = await fetchArrivalDashboard(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
-    arrivalDashboard.value = payload
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    arrivalDashboard.value = emptyArrivalDashboard()
-    arrivalDashboardError.value = t('arrivalDashboardReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) arrivalDashboardLoading.value = false
-  }
-}
-
-async function loadAntiCorrosionDashboard(options = {}) {
-  if (!showAntiCorrosionPreSchedule.value && !showFutureSchedule.value) return
-  antiCorrosionDashboardLoading.value = true
-  antiCorrosionDashboardError.value = ''
-  try {
-    const payload = await fetchAntiCorrosionDashboard(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
-    antiCorrosionDashboard.value = payload
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    antiCorrosionDashboard.value = emptyAntiCorrosionDashboard()
-    antiCorrosionDashboardError.value = t('antiCorrosionDashboardReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) antiCorrosionDashboardLoading.value = false
-  }
-}
-
-async function loadCuttingDashboard(options = {}) {
-  if (!showCuttingVisualization.value && !showFutureSchedule.value) return
-  cuttingDashboardLoading.value = true
-  cuttingDashboardError.value = ''
-  try {
-    const payload = await fetchCuttingDashboard(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
-    cuttingDashboard.value = payload
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    cuttingDashboard.value = emptyCuttingDashboard()
-    cuttingDashboardError.value = t('cuttingDashboardReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) cuttingDashboardLoading.value = false
-  }
-}
-
-async function loadArrivalFileDetail(fileName = selectedArrivalFile.value, sheet = selectedArrivalSheet.value, options = {}) {
-  if (!showArrivalTabs.value || !fileName) return
-  arrivalLoading.value = true
-  arrivalError.value = ''
-  try {
-    const payload = await fetchArrivalFileRows(selectedProjectParams(), fileName, sheet, options)
-    if (options.signal?.aborted) return
-    arrivalFileDetail.value = payload
-    selectedArrivalFile.value = payload.file?.name || fileName
-    selectedArrivalSheet.value = payload.sheet || ''
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    arrivalFileDetail.value = {
-      file: null,
-      sheet: '',
-      sheets: [],
-      total: 0,
-      columns: [],
-      rows: [],
-      summary: {},
-    }
-    arrivalError.value = t('arrivalFileReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) arrivalLoading.value = false
-  }
-}
-
-async function changeArrivalFile(fileName) {
-  selectedArrivalSheet.value = ''
-  await loadArrivalFileDetail(fileName, '')
-}
-
-async function changeArrivalSheet(sheet) {
-  await loadArrivalFileDetail(selectedArrivalFile.value, sheet)
-}
-
-async function confirmArrivalImport(payload) {
-  const files = Array.isArray(payload) ? payload : Array.from(payload?.target?.files || [])
-  if (payload?.target) payload.target.value = ''
-  if (files.length) {
-    await uploadArrivalFile(files)
-  }
-}
-
-async function withdrawArrival(receiptId) {
-  if (withdrawing.value) return
-  withdrawing.value = true
-  withdrawalError.value = ''
-  try {
-    const result = await withdrawArrivalImport(selectedProjectParams(), receiptId)
-    selectedArrivalFile.value = ''
-    showNotice('success', result.message || t('operationDone'))
-    await loadArrivalFiles()
-    await loadTodayArrival()
-    await loadArrivalDashboard()
-    await loadSummary()
-  } catch (error) {
-    withdrawalError.value = error.message
-  } finally {
-    withdrawing.value = false
-  }
-}
-
-async function uploadArrivalFile(files) {
-  if (arrivalSubmitting.value) return
-  arrivalSubmitting.value = true
-  let posted = false
-  try {
-    const payload = await uploadArrivalFileRequest(selectedProjectParams(), files)
-    posted = true
-    arrivalImportFeedback.value = { type: 'success', text: t('arrivalImportSuccess', { count: payload.files?.length ?? files.length }) }
-    selectedArrivalFile.value = payload.file?.name || selectedArrivalFile.value
-    selectedArrivalSheet.value = ''
-    await loadArrivalFiles()
-    await loadTodayArrival()
-    await loadArrivalDashboard()
-    await loadSummary()
-    if (arrivalError.value || todayError.value) {
-      arrivalImportFeedback.value = { type: 'warning', text: t('arrivalRefreshFailed', { message: '' }) }
-    }
-  } catch (error) {
-    const text = error.uncertain ? error.message : t(posted ? 'arrivalRefreshFailed' : 'arrivalFileUploadFailed', { message: error.message })
-    arrivalImportFeedback.value = { type: posted || error.uncertain ? 'warning' : 'error', text, errors: error.payload?.errors }
-  } finally {
-    arrivalSubmitting.value = false
-  }
-}
-
-async function loadPreScheduleRows(sheet = preScheduleActiveSheet.value, options = {}) {
-  if (!showCuttingVisualization.value && !showMaterialLocking.value) return
-  preScheduleLoading.value = true
-  preScheduleError.value = ''
-  try {
-    const params = selectedProjectParams()
-    if (sheet) params.set('sheet', sheet)
-    const payload = showMaterialLocking.value
-      ? await fetchMaterialLockingRows(params, options)
-      : await fetchCuttingPreSchedule(params, options)
-    if (options.signal?.aborted) return
-    preScheduleData.value = payload
-    preScheduleActiveSheet.value = payload.sheet || ''
-    materialLockingResultSelectedRows.value = []
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    preScheduleData.value = {
-      path: '',
-      sheet: '',
-      sheets: [],
-      total: 0,
-      columns: [],
-      rows: [],
-    }
-    preScheduleError.value = t('preScheduleReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) preScheduleLoading.value = false
-  }
-}
-
-async function changePreScheduleSheet(sheet) {
-  preScheduleActiveSheet.value = sheet
-  materialLockingResultSelectedRows.value = []
-  await loadPreScheduleRows(sheet)
-}
-
-async function loadAntiCorrosionPreScheduleRows(
-  sheet = antiCorrosionPreScheduleActiveSheet.value,
-  options = {},
-) {
-  if (!showAntiCorrosionPreSchedule.value) return
-  antiCorrosionPreScheduleLoading.value = true
-  antiCorrosionPreScheduleError.value = ''
-  try {
-    const params = selectedProjectParams()
-    if (sheet) params.set('sheet', sheet)
-    const payload = await fetchAntiCorrosionPreSchedule(params, options)
-    if (options.signal?.aborted) return
-    antiCorrosionPreScheduleData.value = payload
-    antiCorrosionPreScheduleActiveSheet.value = payload.sheet || ''
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    antiCorrosionPreScheduleData.value = {
-      path: '',
-      sheet: '',
-      sheets: [],
-      total: 0,
-      columns: [],
-      rows: [],
-    }
-    antiCorrosionPreScheduleError.value = t('antiCorrosionPreScheduleReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) antiCorrosionPreScheduleLoading.value = false
-  }
-}
-
-async function changeAntiCorrosionPreScheduleSheet(sheet) {
-  antiCorrosionPreScheduleActiveSheet.value = sheet
-  await loadAntiCorrosionPreScheduleRows(sheet)
-}
-
-async function loadWeldingPreScheduleRows(
-  sheet = weldingPreScheduleActiveSheet.value,
-  options = {},
-) {
-  if (!showWeldingDashboard.value) return
-  weldingPreScheduleLoading.value = true
-  weldingPreScheduleError.value = ''
-  try {
-    const params = selectedProjectParams()
-    if (sheet) params.set('sheet', sheet)
-    const payload = await fetchWeldingPreSchedule(params, options)
-    if (options.signal?.aborted) return
-    weldingPreScheduleData.value = payload
-    weldingPreScheduleActiveSheet.value = payload.sheet || ''
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    weldingPreScheduleData.value = {
-      path: '',
-      sheet: '',
-      sheets: [],
-      total: 0,
-      columns: [],
-      rows: [],
-    }
-    weldingPreScheduleError.value = t('weldingPreScheduleReadFailed', { message: error.message })
-  } finally {
-    if (!options.signal?.aborted) weldingPreScheduleLoading.value = false
-  }
-}
-
-async function changeWeldingPreScheduleSheet(sheet) {
-  weldingPreScheduleActiveSheet.value = sheet
-  await loadWeldingPreScheduleRows(sheet)
-}
-
-function resetAntiCorrosionPendingPreview() {
-  antiCorrosionPendingPreviewRequestId += 1
-  antiCorrosionPendingPreviewLoading.value = false
-  antiCorrosionPendingPreviewError.value = ''
-  antiCorrosionPendingPreview.value = {
-    file: null,
-    sheet: '',
-    sheets: [],
-    total: 0,
-    columns: [],
-    rows: [],
-  }
-}
-
-async function loadAntiCorrosionPendingFile(file, sheet = '') {
-  if (!file || !antiCorrosionPendingStage.value?.token) return
-  const requestId = ++antiCorrosionPendingPreviewRequestId
-  const stageToken = antiCorrosionPendingStage.value.token
-  antiCorrosionPendingPreviewLoading.value = true
-  antiCorrosionPendingPreviewError.value = ''
-  antiCorrosionPendingPreview.value = {
-    file,
-    sheet,
-    sheets: [],
-    total: 0,
-    columns: [],
-    rows: [],
-  }
-  try {
-    const payload = await fetchStagedPlanFileRows(
-      selectedProjectParams(),
-      stageToken,
-      file.path,
-      file.sourceKey,
-      sheet,
-    )
-    if (requestId !== antiCorrosionPendingPreviewRequestId) return
-    if (stageToken !== antiCorrosionPendingStage.value?.token) return
-    antiCorrosionPendingPreview.value = {
-      file,
-      sheet: payload.sheet || '',
-      sheets: payload.sheets || [],
-      total: payload.total || 0,
-      columns: payload.columns || [],
-      rows: payload.rows || [],
-    }
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    if (requestId !== antiCorrosionPendingPreviewRequestId) return
-    if (stageToken !== antiCorrosionPendingStage.value?.token) return
-    antiCorrosionPendingPreviewError.value = t('stagedPlanFileReadFailed', { message: error.message })
-  } finally {
-    if (requestId === antiCorrosionPendingPreviewRequestId) {
-      antiCorrosionPendingPreviewLoading.value = false
-    }
-  }
-}
-
+const {load:loadPreScheduleRows, change:changePreScheduleSheet} = useScheduleRows(
+  () => showCuttingVisualization.value || showMaterialLocking.value,
+  (params, options) => (showMaterialLocking.value ? fetchMaterialLockingRows : fetchCuttingPreSchedule)(params, options),
+  preScheduleData, preScheduleActiveSheet, preScheduleLoading, preScheduleError,
+  'preScheduleReadFailed', () => {materialLockingResultSelectedRows.value=[]})
+const {load:loadAntiCorrosionPreScheduleRows, change:changeAntiCorrosionPreScheduleSheet} = useScheduleRows(
+  () => showAntiCorrosionPreSchedule.value, fetchAntiCorrosionPreSchedule,
+  antiCorrosionPreScheduleData, antiCorrosionPreScheduleActiveSheet, antiCorrosionPreScheduleLoading,
+  antiCorrosionPreScheduleError, 'antiCorrosionPreScheduleReadFailed')
+const {load:loadWeldingPreScheduleRows, change:changeWeldingPreScheduleSheet} = useScheduleRows(
+  () => showWeldingDashboard.value, fetchWeldingPreSchedule,
+  weldingPreScheduleData, weldingPreScheduleActiveSheet, weldingPreScheduleLoading,
+  weldingPreScheduleError, 'weldingPreScheduleReadFailed')
 function changeAntiCorrosionCommissionPreviewSheet(sheet) {
   const file = antiCorrosionPendingPreview.value.file || antiCorrosionPendingStage.value?.files?.[0]
   if (!file) return
   return loadAntiCorrosionPendingFile(file, sheet)
 }
 
-async function saveAntiCorrosionPendingStage() {
-  beginAction()
-  if (!antiCorrosionPendingStage.value?.token) return
-  antiCorrosionCommissionError.value = ''
-  antiCorrosionStageSaving.value = true
-  try {
-    const payload = await commitStagedPlan(selectedProjectParams(), antiCorrosionPendingStage.value.token)
-    summary.value.modules = payload.summary || summary.value.modules
-    antiCorrosionPendingStage.value = null
-    resetAntiCorrosionPendingPreview()
-    reportSaved(payload, antiCorrosionCommissionMessage, 'commissionSavedToLibrary')
-    await loadAntiCorrosionDashboard()
-    await loadAntiCorrosionPreScheduleRows()
-    await loadSummary()
-  } catch (error) {
-    antiCorrosionCommissionError.value = error.uncertain ? error.message : t('stagedPlansSaveFailed', { message: error.message })
-  } finally {
-    antiCorrosionStageSaving.value = false
-  }
-}
-
-function resetCuttingPendingPreview() {
-  cuttingPendingPreviewLoading.value = false
-  cuttingPendingPreviewError.value = ''
-  cuttingPendingPreview.value = {
-    file: null,
-    sheet: '',
-    sheets: [],
-    total: 0,
-    columns: [],
-    rows: [],
-  }
-}
-
-function resetWeldingPendingPreview() {
-  weldingPendingPreviewLoading.value = false
-  weldingPendingPreviewError.value = ''
-  weldingPendingPreview.value = {
-    file: null,
-    sheet: '',
-    sheets: [],
-    total: 0,
-    columns: [],
-    rows: [],
-  }
-}
-
-let weldingRequest = 0
-async function loadWeldingPendingFile(file, sheet = '') {
-  if (!file || !weldingPendingStage.value?.token) return
-  weldingPendingPreviewLoading.value = true
-  weldingPendingPreviewError.value = ''
-  const pending = weldingPendingStage.value
-  const requestId = ++weldingRequest
-  const current = () => pending === weldingPendingStage.value && requestId === weldingRequest
-  try {
-    const payload = await fetchStagedPlanFileRows(
-      selectedProjectParams(),
-      weldingPendingStage.value.token,
-      file.path,
-      file.sourceKey,
-      sheet,
-    )
-    if (!current()) return
-    weldingPendingPreview.value = {
-      file,
-      sheet: payload.sheet || '',
-      sheets: payload.sheets || [],
-      total: payload.total || 0,
-      columns: payload.columns || [],
-      rows: payload.rows || [],
-    }
-  } catch (error) {
-    if (!current() || error?.name === 'AbortError') return
-    weldingPendingPreview.value = { file, sheet, sheets: [], rows: [], columns: [], total: 0 }
-    weldingPendingPreviewError.value = t('stagedPlanFileReadFailed', { message: error.message })
-  } finally {
-    if (current()) weldingPendingPreviewLoading.value = false
-  }
-}
-
-let cuttingRequest = 0
-async function loadCuttingPendingFile(file, sheet = '') {
-  if (!file || !cuttingPendingStage.value?.token) return
-  cuttingPendingPreviewLoading.value = true
-  cuttingPendingPreviewError.value = ''
-  const pending = cuttingPendingStage.value
-  const requestId = ++cuttingRequest
-  const current = () => pending === cuttingPendingStage.value && requestId === cuttingRequest
-  try {
-    const payload = await fetchStagedPlanFileRows(
-      selectedProjectParams(),
-      cuttingPendingStage.value.token,
-      file.path,
-      file.sourceKey,
-      sheet,
-    )
-    if (!current()) return
-    cuttingPendingPreview.value = {
-      file,
-      sheet: payload.sheet || '',
-      sheets: payload.sheets || [],
-      total: payload.total || 0,
-      columns: payload.columns || [],
-      rows: payload.rows || [],
-    }
-  } catch (error) {
-    if (!current() || error?.name === 'AbortError') return
-    cuttingPendingPreview.value = { file, sheet, sheets: [], rows: [], columns: [], total: 0 }
-    cuttingPendingPreviewError.value = t('stagedPlanFileReadFailed', { message: error.message })
-  } finally {
-    if (current()) cuttingPendingPreviewLoading.value = false
-  }
-}
-
-async function saveCuttingPendingStage() {
-  beginAction()
-  if (!cuttingPendingStage.value?.token) return
-  cuttingScheduleError.value = ''
-  cuttingStageSaving.value = true
-  try {
-    const payload = await commitStagedPlan(selectedProjectParams(), cuttingPendingStage.value.token)
-    summary.value.modules = payload.summary || summary.value.modules
-    cuttingPendingStage.value = null
-    resetCuttingPendingPreview()
-    reportSaved(payload, cuttingScheduleMessage, 'cuttingScheduleSavedToLibrary')
-    await loadSummary()
-    await loadCuttingDashboard()
-    await loadPreScheduleRows(preScheduleActiveSheet.value)
-  } catch (error) {
-    cuttingScheduleError.value = error.uncertain ? error.message : t('stagedPlansSaveFailed', { message: error.message })
-  } finally {
-    cuttingStageSaving.value = false
-  }
-}
-
-async function loadCuttingVisualization(options = {}) {
+const loadCuttingVisualizationRead = useWorkspaceRead('cuttingVisualizationReadFailed', cuttingLoading, cuttingError)
+function loadCuttingVisualization(options={}) {
   if (!showMaterialLocking.value) return
-  cuttingLoading.value = true
-  cuttingError.value = ''
-  try {
-    const payload = await fetchCuttingVisualization(selectedProjectParams(), options)
-    if (options.signal?.aborted) return
+  return loadCuttingVisualizationRead.run(signal => fetchCuttingVisualization(selectedProjectParams(), {signal}), async payload => {
     cuttingData.value = payload
     if (showCuttingChart.value) {
       await renderCuttingVTable()
       setupCuttingResizeObserver()
     }
-  } catch (error) {
-    if (error?.name === 'AbortError') return
-    cuttingData.value = {
-      rows: [],
-      total: 0,
-      totalOriginalLength: 0,
-      totalUsedLength: 0,
-      totalRemainingLength: 0,
-      averageUtilization: 0,
-    }
-    cuttingError.value = t('cuttingVisualizationReadFailed', { message: error.message })
-    releaseCuttingVTable()
-  } finally {
-    if (!options.signal?.aborted) cuttingLoading.value = false
-  }
+  }, {signal:options.signal, failure:()=>{
+      cuttingData.value = emptyCuttingData()
+      releaseCuttingVTable()
+  }})
 }
 
-async function loadActiveModuleData(options = {}) {
-  await loadInitializationStats(options)
-  await loadTodayArrival(options)
-  await loadArrivalFiles(options)
-  await loadArrivalDashboard(options)
-  await loadWeldingDashboard(options)
-  await loadWeldingPreScheduleRows(weldingPreScheduleActiveSheet.value, options)
-  await loadAntiCorrosionDashboard(options)
-  await loadAntiCorrosionPreScheduleRows(antiCorrosionPreScheduleActiveSheet.value, options)
-  await loadCuttingVisualization(options)
-  await loadCuttingDashboard(options)
-  await loadPreScheduleRows(preScheduleActiveSheet.value, options)
-}
-
-function cancelWorkspaceLoad() {
-  if (workspaceLoadTimer) {
-    window.clearTimeout(workspaceLoadTimer)
-    workspaceLoadTimer = null
-  }
-  workspaceLoadController?.abort()
-  workspaceLoadController = null
-  initializationLoading.value = false
-  weldingDashboardLoading.value = false
-  weldingPreScheduleLoading.value = false
-  arrivalDashboardLoading.value = false
-  antiCorrosionDashboardLoading.value = false
-  cuttingDashboardLoading.value = false
-  antiCorrosionPreScheduleLoading.value = false
-  preScheduleLoading.value = false
-  cuttingLoading.value = false
-}
-
-async function runWorkspaceLoad({ includeSummary = false } = {}) {
-  cancelWorkspaceLoad()
-  const controller = new AbortController()
-  workspaceLoadController = controller
-  const options = { signal: controller.signal }
-  if (includeSummary) {
-    await loadSummary(options)
-  }
-  ensureModuleRoute()
-  if (!controller.signal.aborted) {
-    await loadActiveModuleData(options)
-  }
-  if (workspaceLoadController === controller) {
-    workspaceLoadController = null
-  }
-}
-
-function scheduleWorkspaceLoad(options = {}) {
-  cancelWorkspaceLoad()
-  workspaceLoadTimer = window.setTimeout(() => {
-    workspaceLoadTimer = null
-    runWorkspaceLoad(options)
-  }, 150)
-}
-
-async function refreshWorkspace() {
-  await runWorkspaceLoad({ includeSummary: true })
-}
+const { cancelWorkspaceLoad, runWorkspaceLoad, scheduleWorkspaceLoad, refreshWorkspace } = useWorkspaceRefresh(
+  ensureModuleRoute, [
+    loadInitializationStats, loadTodayArrival, loadArrivalFiles, loadArrivalDashboard,
+    loadWeldingDashboard, options => loadWeldingPreScheduleRows(undefined, options),
+    loadAntiCorrosionDashboard, options => loadAntiCorrosionPreScheduleRows(undefined, options),
+    loadCuttingVisualization, loadCuttingDashboard, options => loadPreScheduleRows(undefined, options),
+  ], loadSummary,
+)
+provide('retryWorkspace', refreshWorkspace)
 
 async function executeAction(actionKey) {
+  const project=selectedProjectId.value
   beginAction()
   if (actionKey === 'arrival-library') {
     const shouldContinue = await confirmExistingMaterialLibraries()
@@ -2012,8 +709,9 @@ async function executeAction(actionKey) {
     antiCorrosionPendingStage.value = null
     resetAntiCorrosionPendingPreview()
   }
+  if (project!==selectedProjectId.value) return
   const succeeded = await runAction(actionKey, options)
-  if (!succeeded) return
+  if (!succeeded || project!==selectedProjectId.value) return
   if (!lastRun.value?.stageToken) showNotice('success', t('operationDone'))
   if (actionKey === 'auto-weld-schedule') {
     const payload = lastRun.value || {}
@@ -2063,33 +761,24 @@ async function executeAction(actionKey) {
       }
     }
   }
-  if (showInitializationStats.value) {
-    await loadSummary()
-    await loadInitializationStats()
-  }
+  if(project!==selectedProjectId.value)return
+  const reads = new Set()
+  if (showInitializationStats.value) reads.add(loadInitializationStats)
   if (showCuttingVisualization.value && ['weld-pre-schedule', 'cutting-schedule'].includes(actionKey)) {
-    await loadSummary()
-    await loadCuttingDashboard()
-    await loadPreScheduleRows()
+    reads.add(loadCuttingDashboard).add(loadPreScheduleRows)
   }
   if (showMaterialLocking.value && actionKey === 'material-locking') {
-    await loadSummary()
-    await loadPreScheduleRows()
-    await loadCuttingVisualization()
+    reads.add(loadPreScheduleRows).add(loadCuttingVisualization)
   }
   if (showWeldingDashboard.value && ['welding-pre-schedule', 'auto-weld-schedule'].includes(actionKey)) {
-    await loadSummary()
-    await loadWeldingDashboard()
-    await loadWeldingPreScheduleRows()
+    reads.add(loadWeldingDashboard).add(loadWeldingPreScheduleRows)
   }
   if (showAntiCorrosionPreSchedule.value && ['anti-corrosion-pre-schedule', 'anti-corrosion-schedule'].includes(actionKey)) {
-    await loadSummary()
-    await loadAntiCorrosionDashboard()
-    await loadAntiCorrosionPreScheduleRows()
+    reads.add(loadAntiCorrosionDashboard).add(loadAntiCorrosionPreScheduleRows)
   }
-  if (showArrivalTabs.value) {
-    await loadArrivalDashboard()
-  }
+  if (reads.size) reads.add(loadSummary)
+  if (showArrivalTabs.value) reads.add(loadArrivalDashboard)
+  await Promise.all([...reads].map(read => read()))
 }
 
 function confirmInitializationLeave() {
@@ -2149,65 +838,19 @@ function resolveMaterialLibraryConfirmation(confirmed) {
   resolve?.(confirmed)
 }
 
-function confirmMaterialRelease(rowCount, seqCount) {
-  return new Promise((resolve) => {
-    materialReleaseConfirmDialog.value = {
-      show: true,
-      rowCount,
-      seqCount,
-      resolve,
-    }
-  })
-}
-
-function resolveMaterialReleaseConfirmation(confirmed) {
-  const resolve = materialReleaseConfirmDialog.value.resolve
-  materialReleaseConfirmDialog.value = {
-    show: false,
-    rowCount: 0,
-    seqCount: 0,
-    resolve: null,
-  }
-  resolve?.(confirmed)
-}
-
-async function loadMaterialLockingSelectionRows() {
-  materialLockingSelectionLoading.value = true
-  materialLockingSelectionError.value = ''
-  materialLockingSelectedRows.value = []
-  try {
-    const payload = await fetchLibraryRows('weld-library', selectedProjectParams())
-    materialLockingSelectionRows.value = payload.rows || []
-    materialLockingSelectionColumns.value = manualSelectionColumns(payload.columns)
-  } catch (error) {
-    materialLockingSelectionRows.value = []
-    materialLockingSelectionColumns.value = []
-    materialLockingSelectionError.value = t('materialLockingSelectionReadFailed', { message: error.message })
-  } finally {
-    materialLockingSelectionLoading.value = false
-  }
-}
-
-async function loadFutureScheduleSelectionRows() {
-  futureScheduleSelectionLoading.value = true
-  futureScheduleSelectionError.value = ''
-  futureScheduleSelectedRows.value = []
-  try {
-    const payload = await fetchLibraryRows('weld-library', selectedProjectParams())
-    const rows = (payload.rows || []).filter((row) => (
-      isTruthyCell(row?.['材料到货状态']) && !isTruthyCell(row?.['材料焊接状态'])
-    ))
-    futureScheduleSelectionRows.value = rows
-    futureScheduleSelectionColumns.value = manualSelectionColumns(payload.columns)
-  } catch (error) {
-    futureScheduleSelectionRows.value = []
-    futureScheduleSelectionColumns.value = []
-    futureScheduleSelectionError.value = t('futureScheduleSelectionReadFailed', { message: error.message })
-  } finally {
-    futureScheduleSelectionLoading.value = false
-  }
-}
-
+const loadMaterialLockingSelectionRows = useWeldSelection({
+  mode: () => preScheduleOptions.value.selectionMode, selected:materialLockingSelectedRows,
+  rows:materialLockingSelectionRows, columns:materialLockingSelectionColumns,
+  loading:materialLockingSelectionLoading, error:materialLockingSelectionError,
+  key:'materialLockingSelectionReadFailed', describe:manualSelectionColumns,
+})
+const loadFutureScheduleSelectionRows = useWeldSelection({
+  mode: () => futureScheduleConfig.value.selectionMode, selected:futureScheduleSelectedRows,
+  rows:futureScheduleSelectionRows, columns:futureScheduleSelectionColumns,
+  loading:futureScheduleSelectionLoading, error:futureScheduleSelectionError,
+  key:'futureScheduleSelectionReadFailed', describe:manualSelectionColumns,
+  include:row => isTruthyCell(row?.['材料到货状态']) && !isTruthyCell(row?.['材料焊接状态']),
+})
 function actionOptionsPayload(actionKey) {
   if (actionKey === 'prefab-weld-library') {
     return { ...initializationOptions.value }
@@ -2257,35 +900,7 @@ function actionOptionsPayload(actionKey) {
   return {}
 }
 
-async function releaseSelectedMaterialLocks() {
-  const selectedRowCount = materialLockingResultSelectedRows.value.length
-  const selectedLibrarySeqs = materialLockingResultSelectedRows.value
-    .map((row) => row?.['库序号'])
-    .filter((value) => value !== undefined && value !== null && String(value).trim() !== '')
-  if (!selectedLibrarySeqs.length) {
-    errorMessage.value = t('releaseMaterialsNeedsSelection')
-    return
-  }
-  const confirmed = await confirmMaterialRelease(selectedRowCount, selectedLibrarySeqs.length)
-  if (!confirmed) return
-  beginAction()
-  materialLockingReleaseLoading.value = true
-  errorMessage.value = ''
-  try {
-    const payload = await releaseMaterialLockingRows(selectedProjectParams(), selectedLibrarySeqs)
-    summary.value.modules = payload.summary || summary.value.modules
-    materialLockingResultSelectedRows.value = []
-    showNotice('success', t('materialsReleased'))
-    await loadSummary()
-    await loadPreScheduleRows(preScheduleActiveSheet.value)
-    await loadCuttingVisualization()
-  } catch (error) {
-    errorMessage.value = error.uncertain ? error.message : t('releaseMaterialsFailed', { message: error.message })
-  } finally {
-    materialLockingReleaseLoading.value = false
-  }
-}
-
+const { materialReleaseConfirmDialog, materialLockingReleaseLoading, resolveMaterialReleaseConfirmation, releaseSelectedMaterialLocks } = useMaterialLocking({ beginAction, materialLockingResultSelectedRows, loadPreScheduleRows, loadCuttingVisualization })
 function generationOptionsPayload(config) {
   return Object.entries(config).reduce((payload, [key, value]) => {
     if (value !== '' && value !== null && value !== undefined) {
@@ -2330,62 +945,6 @@ function buildStagedFileRows(files) {
   })
 }
 
-function resetFuturePendingPreview() {
-  futurePendingPreviewLoading.value = false
-  futurePendingPreviewError.value = ''
-  selectedFuturePendingFilePath.value = ''
-  futurePendingPreview.value = {
-    file: null,
-    sheet: '',
-    sheets: [],
-    total: 0,
-    columns: [],
-    rows: [],
-  }
-}
-
-let futureRequest = 0
-async function loadFuturePendingFile(file, sheet = '') {
-  if (!file || !futurePendingStage.value?.token) return
-  selectedFuturePendingFilePath.value = file.path
-  futurePendingPreviewLoading.value = true
-  futurePendingPreviewError.value = ''
-  const pending = futurePendingStage.value
-  const requestId = ++futureRequest
-  const current = () => pending === futurePendingStage.value && requestId === futureRequest
-  try {
-    const payload = await fetchStagedPlanFileRows(
-      selectedProjectParams(),
-      futurePendingStage.value.token,
-      file.path,
-      file.sourceKey,
-      sheet,
-    )
-    if (!current()) return
-    futurePendingPreview.value = {
-      file,
-      sheet: payload.sheet || '',
-      sheets: payload.sheets || [],
-      total: payload.total || 0,
-      columns: payload.columns || [],
-      rows: payload.rows || [],
-    }
-  } catch (error) {
-    if (!current() || error?.name === 'AbortError') return
-    futurePendingPreview.value = {
-      file,
-      sheet,
-      sheets: [],
-      total: 0,
-      columns: [],
-      rows: [],
-    }
-    futurePendingPreviewError.value = t('stagedPlanFileReadFailed', { message: error.message })
-  } finally {
-    if (current()) futurePendingPreviewLoading.value = false
-  }
-}
-
 function changeFuturePendingSheet(sheet) {
   const file = futurePendingPreview.value.file
   if (!file) return
@@ -2393,6 +952,7 @@ function changeFuturePendingSheet(sheet) {
 }
 
 async function executeFutureSchedule() {
+  const project = selectedProjectId.value
   beginAction()
   if (!futureScheduleAction.value || runningKey.value) return
   if (futureScheduleConfig.value.selectionMode === 'manual' && !futureScheduleSelectedRows.value.length) {
@@ -2405,7 +965,7 @@ async function executeFutureSchedule() {
   await discardPendingStage(futurePendingStage)
   resetFuturePendingPreview()
   try {
-    if (!await runAction('future-schedule', futureScheduleOptionsPayload())) return
+    if (project!==selectedProjectId.value || !await runAction('future-schedule', futureScheduleOptionsPayload()) || project!==selectedProjectId.value) return
     const payload = lastRun.value
     summary.value.modules = payload.summary || summary.value.modules
     if (payload.stageToken) {
@@ -2421,64 +981,25 @@ async function executeFutureSchedule() {
       }
     } else {
       futureScheduleMessage.value = t('allPlansGenerated')
-      await loadSummary()
-      await loadWeldingDashboard()
+      await Promise.all([loadSummary(), loadWeldingDashboard()])
     }
   } catch (error) {
+    if(project!==selectedProjectId.value)return
     futureScheduleError.value = t('futureScheduleGenerateFailed', { message: error.message })
   } finally {
     futureScheduleLoading.value = false
   }
 }
 
-function reportSaved(payload, target, key) {
-  const warnings = Array.isArray(payload.syncWarnings) ? payload.syncWarnings.filter(Boolean) : []
-  if (warnings.length) showNotice('warning', t('plansSavedReview'), warnings.join('；'))
-  else target.value = t(key, { count: payload.savedFiles?.length || 0 })
-}
-
-async function commitPendingStage(stageRef, messageRef, errorRef, savingRef) {
-  beginAction()
-  if (!stageRef.value?.token) return
-  errorRef.value = ''
-  savingRef.value = true
-  try {
-    const payload = await commitStagedPlan(selectedProjectParams(), stageRef.value.token)
-    summary.value.modules = payload.summary || summary.value.modules
-    stageRef.value = null
-    reportSaved(payload, messageRef, 'stagedPlansSaved')
-    savingRef.value = false
-    void Promise.all([
-      loadAntiCorrosionDashboard(),
-      loadCuttingDashboard(),
-      loadWeldingDashboard(),
-    ])
-  } catch (error) {
-    errorRef.value = error.uncertain ? error.message : t('stagedPlansSaveFailed', { message: error.message })
-  } finally {
-    savingRef.value = false
-  }
-}
-
-async function saveWeldingPendingStage() {
-  await commitPendingStage(
-    weldingPendingStage,
-    weldingScheduleMessage,
-    weldingScheduleError,
-    weldingStageSaving,
-  )
-  if (!weldingPendingStage.value) resetWeldingPendingPreview()
-}
-
-async function saveFuturePendingStage() {
-  await commitPendingStage(
-    futurePendingStage,
-    futureScheduleMessage,
-    futureScheduleError,
-    futureStageSaving,
-  )
-  if (!futurePendingStage.value) resetFuturePendingPreview()
-}
+const { saveAntiCorrosionPendingStage, saveCuttingPendingStage, saveWeldingPendingStage, saveFuturePendingStage } = usePlanSave(
+  beginAction, {
+    antiCorrosion: [antiCorrosionPendingStage, antiCorrosionCommissionMessage, antiCorrosionCommissionError, antiCorrosionStageSaving],
+    cutting: [cuttingPendingStage, cuttingScheduleMessage, cuttingScheduleError, cuttingStageSaving],
+    welding: [weldingPendingStage, weldingScheduleMessage, weldingScheduleError, weldingStageSaving],
+    future: [futurePendingStage, futureScheduleMessage, futureScheduleError, futureStageSaving],
+  },
+  { loadAntiCorrosionDashboard, loadAntiCorrosionPreScheduleRows, loadCuttingDashboard, loadPreScheduleRows, loadWeldingDashboard },
+)
 
 watch(() => summary.value.modules, ensureModuleRoute)
 watch(
@@ -2531,28 +1052,6 @@ watch(() => route.params.moduleKey, () => {
   }
   scheduleWorkspaceLoad()
 })
-watch(
-  () => preScheduleOptions.value.selectionMode,
-  (selectionMode) => {
-    if (selectionMode === 'manual') {
-      loadMaterialLockingSelectionRows()
-    } else {
-      materialLockingSelectedRows.value = []
-      materialLockingSelectionError.value = ''
-    }
-  },
-)
-watch(
-  () => futureScheduleConfig.value.selectionMode,
-  (selectionMode) => {
-    if (selectionMode === 'manual') {
-      loadFutureScheduleSelectionRows()
-    } else {
-      futureScheduleSelectedRows.value = []
-      futureScheduleSelectionError.value = ''
-    }
-  },
-)
 const antiCorrosionPreScheduleTableColumns = computed(() => {
   const columns = antiCorrosionCommissionOptions.value.selectionMode === 'manual'
     ? manualSelectionColumns(antiCorrosionPreScheduleData.value.columns)
@@ -2609,18 +1108,16 @@ function beaconDiscardAllPendingStages() {
   groups.forEach((tokens, params) => beaconDiscardStagedPlans(params, tokens))
 }
 
-watch(selectedProjectId, async () => {
+watch(selectedProjectId, async (project) => {
   beginAction()
+  releaseCuttingVTable()
+  cuttingData.value=emptyCuttingData()
+  initializationStats.value=emptyInitializationStats()
+  antiCorrosionSelectedRows.value=[]
+  cancelWorkspaceLoad()
   await discardAllPendingStages()
+  if(project!==selectedProjectId.value)return
   scheduleWorkspaceLoad({ includeSummary: true })
-})
-watch(vTableThemeKey, async () => {
-  if (cuttingVTable) {
-    await cuttingVTable.updateOption(cuttingVTableOptions(), {
-      clearColWidthCache: true,
-      clearRowHeightCache: true,
-    })
-  }
 })
 
 useMobilePullToRefresh(refreshWorkspace)
@@ -2640,11 +1137,6 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleInitializationBeforeUnload)
   beaconDiscardAllPendingStages()
   cancelWorkspaceLoad()
-  releaseCuttingVTable()
-  if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = null
-  }
 })
 </script>
 

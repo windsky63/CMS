@@ -1,4 +1,5 @@
 """CMS task integration for the original coating, cutting and welding pre-schedules."""
+from platform_core.role_access import permission_read
 import json
 from django.core.exceptions import ValidationError
 from pipecloud.services.rbac import require_permission
@@ -11,6 +12,7 @@ OPERATIONS = {'anti-corrosion-pre-schedule': 'anti-corrosion-pre-schedule',
 WRITE_ROLES = ('DataSourceFile', 'WeldPreScheduleRow')
 
 
+@permission_read()
 def authorize(ctx, payload):
     for code in ('pipecloud.run', 'project.view', 'form.view', 'form.record.create', 'form.record.edit', 'form.record.delete'):
         require_permission(ctx.user, ctx.project, code)

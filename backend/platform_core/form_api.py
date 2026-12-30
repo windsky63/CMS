@@ -20,14 +20,16 @@ def form_api(methods, *, permission=None):
                 return JsonResponse({'error': '请求方法不支持'}, status=405)
             try:
                 code = permission or form_permission(function.__name__, request.method)
-                context = Context.from_request(request, code)
-                from .role_access import require
-                from .form_access import resolve
-                table_id = kwargs.get('table_id')
-                if table_id:
-                    require(context.user, context.project, code, resolve(context.project, table_id))
-                elif request.method != 'GET' and code.startswith('form.'):
-                    require(context.user, context.project, code, whole=True)
+                from platform_core.role_access import permission_read
+                with permission_read():
+                    context = Context.from_request(request, code)
+                    from .role_access import require
+                    from .form_access import resolve
+                    table_id = kwargs.get('table_id')
+                    if table_id:
+                        require(context.user, context.project, code, resolve(context.project, table_id))
+                    elif request.method != 'GET' and code.startswith('form.'):
+                        require(context.user, context.project, code, whole=True)
                 body = json.loads(request.body or '{}')
                 if not isinstance(body, dict):
                     raise TableError('请求内容无效')

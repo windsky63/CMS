@@ -1,4 +1,5 @@
 <script setup>
+import { uuid } from '../../platform/uuid.js'
 import {computed,ref,watch} from 'vue'
 import {requestJson,postJson} from '../../api/http'
 import {selectedProjectId,selectedProjectParams} from '../../services/projectState'
@@ -18,7 +19,6 @@ function saveLayout(){
  }catch{error.value='浏览器无法保存打印设置'}
 }
 let requestId
-const uuid=()=>[4,2,2,2,6].map(n=>Array.from(crypto.getRandomValues(new Uint8Array(n)),v=>v.toString(16).padStart(2,'0')).join('')).join('-')
 watch(text,()=>requestId=null)
 async function load(action='read'){
  const uri=prefix.value+(props.design?'draft/':'rows/'+props.row.id+'/comments/')

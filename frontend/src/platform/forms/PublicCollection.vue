@@ -1,4 +1,5 @@
 <script setup>
+import { uuid } from '../uuid.js'
 import {visibleFields} from './conditions'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -10,8 +11,7 @@ import './fieldLayout.css'
 const route=useRoute(),form=ref(null),values=ref({}),error=ref(''),loading=ref(false),busy=ref(false),submitted=ref(false)
 let generation=0,key=''
 const path=()=>`/platform/form-collections/public/${route.params.token}/`
-function requestKey(){if(globalThis.crypto?.randomUUID)return crypto.randomUUID();const bytes=crypto.getRandomValues(new Uint8Array(16));bytes[6]=bytes[6]&15|64;bytes[8]=bytes[8]&63|128;const hex=[...bytes].map(value=>value.toString(16).padStart(2,'0')).join('');return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`}
-watch(()=>route.params.token,async()=>{const current=++generation;form.value=null;values.value={};error.value='';submitted.value=false;loading.value=true;busy.value=false;key=requestKey();try{const data=await requestJson(path());if(current===generation){form.value=data;values.value=initialValues(data.fields)}}catch(cause){if(current===generation)error.value=cause.message}finally{if(current===generation)loading.value=false}},{immediate:true})
+watch(()=>route.params.token,async()=>{const current=++generation;form.value=null;values.value={};error.value='';submitted.value=false;loading.value=true;busy.value=false;key=uuid();try{const data=await requestJson(path());if(current===generation){form.value=data;values.value=initialValues(data.fields)}}catch(cause){if(current===generation)error.value=cause.message}finally{if(current===generation)loading.value=false}},{immediate:true})
 onBeforeUnmount(()=>generation++)
 async function submit(){if(busy.value)return;const current=generation;busy.value=true;error.value='';try{await postJson(path(),{schemaRevision:form.value.schemaRevision,values:values.value,request_key:key});if(current===generation)submitted.value=true}catch(cause){if(current===generation)error.value=cause.message}finally{if(current===generation)busy.value=false}}
 </script>

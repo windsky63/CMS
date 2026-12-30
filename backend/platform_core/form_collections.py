@@ -1,4 +1,5 @@
 """Anonymous, create-only form collection under a publisher's current authority."""
+from platform_core.role_access import permission_read
 from datetime import timedelta
 from uuid import UUID
 from django.conf import settings
@@ -16,6 +17,7 @@ from .models import FormCollectionLink, FormCollectionSubmission
 SUPPORTED={'text','number','integer','money','boolean','date','datetime','enum','json','dictionary'}
 
 
+@permission_read()
 def managed_table(ctx, table_id):
     require_permission(ctx.user,ctx.project,'project.view')
     require_permission(ctx.user,ctx.project,'project.edit')
@@ -42,6 +44,7 @@ def fields_for(table):
     return fields
 
 
+@permission_read()
 def publisher(link):
     actor=link.created_by;table=link.table;project=table.project
     if not actor or not actor.is_active: raise PermissionDenied('外链已失效')
@@ -61,13 +64,17 @@ def payload(link):
             'submission_count':link.submission_count,'created_at':link.created_at,'path':f'/collect/{link.token}'}
 
 
+@permission_read()
 def listing(ctx):
     require_permission(ctx.user,ctx.project,'project.view')
     require_permission(ctx.user,ctx.project,'form.design')
     from .form_access import accessible
-    from .role_access import allows
+    from .role_access import allowed_codes, grants
     tables=accessible(ctx.project,ctx.user).filter(project=ctx.project).exclude(private_form_query())
-    table_ids=[table.pk for table in tables if allows(ctx.user,ctx.project,'form.design',table)]
+    snapshot = grants(ctx.user,ctx.project)
+    groups = {}
+    table_ids=[table.pk for table in tables.select_related(None).only('pk') if allowed_codes(ctx.user,ctx.project,
+        {'form.design'},table,snapshot=snapshot,group_cache=groups)]
     return {'links':[payload(link) for link in FormCollectionLink.objects.filter(table_id__in=table_ids).select_related('table').order_by('-id')]}
 
 

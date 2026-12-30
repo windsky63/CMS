@@ -1,5 +1,6 @@
 // Platform copy only; business names, field values and document contents are not translated.
 export const extendedUiText = {
+  "清空任务已提交，完成后自动关闭回收站。可在任务中心查看进度。":"Cleanup queued. The recycle bin will close on completion. Follow progress in Task Center.",
   "启用回收站":"Enable recycle bin", "关闭回收站？":"Disable the recycle bin?",
   "回收站中有 {count} 条记录。保留后，重新启用回收站即可查看。":"The recycle bin contains {count} records. Keep them to access them when you enable it again.",
   "选择清空后，保存设计时将永久删除这些记录，无法恢复。":"If you empty the bin, these records will be permanently deleted when you save the design.",

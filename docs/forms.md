@@ -261,3 +261,11 @@ HTTP 位于 `/api/pipecloud/platform/data/tables/<master_id>/master-detail/?proj
 - 迁移 `pipecloud.0011_form_recycle_bin` 只增加开关，保留已有回收站记录。文件中心回收站独立管理。
 
 表单定义使用布尔值 `recycleBinEnabled`，省略时保留原设置。所属应用设计者可通过表单详情 GET 参数 `recycleBinSummary=true` 获取数量、版本和清空权限。仅明确清空时在关闭请求中传入 `emptyTrashVersion`。单条删除请求需携带记录 `revision` 和表单 `schemaRevision`，防止确认后设置变化导致误删。
+
+迁移 `pipecloud.0012_trash_revision` 给表单增加回收站版本。移入、恢复和永久清理都会更新版本。普通设计保存时，最多 500 条回收站记录在当前请求中清空，超过 500 条则返回 `cleanupJobId`。后台任务成功前回收站保持启用。任务失败时，已保存的其他设计变更仍然生效，回收站记录保留。涉及结构回填时由原升级流程在最后一步处理清空。
+
+## 列表查询与设计撤销
+
+表单列表通过 `query/?runtime=initial` 同时获取数据和操作能力。后续查询带上返回的 `runtimeVersion`，服务端逐次校验权限。账号、应用、表单、结构版本、可用权限或业务规则版本变化时，响应重新包含 `capabilities`。修改记录后只刷新当前结果页，删除末页最后一条记录后回到有效页。设计变更才重新加载目录。
+
+表单和仪表盘设计最多保留 50 步撤销。同一文本框连续输入间隔小于 600 毫秒时合并为一步。切换焦点、拖拽、撤销和重做会结束本次合并。

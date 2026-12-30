@@ -1,4 +1,5 @@
 """Scoped file organization; moving metadata leaves content revisions and references intact."""
+from platform_core.role_access import permission_read
 import re
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
@@ -21,6 +22,7 @@ def identifier(value):
     return result
 
 
+@permission_read()
 def scope(ctx, table_id=None, *, write=False):
     table_id = identifier(table_id)
     if table_id:

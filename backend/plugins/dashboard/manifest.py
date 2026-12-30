@@ -1,6 +1,6 @@
 from platform_core.registry import Plugin
 
-plugin = Plugin(id='dashboard', version='1.11.1', permissions={'dashboard.view': ('看板', '查看看板'), 'dashboard.edit': ('看板', '编辑图表与布局'), 'dashboard.pages': ('看板', '管理看板页面'), 'dashboard.restore': ('看板', '恢复看板版本')}, menu_node_handlers={'dashboard': {'permission': 'dashboard.edit', 'delete': 'plugins.dashboard.services.boards.delete_page'}}, urls="plugins.dashboard.urls",
+plugin = Plugin(id='dashboard', version='1.11.2', permissions={'dashboard.view': ('看板', '查看看板'), 'dashboard.edit': ('看板', '编辑图表与布局'), 'dashboard.pages': ('看板', '管理看板页面'), 'dashboard.restore': ('看板', '恢复看板版本')}, menu_node_handlers={'dashboard': {'permission': 'dashboard.edit', 'delete': 'plugins.dashboard.services.boards.delete_page'}}, urls="plugins.dashboard.urls",
     job_handlers={'dashboard.export': {'handler':'plugins.dashboard.exports.execute',
         'authorize':'plugins.dashboard.exports.authorize','title':'导出看板数据','timeout':600,'attempts':2}},
     ai_tools={

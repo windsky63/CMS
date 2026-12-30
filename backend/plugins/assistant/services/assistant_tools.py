@@ -121,10 +121,11 @@ class AssistantToolExecutor:
         definitions = ()
         # Configured plugin tools below replace legacy dashboard stubs.
         from pipecloud.services.rbac import permissions_for
-        if self.project and 'form.view' in permissions_for(self.user,self.project):
+        codes = permissions_for(self.user,self.project) if self.project else set()
+        if 'form.view' in codes:
             from plugins.assistant.services.table_tool_schema import TABLE_TOOLS
             definitions += TABLE_TOOLS[:1]
-            if {'form.design','form.ai'}.issubset(permissions_for(self.user,self.project)):definitions += TABLE_TOOLS[1:]
+            if {'form.design','form.ai'}.issubset(codes):definitions += TABLE_TOOLS[1:]
         if self.project and self.user:
             from platform_core.ai_tools import definitions as plugin_definitions
             from platform_core.context import Context
@@ -155,10 +156,11 @@ class AssistantToolExecutor:
                 from pipecloud.services.rbac import require_permission
                 arguments = _parse_arguments(arguments_json)
                 if name == 'get_business_tables':
-                    require_permission(self.user,self.project,'form.view')
                     if set(arguments)-{'table_id','search'}:raise ValueError('表结构查询参数无效')
                     from platform_core.record_context import mutation
-                    with mutation(self.user,self.project,source='assistant.read'):
+                    from platform_core.role_access import permission_read
+                    with permission_read(), mutation(self.user,self.project,source='assistant.read'):
+                        require_permission(self.user,self.project,'form.view')
                         data=catalog(self.project, statistics=False, summary='table_id' not in arguments)
                     rows=data['tables']
                     if 'table_id' in arguments:
@@ -171,7 +173,6 @@ class AssistantToolExecutor:
                     content=json.dumps({'tables':rows},ensure_ascii=False)
                     if len(content)>MAX_TOOL_CONTENT_CHARS:raise ValueError('结构结果过大，请缩小查询范围或指定单个表单编号')
                     return ToolExecution(content,())
-                require_permission(self.user,self.project,'form.design'); require_permission(self.user,self.project,'form.ai')
                 proposal = prepare(self.project, self.user, arguments)
                 return ToolExecution('已生成建表草稿，用户必须预览并点击创建后才会建表。', (), table_proposal=proposal)
             except (ValueError, PermissionDenied, ValidationError) as exc: raise AssistantToolError(str(exc))

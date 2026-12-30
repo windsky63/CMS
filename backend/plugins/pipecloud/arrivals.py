@@ -1,4 +1,5 @@
 """Atomic arrival posting and reversal through CMS forms and private files."""
+from platform_core.role_access import permission_read
 import json
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
@@ -29,6 +30,7 @@ def decimal(value):
     return result
 
 
+@permission_read()
 def authorize(ctx):
     for code in ('pipecloud.run', 'project.view', 'form.view', 'form.record.create', 'form.record.edit'):
         require_permission(ctx.user, ctx.project, code)

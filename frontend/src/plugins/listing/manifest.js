@@ -1,5 +1,5 @@
 export default {
-  id:'listing', version:'1.10.0',apiVersion:1,
+  id:'listing', version:'1.10.1',apiVersion:1,
   recordTools:()=>import('./RecordTools.vue'),
   fieldControls:[
     ...[

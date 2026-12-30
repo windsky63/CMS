@@ -103,8 +103,12 @@ def update_rows(table, rows):
     model.objects.bulk_update(records, [field['key'] for field in table.fields], batch_size=200)
 
 
+def delete_rows(table, ids):
+    table_model(table).objects.filter(pk__in=ids).delete()
+
+
 def delete_row(table, row):
-    table_model(table).objects.filter(pk=row.pk).delete()
+    delete_rows(table, [row.pk])
 
 
 def _boolean_models(table, field_key, plan_id):

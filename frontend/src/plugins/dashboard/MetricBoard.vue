@@ -1,4 +1,6 @@
 <script setup>
+import { useEditGroup } from '../../platform/designHistory'
+const editGroup = useEditGroup()
 import { useConfirmation } from '../../platform/confirmation'
 const confirmUnsaved = useConfirmation()
 import {computed,inject,ref,watch,onMounted,onBeforeUnmount} from 'vue'
@@ -46,7 +48,8 @@ const refreshKey=ref(0)
 const drag=ref(null),drop=ref(null),full=ref(false),fullWidget=ref(null)
 const canEdit=computed(()=>permissions.value.includes('dashboard.edit'))
 const editing=computed(()=>props.designOnly&&canEdit.value)
-const dirty=computed(()=>JSON.stringify(draft.value)!==snapshot.value)
+const draftState=computed(()=>JSON.stringify(draft.value))
+const dirty=computed(()=>draftState.value!==snapshot.value)
 const flatDraft=computed(()=>flattenWidgets(draft.value))
 const editor=computed(()=>flatDraft.value.find(item=>item.id===selected.value))
 const showProperties=computed(()=>props.designOnly&&!full.value&&editor.value&&editor.value.kind!=='layout')
@@ -59,14 +62,15 @@ let generation=0,ownsFullscreen=false
 
 const undo=ref([]),redo=ref([])
 let lastDraft='[]'
-watch(()=>JSON.stringify(draft.value),value=>{
+watch(draftState,value=>{
  if(value===lastDraft)return
- if(editing.value){undo.value=[...undo.value.slice(-49),lastDraft];redo.value=[]}
+ if(editing.value){if(editGroup.begin())undo.value=[...undo.value.slice(-49),lastDraft];redo.value=[]}
  lastDraft=value
 })
 function travel(from,to){
  if(!from.length||busy.value)return
- to.push(JSON.stringify(draft.value))
+ editGroup.reset()
+ to.push(draftState.value)
  lastDraft=from.pop()
  draft.value=JSON.parse(lastDraft)
  if(!editor.value)selected.value=null
@@ -121,7 +125,8 @@ function resetDraft(){
     return copy
   }
   draft.value=clone(board.value.widgets.filter(item=>!pagePrefix.value||item.id.startsWith(pagePrefix.value))).map(normalize)
-  snapshot.value=JSON.stringify(draft.value)
+  editGroup.reset()
+  snapshot.value=draftState.value
   lastDraft=snapshot.value;undo.value=[];redo.value=[]
   if(!flatDraft.value.some(item=>item.id===selected.value))selected.value=null
 }
@@ -139,7 +144,7 @@ async function load(refreshPanels=false,afterSave=false){
     const [data,me]=await Promise.all([pagePrefix.value?postJson(url(),{pagePrefix:pagePrefix.value},{readOnly:true}):requestJson(url()),requestJson(`/accounts/me/?project_id=${selectedProjectId.value}`)])
     if(current!==generation)return
     clearRuntime();board.value=data;permissions.value=me.permissions||[];if(!dirty.value)resetDraft();if(refreshPanels)refreshKey.value++
-    if(canEdit.value){const catalog=await fetchBusinessTables();if(current===generation)tables.value=catalog.tables}
+    if(editing.value){const catalog=await fetchBusinessTables({statistics:false});if(current===generation)tables.value=catalog.tables}
   }catch(cause){
     if(current===generation){
       if([401,403,404].includes(cause.status)){clearRuntime();board.value.results=[]}
@@ -270,15 +275,22 @@ function validateDraft(){
 }
 function save(){
   if(!editing.value||!validateDraft())return
-  const submitted=JSON.stringify(draft.value)
+  const submitted=draftState.value
   const widgets=mergePageWidgets(board.value.widgets,JSON.parse(submitted),pagePrefix.value)
   run(async current=>{
     await postJson(url(),{revision:board.value.revision,widgets},{method:'PUT'})
     if(current===generation){snapshot.value=submitted;await reloadSaved()}
   })
 }
-const resultFor=item=>board.value.results.find(result=>result.id===item.id)
-function pending(item){const saved=flattenWidgets(board.value.widgets).find(widget=>widget.id===item.id);return !saved||saved.table_id!==item.table_id||(saved.chart==='details')!==(item.chart==='details')||JSON.stringify([saved.periods,saved.columns_data,saved.display])!==JSON.stringify([item.periods,item.columns_data,item.display])||JSON.stringify(saved.query?{...saved.query,group_by:saved.query.group_by||[]}:null)!==JSON.stringify(item.query||null)}
+const resultsById=computed(()=>new Map(board.value.results.map(result=>[result.id,result])))
+const resultFor=item=>resultsById.value.get(item.id)
+function querySignature(item){
+ const query=item.query?{...item.query,group_by:item.query.group_by||[]}:null
+ return JSON.stringify([item.table_id,item.chart==='details',item.periods,item.columns_data,item.display,query])
+}
+const savedSignatures=computed(()=>new Map(savedWidgets.value.map(item=>[item.id,querySignature(item)])))
+const draftSignatures=computed(()=>new Map(flatDraft.value.map(item=>[item.id,querySignature(item)])))
+function pending(item){return !savedSignatures.value.has(item.id)||savedSignatures.value.get(item.id)!==draftSignatures.value.get(item.id)}
 function step(item,group={}){
  const dimensions=item.query.group_by
  if(Object.keys(group).length===dimensions.length)return drill(item,group,1,true)

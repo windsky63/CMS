@@ -1,4 +1,5 @@
 """Read-only integration credentials, with explicit grants and live role checks."""
+from platform_core.role_access import permission_read
 import hashlib
 import re
 import secrets
@@ -57,6 +58,7 @@ def expiry(kind, raw):
     return value
 
 
+@permission_read()
 def live_context(actor, project, table_id=None):
     if actor is None or not actor.is_active or actor.is_superuser:
         raise PermissionDenied('调用账户不可用，请绑定启用的非系统管理员账户')
